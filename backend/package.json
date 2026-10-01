@@ -1,0 +1,23 @@
+{
+  "name": "alphastar-mobile-backend",
+  "version": "1.0.0",
+  "private": true,
+"engines": {
+  "node": "22.x"
+},
+  "main": "src/server.js",
+  "scripts": {
+    "clear:patients": "node scripts/clear-patient-accounts.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "check": "node --check src/server.js && node --check src/scheduling-routes.js && node --check src/queue-routes.js && node --check src/sync-routes.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "firebase-admin": "^14.3.0",
+    "nodemailer": "^9.0.5"
+  }
+}

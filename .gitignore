@@ -25,6 +25,11 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+*.log
+logs/
+archive/
+/backend/backend.err
+/backend/backend.out
 
 # macOS
 .DS_Store
@@ -32,6 +37,10 @@ yarn-error.*
 
 # local env files
 .env*.local
+.env
+backend/.env
+backend/*-firebase-adminsdk-*.json
+backend/data/
 
 # typescript
 *.tsbuildinfo

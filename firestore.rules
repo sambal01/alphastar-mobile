@@ -1,0 +1,83 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isStaff() {
+      return signedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role in ["admin", "staff", "doctor", "nurse", "receptionist"]
+      );
+    }
+
+    function ownsExistingAppointment() {
+      return signedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.patientUserId == request.auth.uid ||
+        resource.data.patientId == request.auth.uid
+      );
+    }
+
+    function ownsIncomingAppointment() {
+      return signedIn() && (
+        request.resource.data.userId == request.auth.uid ||
+        request.resource.data.patientUserId == request.auth.uid ||
+        request.resource.data.patientId == request.auth.uid
+      );
+    }
+
+    match /appointments/{appointmentId} {
+      allow get, list: if isStaff() || ownsExistingAppointment();
+      allow create: if isStaff();
+      allow update: if isStaff() || (ownsExistingAppointment() && ownsIncomingAppointment()
+        && resource.data.status in ["pending", "approved", "confirmed", "scheduled", "reschedule_requested"]
+        && request.resource.data.status == "reschedule_requested"
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "requestedScheduledAt", "status", "updatedAt"
+        ]));
+      allow delete: if isStaff();
+    }
+
+    match /appointmentSlots/{slotId} {
+      allow get, list: if signedIn();
+      allow create, update: if isStaff();
+      allow delete: if isStaff();
+    }
+
+    match /appointmentSettings/{settingsId} {
+      allow get, list: if signedIn();
+      allow write: if isStaff();
+    }
+
+    // Shared public queue is masked by the backend. Raw rows are private.
+    match /queueEntries/{queueId} {
+      allow read: if isStaff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isStaff();
+    }
+
+    match /queue/{queueId} {
+      allow read, create, update, delete: if isStaff();
+    }
+
+    match /patientProfiles/{userId} {
+      allow get, list: if isStaff() || (signedIn() && userId == request.auth.uid);
+      allow create, update: if signedIn()
+        && userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow create: if signedIn();
+      allow get, list: if isStaff();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

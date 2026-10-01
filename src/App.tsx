@@ -1,0 +1,11997 @@
+import { bookingRequest } from "./lib/booking";
+import ServiceTimeSlots from "./components/ServiceTimeSlots";
+import BookingDatePicker from "./components/BookingDatePicker";
+import { bookingCalendarDays, isBookingDate, shiftBookingMonth } from "./lib/bookingDate";
+import LiveQueue from "./components/LiveQueue";
+import ScheduleHistory from "./components/ScheduleHistory";
+import CancelAppointmentDialog from "./components/CancelAppointmentDialog";
+import { typography } from "./theme/typography";
+import { cardSurface, colors, layout } from "./theme/layout";
+import AppIcon, { type AppIconName } from "./components/AppIcon";
+import WorkspaceIcon from "./components/WorkspaceIcon";
+import { clinicDate } from "./lib/booking";
+import { StatusBar } from "expo-status-bar";
+import { Asset } from "expo-asset";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Print from "expo-print";
+import { Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold } from "@expo-google-fonts/poppins";
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  useFonts,
+} from "@expo-google-fonts/inter";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  AppState,
+  BackHandler,
+  Dimensions,
+  Easing,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  LogBox,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import type { AppStateStatus, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, TextInputProps, ViewStyle } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { WebView } from "react-native-webview";
+import {
+  Appointment,
+  MedicalRecord,
+  PatientMedicalRecordInput,
+  NotificationItem,
+  PROFILE_PICTURE_MAX_BYTES,
+  PROFILE_PICTURE_MAX_MB,
+  PatientProfile,
+  Payment,
+  QueueEntry,
+  Session,
+  cancelAppointment,
+  completeGooglePatientProfile,
+  confirmPatientPasswordReset,
+  createAppointment,
+  deletePatientProfilePicture,
+  isAuthSessionError,
+  isStaleAppointmentError,
+  loadCachedPatientData,
+  loadPatientData,
+  markPatientNotificationsRead,
+  refreshFirebaseSession,
+  removePatientNotifications,
+  requestPatientPasswordResetCode,
+  requestPatientSignupCode,
+  requestReschedule,
+  resolveProfilePictureMimeType,
+  signIn,
+  signInPatientWithGoogleCredential,
+  signUp,
+  submitPatientMedicalRecord,
+  subscribeToPatientDataChanges,
+  updateProfile,
+  uploadPatientProfilePicture,
+  verifyPatientPasswordResetCode,
+  verifyPatientSignupCode,
+} from "./lib/api";
+import { patientDataCacheKey, readCache, removeCache, writeCache } from "./lib/cache";
+import { googleSignInConfig } from "./lib/firebase";
+import { getNativeGoogleSignIn, googleSignInBuildRequiredMessage } from "./lib/nativeGoogleSignIn";
+import { createRefreshCoordinator } from "./lib/patientSync";
+import {
+  getBarangays,
+  getCitiesAndMunicipalities,
+  getPhilippineProvinces,
+  type PhilippineLocation,
+} from "./lib/philippineAddress";
+
+const REFERENCE_WIDTH = 908;
+const REFERENCE_HEIGHT = 2048;
+const SCREEN = Dimensions.get("window");
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
+const scaleX = SCREEN.width / REFERENCE_WIDTH;
+const scaleY = SCREEN.height / REFERENCE_HEIGHT;
+const scale = Math.min(scaleX, scaleY);
+const sx = (value: number) => Math.round(value * scaleX);
+const sy = (value: number) => Math.round(value * scaleY);
+const sf = (value: number) => Math.round(value * scale);
+const HOME_REFERENCE_WIDTH = 1080;
+const HOME_REFERENCE_HEIGHT = 2436;
+const homeScaleX = SCREEN.width / HOME_REFERENCE_WIDTH;
+const homeScaleY = SCREEN.height / HOME_REFERENCE_HEIGHT;
+const homeScale = Math.min(homeScaleX, homeScaleY);
+const hsx = (value: number) => Math.round(value * homeScaleX);
+const hsy = (value: number) => Math.round(value * homeScaleY);
+const hsf = (value: number) => Math.round(value * homeScale);
+const homeSideMargin = Math.round(clamp(SCREEN.width * 0.04, 14, 24));
+const homeCardWidth = Math.round(Math.min(560, SCREEN.width - homeSideMargin * 2));
+const homeGreetingArtworkSize = Math.round(clamp(homeCardWidth * 0.44, 128, 170));
+const homeTopPadding = 12;
+const homeBottomPadding = 8;
+const offerAspectRatio = 1122 / 1402;
+const offerCardGap = Math.round(clamp(homeCardWidth * 0.035, 12, 22));
+const offerCardWidth = Math.round(homeCardWidth * 0.98);
+const offerCardHeight = Math.round(offerCardWidth / offerAspectRatio);
+const helpCardGap = Math.round(clamp(homeCardWidth * 0.045, 14, 24));
+const helpCardWidth = Math.round(clamp(homeCardWidth * 0.58, 180, 270));
+const tawkNavSize = Math.round(clamp(SCREEN.width * 0.165, 58, 74));
+const tawkNavSideInset = Math.round(clamp(SCREEN.width * 0.055, 18, 34));
+const tawkHeaderHeight = 54;
+const tawkBubbleSideInset = Math.max(12, Math.round(SCREEN.width * 0.04));
+const tawkBubbleWidth = Math.round(Math.min(480, SCREEN.width - tawkBubbleSideInset * 2));
+const homeHeaderLogoWidth = Math.round(clamp(homeCardWidth * 0.56, 162, 240));
+const homeHeaderLogoHeight = Math.round(homeHeaderLogoWidth / 4.25);
+const homeHeaderButtonSize = Math.round(clamp(SCREEN.width * 0.13, 44, 54));
+const homeHeaderHelpWidth = Math.round(clamp(SCREEN.width * 0.27, 92, 116));
+const homeHeaderBellIconSize = Math.round(clamp(SCREEN.width * 0.064, 22, 26));
+const homeHeaderHelpIconSize = Math.round(clamp(SCREEN.width * 0.052, 18, 22));
+const homeCareIconSize = Math.round(clamp(homeCardWidth * 0.17, 56, 72));
+const homeAvatarSize = 64;
+const homeHelpGhostIconSize = Math.round(clamp(homeCardWidth * 0.25, 82, 130));
+const homeCareFeatherSize = Math.round(clamp(homeCareIconSize * 0.46, 25, 32));
+const homeHelpCardHeight = Math.round(clamp(SCREEN.height * 0.18, 145, 190));
+const homeHelpCardIconSize = Math.round(clamp(homeCardWidth * 0.13, 46, 62));
+const tawkPromptFirstDelayMs = 10_000;
+const tawkPromptRepeatMs = 60_000;
+const tawkPromptVisibleMs = 5_000;
+const tawkPromptWidth = Math.max(140, Math.min(174, SCREEN.width - tawkNavSize - tawkNavSideInset - 56));
+const profileAvatarSize = Math.round(clamp(SCREEN.width * 0.29, 108, 136));
+const profileCameraSize = Math.round(clamp(profileAvatarSize * 0.32, 34, 42));
+const bottomNavBaseHeight = Math.round(Math.min(66, Math.max(60, hsy(124) - 16)));
+const bottomNavSafePadding = Math.max(6, hsy(12));
+const bottomNavIconSize = Math.round(Math.min(28, Math.max(23, hsf(40))));
+const bottomNavPrimaryIconSize = Math.round(Math.min(31, bottomNavIconSize + 3));
+
+const bottomNavLabelSize = Math.round(Math.min(14, Math.max(12, hsf(20))));
+const OFFER_SLIDE_INTERVAL_MS = 5000;
+const SAVED_SESSION_KEY = "alphastar-mobile:v1:auth-session";
+const REMEMBERED_LOGIN_KEY = "alphastar-mobile:v1:remembered-login";
+const MIN_OTP_RESEND_SECONDS = 60;
+const SMART_SYNC_POLL_MS = 45000;
+const REALTIME_REFRESH_DEBOUNCE_MS = 650;
+
+LogBox.ignoreLogs(["Cannot connect to Expo CLI"]);
+
+const emptyLoginForm = () => ({
+  email: "",
+  password: "",
+});
+
+const emptySignupForm = () => ({
+  confirmPassword: "",
+  email: "",
+  fullName: "",
+  password: "",
+  phone: "",
+});
+
+const emptyResetForm = () => ({
+  code: "",
+  confirmPassword: "",
+  email: "",
+  password: "",
+});
+
+const emptyOtpForm = () => ({
+  otp: "",
+});
+
+type Screen =
+  | "schedule"
+  | "dashboard"
+  | "appointments"
+  | "queue"
+  | "records"
+  | "payments"
+  | "notifications"
+  | "profile"
+  | "privacyPolicy"
+  | "chat"
+  | "humanSupport";
+
+type FeatherIconName = AppIconName;
+
+type PatientData = Awaited<ReturnType<typeof loadPatientData>>;
+
+type RememberedLogin = {
+  email: string;
+  enabled: boolean;
+};
+
+
+type SignupOtpSession = {
+  challengeToken: string;
+  email: string;
+  expiresAt?: string;
+  message?: string;
+  purpose: "signup";
+};
+
+type PasswordResetStep = "email" | "code" | "password";
+
+type SyncStatus = "idle" | "syncing" | "live" | "cached" | "offline";
+
+type TawkChatConfig = {
+  directUrl: string;
+  embedUrl: string;
+  propertyId: string;
+  widgetId: string;
+};
+
+type AssistantLanguage = "english" | "tagalog" | "taglish";
+
+type AssistantRole = "assistant" | "patient" | "system";
+
+type AssistantAction =
+  | {
+      id: string;
+      kind: "quick";
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "service";
+      label: string;
+      value: string;
+    }
+  | {
+      date?: string;
+      id: string;
+      kind: "time";
+      label: string;
+      value: string;
+    }
+  | {
+      id: string;
+      kind: "confirm" | "edit" | "staff" | "status";
+      label: string;
+    };
+
+type AssistantMessage = {
+  greetingName?: string;
+  actions?: AssistantAction[];
+  createdAt: number;
+  id: string;
+  role: AssistantRole;
+  text: string;
+};
+
+type AssistantBookingStep =
+  | "idle"
+  | "fullName"
+  | "contactNumber"
+  | "email"
+  | "serviceName"
+  | "preferredDate"
+  | "timeSlot"
+  | "summary";
+
+type AssistantBookingDraft = {
+  contactNumber: string;
+  email: string;
+  fullName: string;
+  preferredDate: string;
+  serviceName: string;
+  timeSlot: string;
+};
+
+type AssistantConversationState = {
+  assistantLanguage: AssistantLanguage;
+  bookingDraft: AssistantBookingDraft;
+  bookingStep: AssistantBookingStep;
+  composerText: string;
+  latestAppointment: string;
+  lastQueueSummary: string | null;
+  lastStatusTopic: "appointment" | "queue";
+  messages: AssistantMessage[];
+  pendingHandoffSummary: string;
+  welcomeTopicsReady: boolean;
+};
+
+type AssistantAppointmentRequest = {
+  contactNumber: string;
+  email: string;
+  fullName: string;
+  preferredDate: string;
+  scheduledAt: string;
+  serviceName: string;
+  timeSlot: string;
+};
+
+const DEFAULT_TAWK_PROPERTY_ID = "69c333b43508461c3360e229";
+const DEFAULT_TAWK_WIDGET_ID = "1jkh83uep";
+
+function isSavedSession(value: Session | null): value is Session {
+  return Boolean(
+    value &&
+      typeof value.email === "string" &&
+      typeof value.idToken === "string" &&
+      typeof value.refreshToken === "string" &&
+      typeof value.uid === "string" &&
+      value.email &&
+      value.idToken &&
+      value.refreshToken &&
+      value.uid,
+  );
+}
+
+function stringField(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function profilePhotoUrlFrom(profile?: Partial<PatientProfile> | null, user?: Record<string, unknown> | null) {
+  return (
+    stringField(profile?.profilePhotoUrl) ||
+    stringField(profile?.profilePictureUrl) ||
+    stringField(profile?.photoURL) ||
+    stringField(profile?.avatarUrl) ||
+    stringField(user?.profilePhotoUrl) ||
+    stringField(user?.profilePictureUrl) ||
+    stringField(user?.photoURL) ||
+    stringField(user?.avatarUrl)
+  );
+}
+
+function profilePhotoPathFrom(profile?: Partial<PatientProfile> | null, user?: Record<string, unknown> | null) {
+  return (
+    stringField(profile?.profilePhotoPath) ||
+    stringField(profile?.profilePicturePath) ||
+    stringField(user?.profilePhotoPath) ||
+    stringField(user?.profilePicturePath)
+  );
+}
+
+function cleanTawkDirectChatLink(value?: string) {
+  const link = String(value || "").trim();
+  if (!link) return "";
+  return /^https?:\/\//i.test(link) ? link : `https://${link}`;
+}
+
+function getTawkIdsFromDirectChatLink(value?: string) {
+  const link = cleanTawkDirectChatLink(value);
+  const match = link.match(/\/chat\/([^/?#]+)\/([^/?#]+)/i);
+
+  if (!match) return null;
+
+  return {
+    propertyId: decodeURIComponent(match[1]),
+    widgetId: decodeURIComponent(match[2]),
+  };
+}
+
+function getTawkChatConfig(): TawkChatConfig {
+  const directLink = cleanTawkDirectChatLink(process.env.EXPO_PUBLIC_TAWK_DIRECT_CHAT_LINK);
+  const parsedDirectLink = getTawkIdsFromDirectChatLink(directLink);
+
+  const propertyId =
+    String(process.env.EXPO_PUBLIC_TAWK_PROPERTY_ID || "").trim() ||
+    parsedDirectLink?.propertyId ||
+    DEFAULT_TAWK_PROPERTY_ID;
+  const widgetId =
+    String(process.env.EXPO_PUBLIC_TAWK_WIDGET_ID || "").trim() ||
+    parsedDirectLink?.widgetId ||
+    DEFAULT_TAWK_WIDGET_ID;
+
+  return {
+    directUrl:
+      directLink ||
+      `https://tawk.to/chat/${encodeURIComponent(propertyId)}/${encodeURIComponent(widgetId)}`,
+    embedUrl: `https://embed.tawk.to/${encodeURIComponent(propertyId)}/${encodeURIComponent(widgetId)}`,
+    propertyId,
+    widgetId,
+  };
+}
+
+function getDashboardGreeting(now: Date) {
+  const hour = now.getHours();
+
+  if (hour < 12) return "Magandang umaga,";
+  if (hour < 18) return "Magandang hapon,";
+  return "Magandang gabi,";
+}
+
+function getClinicOpenStatus(now: Date) {
+  // Philippine time is UTC+8, independent of the phone's time zone.
+  const clinicNow = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  const currentMinutes = clinicNow.getUTCHours() * 60 + clinicNow.getUTCMinutes();
+  const isSunday = clinicNow.getUTCDay() === 0;
+  const openMinutes = 7 * 60;
+  const closeMinutes = (isSunday ? 16 : 17) * 60;
+  const isOpen = currentMinutes >= openMinutes && currentMinutes < closeMinutes;
+
+  return {
+    isOpen,
+    label: isOpen
+      ? `Open now · 7:00 AM–${isSunday ? "4:00" : "5:00"} PM`
+      : currentMinutes < openMinutes
+        ? "Closed now · Opens today at 7:00 AM"
+        : "Closed now · Opens tomorrow at 7:00 AM",
+  };
+}
+
+function safeJsonForHtml(value: unknown) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+function buildTawkChatHtml(
+  config: TawkChatConfig,
+  patientName: string,
+  patientEmail: string,
+  handoffSummary = "",
+) {
+  const visitor: { email?: string; name: string } = {
+    name: patientName.trim() || "Alphastar Patient",
+  };
+  const handoffAttributes = {
+    conversation_summary: handoffSummary.trim(),
+    support_channel: "Alphastar mobile app",
+  };
+
+  if (patientEmail.trim()) {
+    visitor.email = patientEmail.trim();
+  }
+
+  return `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <style>
+      html,
+      body {
+        background: transparent;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        padding: 0;
+        width: 100%;
+      }
+
+      body {
+        color: #0f302c;
+        font-family: Arial, Helvetica, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      window.Tawk_API = window.Tawk_API || {};
+      window.Tawk_API.visitor = ${safeJsonForHtml(visitor)};
+      window.Tawk_LoadStart = new Date();
+
+      function notifyApp(message) {
+        try {
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(message);
+          }
+        } catch (error) {}
+      }
+
+      function shareHandoffContext() {
+        var summary = ${safeJsonForHtml(handoffSummary.trim())};
+        if (!summary) return;
+
+        try {
+          if (window.Tawk_API && window.Tawk_API.setAttributes) {
+            window.Tawk_API.setAttributes(${safeJsonForHtml(handoffAttributes)}, function () {});
+          }
+        } catch (error) {}
+
+        try {
+          if (window.Tawk_API && window.Tawk_API.addEvent) {
+            window.Tawk_API.addEvent("alpha_star_mobile_ai_handoff", { summary: summary }, function () {});
+          }
+        } catch (error) {}
+      }
+
+      function showConversation() {
+        try {
+          if (window.Tawk_API && window.Tawk_API.showWidget) {
+            window.Tawk_API.showWidget();
+          }
+          if (window.Tawk_API && window.Tawk_API.maximize) {
+            shareHandoffContext();
+            window.Tawk_API.maximize();
+            document.body.classList.add("chat-ready");
+            notifyApp("tawk-ready");
+            return true;
+          }
+        } catch (error) {}
+
+        return false;
+      }
+
+      window.Tawk_API.onBeforeLoad = function () {
+        showConversation();
+      };
+
+      window.Tawk_API.onLoad = function () {
+        shareHandoffContext();
+        window.setTimeout(showConversation, 250);
+      };
+
+      var chatWasOpened = false;
+      window.Tawk_API.onChatMaximized = function () {
+        chatWasOpened = true;
+        notifyApp("tawk-ready");
+      };
+      function closeSupportWindow() {
+        if (chatWasOpened) notifyApp("tawk-close");
+      }
+      window.Tawk_API.onChatMinimized = closeSupportWindow;
+      window.Tawk_API.onChatHidden = closeSupportWindow;
+
+      var script = document.createElement("script");
+      script.async = true;
+      script.charset = "UTF-8";
+      script.crossOrigin = "*";
+      script.src = ${safeJsonForHtml(config.embedUrl)};
+      script.onerror = function () {
+        notifyApp("tawk-error");
+      };
+      document.head.appendChild(script);
+
+      window.setTimeout(showConversation, 1200);
+      window.setTimeout(function () {
+        if (!showConversation()) {
+          window.location.href = ${safeJsonForHtml(config.directUrl)};
+        }
+      }, 3600);
+    </script>
+  </body>
+</html>`;
+}
+
+const patientBookingServices = [
+  { id: "vaccination_services", name: "Vaccination Services" },
+  { id: "check_up_bata_matanda", name: "Check-Up Bata-Matanda" },
+  { id: "anti_rabies_vaccine", name: "Anti-Rabies Vaccine" },
+  { id: "anti_tetanus_toxoid", name: "Anti-Tetanus Toxoid" },
+] as const;
+const services = patientBookingServices.map(({ name }) => name);
+
+const offer1Image = require("../assets/offers/offer1.jpg");
+const offer2Image = require("../assets/offers/offer2.jpg");
+const offer3Image = require("../assets/offers/offer3.jpg");
+const logoImage = require("../assets/Logo.png");
+const profileLogoImage = require("../assets/alphastarlogo.png");
+const homeGreetingImage = require("../assets/homeicon.png");
+const recordHeaderImage = require("../assets/recordsicon.png");
+const recordSafetyImage = require("../assets/safeicon.jpg");
+const tawkLogoImage = require("../assets/tawk.to.png");
+const googleIconImage = require("../assets/google-g.png");
+
+const passwordRules = [
+  {
+    id: "length",
+    label: "8 characters minimum",
+    test: (value: string) => value.length >= 8,
+  },
+  {
+    id: "number",
+    label: "At least one number",
+    test: (value: string) => /\d/.test(value),
+  },
+  {
+    id: "mixed-case",
+    label: "Upper & lowercase letters",
+    test: (value: string) => /[a-z]/.test(value) && /[A-Z]/.test(value),
+  },
+  {
+    id: "special",
+    label: "At least one special character",
+    test: (value: string) => /[^A-Za-z0-9]/.test(value),
+  },
+];
+
+
+const clinicOffers = [
+  { id: "offer1", image: offer1Image, title: "Laboratory Promo Package" },
+  { id: "offer2", image: offer2Image, title: "Painless Tuli" },
+  { id: "offer3", image: offer3Image, title: "Student Packages" },
+] as const;
+
+const timeSlots = [
+  ["07:00", "7:00 AM"],
+  ["08:00", "8:00 AM"],
+  ["09:00", "9:00 AM"],
+  ["10:00", "10:00 AM"],
+  ["11:00", "11:00 AM"],
+  ["12:00", "12:00 PM"],
+  ["13:00", "1:00 PM"],
+  ["14:00", "2:00 PM"],
+  ["15:00", "3:00 PM"],
+  ["16:00", "4:00 PM"],
+  ["17:00", "5:00 PM"],
+  ["18:00", "6:00 PM"],
+  ["19:00", "7:00 PM"],
+  ["20:00", "8:00 PM"],
+  ["21:00", "9:00 PM"],
+] as const;
+
+const assistantWelcomeMessage =
+  "Welcome to Alphastar Clinic.\n\nBrowse a topic below or type your question. You may also contact clinic staff when needed.";
+
+const assistantQuickActions: AssistantAction[] = [
+  { id: "about", kind: "quick", label: "About Alphastar" },
+  { id: "app", kind: "quick", label: "About the App" },
+  { id: "status", kind: "quick", label: "My Schedule" },
+  { id: "privacy-policy", kind: "quick", label: "Privacy Policy" },
+  { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+];
+
+const assistantAppActions: AssistantAction[] = [
+  { id: "how-to-book", kind: "quick", label: "About Home Services" },
+  { id: "about-records", kind: "quick", label: "About Medical Records" },
+  { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
+];
+
+const assistantAboutActions: AssistantAction[] = [
+  { id: "hours", kind: "quick", label: "Clinic Schedule" },
+  { id: "services", kind: "quick", label: "All Services Offered" },
+  { id: "parking", kind: "quick", label: "Vehicle Parking" },
+  { id: "home-service", kind: "quick", label: "Home Service" },
+  { id: "license", kind: "quick", label: "Is Alphastar Licensed?" },
+  { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
+];
+
+const blankAssistantBookingDraft = (): AssistantBookingDraft => ({
+  contactNumber: "",
+  email: "",
+  fullName: "",
+  preferredDate: "",
+  serviceName: "",
+  timeSlot: "",
+});
+
+function assistantMessageId() {
+  return `assistant_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function makeAssistantMessage(
+  role: AssistantRole,
+  text: string,
+  actions?: AssistantAction[],
+): AssistantMessage {
+  return {
+    actions,
+    createdAt: Date.now(),
+    id: assistantMessageId(),
+    role,
+    text,
+  };
+}
+
+function detectAssistantLanguage(input: string): AssistantLanguage {
+  const text = input.toLowerCase();
+  const tagalogWords = [
+    "ako",
+    "ano",
+    "ba",
+    "gusto",
+    "hindi",
+    "kailangan",
+    "kailan",
+    "magkano",
+    "magpa",
+    "may",
+    "meron",
+    "pa",
+    "po",
+    "pwede",
+    "saan",
+    "salamat",
+    "sched",
+    "ulit",
+  ];
+  const englishWords = [
+    "appointment",
+    "book",
+    "check",
+    "email",
+    "help",
+    "hours",
+    "location",
+    "record",
+    "requirements",
+    "reset",
+    "schedule",
+    "service",
+    "status",
+  ];
+  const hasTagalog = tagalogWords.some((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+  const hasEnglish = englishWords.some((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+
+  if (hasTagalog && hasEnglish) return "taglish";
+  if (hasTagalog) return "tagalog";
+  return "english";
+}
+
+function replyForLanguage(language: AssistantLanguage, english: string, tagalog: string, taglish = tagalog) {
+  if (language === "tagalog") return tagalog;
+  if (language === "taglish") return taglish;
+  return english;
+}
+
+function isMedicalAdviceRequest(text: string) {
+  return /(diagnos|prescription|gamot|reseta|symptom|sakit|lagnat|ubo|pain|masakit|treatment|dose|dosage|inom)/i.test(
+    text,
+  );
+}
+
+function isUrgentMedicalConcern(text: string) {
+  return /(emergency|urgent|hirap huminga|can't breathe|chest pain|severe bleeding|stroke|seizure|unconscious|matinding sakit)/i.test(
+    text,
+  );
+}
+
+function isValidEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function isValidContactNumber(value: string) {
+  const digits = value.replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+function addDateDays(date: Date, days: number) {
+  const copy = new Date(date);
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+
+function isoDateOnly(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+function normalizeAssistantDate(value: string) {
+  const text = value.trim().toLowerCase();
+  const today = new Date();
+
+  if (["today", "ngayon"].includes(text)) return isoDateOnly(today);
+  if (["tomorrow", "bukas"].includes(text)) return isoDateOnly(addDateDays(today, 1));
+
+  const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return "";
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return "";
+  }
+
+  return isoDateOnly(parsed);
+}
+
+function displayTimeFromValue(value: string) {
+  const match = value.match(/^(\d{2}):(\d{2})$/);
+  if (!match) return value;
+
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const displayHour = hour % 12 || 12;
+  const period = hour >= 12 ? "PM" : "AM";
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+function oneHourSlotLabel(value: string) {
+  const [hour = 0, minute = 0] = value.split(":").map(Number);
+  const endHour = (hour + 1) % 24;
+  const endValue = `${String(endHour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return `${displayTimeFromValue(value)} - ${displayTimeFromValue(endValue)}`;
+}
+
+function assistantServiceActions(): AssistantAction[] {
+  return services.map((service) => ({
+    id: `service:${service}`,
+    kind: "service",
+    label: service,
+    value: service,
+  }));
+}
+
+function assistantTimeActions(date?: string, startAfter?: string): AssistantAction[] {
+  const startIndex = Math.max(
+    0,
+    startAfter ? timeSlots.findIndex(([value]) => value === startAfter) + 1 : 0,
+  );
+  const sameDay = timeSlots.slice(startIndex, startIndex + 4).map(([value]) => ({
+    date,
+    id: `time:${date || ""}:${value}`,
+    kind: "time" as const,
+    label: oneHourSlotLabel(value),
+    value,
+  }));
+
+  if (sameDay.length >= 3 || !date) return sameDay;
+
+  const nextDate = isoDateOnly(addDateDays(new Date(`${date}T00:00:00`), 1));
+  return [
+    ...sameDay,
+    ...timeSlots.slice(0, 3 - sameDay.length).map(([value]) => ({
+      date: nextDate,
+      id: `time:${nextDate}:${value}`,
+      kind: "time" as const,
+      label: `${nextDate}, ${oneHourSlotLabel(value)}`,
+      value,
+    })),
+  ];
+}
+
+function assistantBookingSummary(draft: AssistantBookingDraft) {
+  return [
+    "Please review your appointment request:",
+    `Full name: ${draft.fullName}`,
+    `Contact number: ${draft.contactNumber}`,
+    `Email address: ${draft.email}`,
+    `Service: ${draft.serviceName}`,
+    `Date: ${draft.preferredDate}`,
+    `Time: ${oneHourSlotLabel(draft.timeSlot)}`,
+  ].join("\n");
+}
+
+function summarizeAppointmentForAssistant(appointment?: Appointment) {
+  if (!appointment) {
+    return "You do not have an active appointment request yet.";
+  }
+
+  return [
+    `Appointment: ${appointment.serviceName || "Clinic visit"}`,
+    `Schedule: ${formatDate(appointment.scheduledAt)}`,
+    `Status: ${labelStatus(appointment.status || appointment.appointmentStatus)}`,
+    appointment.decisionReason ? `Note: ${appointment.decisionReason}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function buildTawkHistorySummary(messages: AssistantMessage[]) {
+  return messages
+    .slice(-8)
+    .map((message) => `${message.role === "patient" ? "Patient" : "Assistant"}: ${message.text}`)
+    .join(" | ")
+    .replace(/\s+/g, " ")
+    .slice(0, 240);
+}
+
+
+const screenTitles: Record<Screen, string> = {
+  schedule: "Appointment Schedule",
+  appointments: "Appointments",
+  chat: "Alphastar Assistant",
+  dashboard: "Dashboard",
+  humanSupport: "Agent Support",
+  notifications: "Notifications",
+  payments: "Payments",
+  profile: "Profile",
+  privacyPolicy: "Privacy Policy",
+  queue: "Live Queue",
+  records: "Medical Records",
+};
+
+const navLabels: Partial<Record<Screen, string>> = {
+  appointments: "Schedule",
+  dashboard: "Home",
+  profile: "Profile",
+  queue: "Queue",
+  records: "Records",
+};
+
+const navIcons: Partial<Record<Screen, FeatherIconName>> = {
+  appointments: "calendar",
+  dashboard: "home",
+  profile: "user",
+  queue: "clock",
+  records: "file-text",
+};
+
+const patientNavItems = ["dashboard", "appointments", "records", "profile"] as const;
+
+const helpIcons: Partial<Record<Screen, FeatherIconName>> = {
+  appointments: "calendar",
+  payments: "credit-card",
+  queue: "clock",
+  records: "file-text",
+};
+
+export default function App() {
+  const insets = useSafeAreaInsets();
+  const [fontsLoaded, fontError] = useFonts({
+    Poppins_400Regular,
+    Poppins_500Medium,
+    Poppins_600SemiBold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  const [showIntro, setShowIntro] = useState(true);
+  const introOpacity = useRef(new Animated.Value(0)).current;
+  const introScale = useRef(new Animated.Value(0.96)).current;
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "reset" | "otp" | "googleProfile">("login");
+  const [session, setSession] = useState<Session | null>(null);
+  const [sessionRestoreLoaded, setSessionRestoreLoaded] = useState(false);
+  const [screen, setScreen] = useState<Screen>("dashboard");
+  const mainScreenScrollRef = useRef<ScrollView | null>(null);
+  const [profileDetailsOpen, setProfileDetailsOpen] = useState(false);
+  const [recordsFormOpen, setRecordsFormOpen] = useState(false);
+  const [openLatestRecordForEdit, setOpenLatestRecordForEdit] = useState(false);
+  const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState(false);
+  const medicalHistoryReturnRef = useRef<"profile" | "notifications" | null>(null);
+  const medicalHistoryNotificationsReturnRef = useRef<Screen>("dashboard");
+  const medicalHistoryRecordIdRef = useRef<string | null>(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const previousScreenRef = useRef<Screen>("dashboard");
+  const assistantPrivacyReturnRef = useRef<{
+    conversation: AssistantConversationState;
+    patientId: string;
+    presentation: "bubble" | "screen";
+    screen: Screen;
+  } | null>(null);
+  const assistantMedicalRecordReturnRef = useRef<{
+    patientId: string;
+    presentation: "bubble" | "screen";
+    screen: Screen;
+  } | null>(null);
+  const assistantConversationResumeRef = useRef<AssistantConversationState | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberCacheLoaded, setRememberCacheLoaded] = useState(false);
+  const [rememberedEmail, setRememberedEmail] = useState("");
+  const [data, setData] = useState<PatientData | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState("");
+  const [syncMessage, setSyncMessage] = useState("Realtime ready");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [tawkBubbleOpen, setTawkBubbleOpen] = useState(false);
+  const [tawkPromptVisible, setTawkPromptVisible] = useState(false);
+  const [tawkPromptMounted, setTawkPromptMounted] = useState(false);
+  const [humanSupportSummary, setHumanSupportSummary] = useState("");
+  const [humanSupportBubbleOpen, setHumanSupportBubbleOpen] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
+  const [pendingGoogleSession, setPendingGoogleSession] = useState<Session | null>(null);
+  const [googleProfileForm, setGoogleProfileForm] = useState({ email: "", fullName: "", phone: "" });
+  const [googleProfileErrors, setGoogleProfileErrors] = useState<{ fullName?: string; phone?: string }>({});
+  const [resetSuccessMessage, setResetSuccessMessage] = useState("");
+  const [otpSentMessage, setOtpSentMessage] = useState("");
+  const [signupSuccessMessage, setSignupSuccessMessage] = useState("");
+  const [appointmentSuccessVisible, setAppointmentSuccessVisible] = useState(false);
+  const [logoutConfirmVisible, setLogoutConfirmVisible] = useState(false);
+  useEffect(() => {
+    setAppointmentSuccessVisible(false);
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryRecordIdRef.current = null;
+    assistantPrivacyReturnRef.current = null;
+    assistantMedicalRecordReturnRef.current = null;
+    assistantConversationResumeRef.current = null;
+    setOpenLatestRecordForEdit(false);
+  }, [session?.uid]);
+  useEffect(() => {
+    const showKeyboard = () => setKeyboardVisible(true);
+    const hideKeyboard = () => setKeyboardVisible(false);
+    const keyboardWillShow = Keyboard.addListener("keyboardWillShow", showKeyboard);
+    const keyboardDidShow = Keyboard.addListener("keyboardDidShow", showKeyboard);
+    const keyboardWillHide = Keyboard.addListener("keyboardWillHide", hideKeyboard);
+    const keyboardDidHide = Keyboard.addListener("keyboardDidHide", hideKeyboard);
+    return () => {
+      keyboardWillShow.remove();
+      keyboardDidShow.remove();
+      keyboardWillHide.remove();
+      keyboardDidHide.remove();
+    };
+  }, []);
+  const [loginForm, setLoginForm] = useState(emptyLoginForm);
+  const [signupForm, setSignupForm] = useState(emptySignupForm);
+  const [resetForm, setResetForm] = useState(emptyResetForm);
+  const [resetStep, setResetStep] = useState<PasswordResetStep>("email");
+  const [resetChallengeToken, setResetChallengeToken] = useState("");
+  const [resetVerifiedToken, setResetVerifiedToken] = useState("");
+  const [resetExpirySeconds, setResetExpirySeconds] = useState(0);
+  const resetExpiryRef = useRef(0);
+  const [otpForm, setOtpForm] = useState(emptyOtpForm);
+  const [otpSession, setOtpSession] = useState<SignupOtpSession | null>(null);
+  const [otpSeconds, setOtpSeconds] = useState(0);
+  const otpExpiryRef = useRef(0);
+  const otpResendAtRef = useRef(0);
+  const [resumeVersion, setResumeVersion] = useState(0);
+  const [otpResendSeconds, setOtpResendSeconds] = useState(0);
+  const tabContentOpacity = useRef(new Animated.Value(1)).current;
+  const tawkBubbleProgress = useRef(new Animated.Value(0)).current;
+  const tawkPromptProgress = useRef(new Animated.Value(0)).current;
+  const tawkPromptEligibleRef = useRef(false);
+  tawkPromptEligibleRef.current = Boolean(
+    session && screen === "dashboard" && !tawkBubbleOpen && !humanSupportBubbleOpen && !keyboardVisible,
+  );
+  const bottomNavInset = Math.max(insets.bottom, bottomNavSafePadding);
+  const bottomNavHeight = bottomNavBaseHeight + bottomNavInset;
+  const [homeViewportHeight, setHomeViewportHeight] = useState(
+    Math.max(1, SCREEN.height - insets.top - bottomNavHeight),
+  );
+  const contentBottomPadding = bottomNavHeight + hsy(36);
+  const tawkAvailableHeight = Math.max(480, SCREEN.height - bottomNavHeight);
+  const fullChatAvailableHeight = Math.max(480, SCREEN.height - insets.top - insets.bottom);
+  const tawkBubbleHeight = Math.round(
+    Math.min(SCREEN.height * 0.72, Math.max(500, tawkAvailableHeight - hsy(86))),
+  );
+  const tawkBubbleScale = tawkBubbleProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.9, 1],
+  });
+  const tawkBubbleTranslateY = tawkBubbleProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [hsy(52), 0],
+  });
+  const [appointmentForm, setAppointmentForm] = useState<{date:string;notes:string;serviceName:string;time:string;serviceIds?:string[]}>({
+    date: clinicDate(),
+    notes: "",
+    serviceName: "",
+    time: "",
+  });
+  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  useEffect(() => { setRescheduleTarget(null); }, [session?.uid]);
+  useEffect(() => {
+    if (!session?.uid) {
+      setTawkPromptVisible(false);
+      return;
+    }
+
+    const showPrompt = () => {
+      if (!tawkPromptEligibleRef.current) return;
+      setTawkPromptVisible(true);
+    };
+
+    let repeatPromptTimer: ReturnType<typeof setInterval> | undefined;
+    const firstPromptTimer = setTimeout(() => {
+      showPrompt();
+      repeatPromptTimer = setInterval(showPrompt, tawkPromptRepeatMs);
+    }, tawkPromptFirstDelayMs);
+    return () => {
+      clearTimeout(firstPromptTimer);
+      if (repeatPromptTimer) clearInterval(repeatPromptTimer);
+    };
+  }, [session?.uid]);
+  useEffect(() => {
+    if (!tawkPromptVisible) return;
+    const dismissTimer = setTimeout(() => setTawkPromptVisible(false), tawkPromptVisibleMs);
+    return () => clearTimeout(dismissTimer);
+  }, [tawkPromptVisible]);
+  useEffect(() => {
+    tawkPromptProgress.stopAnimation();
+    if (tawkPromptVisible) {
+      tawkPromptProgress.setValue(0);
+      setTawkPromptMounted(true);
+      Animated.timing(tawkPromptProgress, {
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        toValue: 1,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+
+    Animated.timing(tawkPromptProgress, {
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      toValue: 0,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setTawkPromptMounted(false);
+    });
+  }, [tawkPromptProgress, tawkPromptVisible]);
+  const [profileForm, setProfileForm] = useState<PatientProfile>({
+    address: "",
+    allergies: "",
+    barangay: "",
+    barangayCode: "",
+    birthDate: "",
+    bloodType: "",
+    city: "",
+    cityCode: "",
+    conditions: "",
+    gender: "",
+    houseNumber: "",
+    landmark: "",
+    patientNumber: "",
+    phone: "",
+    province: "",
+    provinceCode: "",
+    profilePhotoPath: "",
+    profilePhotoUrl: "",
+    street: "",
+    zipCode: "",
+    userId: "",
+  });
+  const otpInputRef = useRef<TextInput | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const refreshCoordinator = useRef(createRefreshCoordinator()).current;
+  const sessionRef = useRef<Session | null>(null);
+  const logoutPendingRef = useRef(false);
+
+  async function saveAuthSession(nextSession: Session) {
+    await writeCache<Session>(SAVED_SESSION_KEY, nextSession);
+  }
+
+  async function clearAuthSession() {
+    await removeCache(SAVED_SESSION_KEY);
+  }
+
+  function sendToLoginForExpiredSession() {
+    refreshCoordinator.invalidate();
+    sessionRef.current = null;
+    setSession(null);
+    setData(null);
+    setScreen("dashboard");
+    setScheduleHistoryOpen(false);
+    setAuthMode("login");
+    setAuthError("Your login session expired. Please login again.");
+  }
+
+  async function logoutPatient() {
+    if (logoutPendingRef.current) return;
+    logoutPendingRef.current = true;
+    const previousSession = sessionRef.current;
+    refreshCoordinator.invalidate();
+    sessionRef.current = null;
+    setSession(null);
+    setData(null);
+    Keyboard.dismiss();
+    setLoading(false);
+    setRefreshing(false);
+    setShowIntro(false);
+    setTawkBubbleOpen(false);
+    setHumanSupportBubbleOpen(false);
+    setHumanSupportSummary("");
+    tawkBubbleProgress.stopAnimation();
+    tawkBubbleProgress.setValue(0);
+    setCancelTarget(null);
+    setRescheduleTarget(null);
+    setAppointmentForm({ date: clinicDate(), notes: "", serviceName: "", time: "" });
+    setProfileForm({ userId: "" });
+    setSignupSuccessMessage("");
+    setResetSuccessMessage("");
+    setOtpSentMessage("");
+    previousScreenRef.current = "dashboard";
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryNotificationsReturnRef.current = "dashboard";
+    medicalHistoryRecordIdRef.current = null;
+    assistantMedicalRecordReturnRef.current = null;
+    assistantConversationResumeRef.current = null;
+    setOpenLatestRecordForEdit(false);
+    setScreen("dashboard");
+    setScheduleHistoryOpen(false);
+    switchAuthMode("login");
+    try {
+      await Promise.all([
+        clearAuthSession(),
+        previousSession ? removeCache(patientDataCacheKey(previousSession.uid)) : Promise.resolve(),
+      ]);
+    } catch {
+      setAuthError("You are logged out, but saved data could not be cleared. Please try restarting the app.");
+    } finally {
+      logoutPendingRef.current = false;
+    }
+  }
+
+  function openTawkAssistant() {
+    if (screen === "chat" || screen === "humanSupport" || tawkBubbleOpen) return;
+
+    assistantPrivacyReturnRef.current = null;
+    showTawkAssistant();
+  }
+
+  function showTawkAssistant() {
+    setTawkPromptVisible(false);
+    setTawkBubbleOpen(true);
+    tawkBubbleProgress.stopAnimation();
+    tawkBubbleProgress.setValue(0);
+    Animated.spring(tawkBubbleProgress, {
+      damping: 18,
+      mass: 0.82,
+      stiffness: 210,
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+  }
+
+  function closeTawkAssistant() {
+    Keyboard.dismiss();
+    tawkBubbleProgress.stopAnimation();
+    Animated.timing(tawkBubbleProgress, {
+      duration: 190,
+      easing: Easing.in(Easing.cubic),
+      toValue: 0,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        assistantPrivacyReturnRef.current = null;
+        assistantMedicalRecordReturnRef.current = null;
+        assistantConversationResumeRef.current = null;
+        setTawkBubbleOpen(false);
+      }
+    });
+  }
+
+  function openAssistantPrivacyPolicy(conversation: AssistantConversationState) {
+    if (!session) return;
+    Keyboard.dismiss();
+    setTawkPromptVisible(false);
+    tawkBubbleProgress.stopAnimation();
+    tawkBubbleProgress.setValue(0);
+    setTawkBubbleOpen(false);
+    openScreen("privacyPolicy");
+    // Keep this in memory only, scoped to the patient who opened the policy.
+    assistantPrivacyReturnRef.current = {
+      conversation,
+      patientId: session.uid,
+      presentation: screen === "chat" ? "screen" : "bubble",
+      screen,
+    };
+  }
+
+  function openAssistantPage(nextScreen: "appointments" | "records" | "queue") {
+    if (!session) return;
+    Keyboard.dismiss();
+    setTawkPromptVisible(false);
+    tawkBubbleProgress.stopAnimation();
+    tawkBubbleProgress.setValue(0);
+    setTawkBubbleOpen(false);
+    setHumanSupportBubbleOpen(false);
+    assistantPrivacyReturnRef.current = null;
+    assistantMedicalRecordReturnRef.current = null;
+    assistantConversationResumeRef.current = null;
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryRecordIdRef.current = null;
+    if (nextScreen === "appointments") {
+      // A new booking must not inherit a previous reschedule request.
+      if (rescheduleTarget) {
+        setAppointmentForm({ date: clinicDate(), notes: "", serviceName: "", time: "" });
+      }
+      setRescheduleTarget(null);
+    }
+    if (nextScreen === "records") setRecordsFormOpen(false);
+    openScreen(nextScreen);
+  }
+
+  function openAssistantMedicalRecordEditor(conversation: AssistantConversationState) {
+    if (!session) return;
+    Keyboard.dismiss();
+    setTawkPromptVisible(false);
+    tawkBubbleProgress.stopAnimation();
+    tawkBubbleProgress.setValue(0);
+    setTawkBubbleOpen(false);
+    setHumanSupportBubbleOpen(false);
+    assistantPrivacyReturnRef.current = null;
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryRecordIdRef.current = null;
+    assistantConversationResumeRef.current = conversation;
+    assistantMedicalRecordReturnRef.current = {
+      patientId: session.uid,
+      presentation: screen === "chat" ? "screen" : "bubble",
+      screen,
+    };
+    setOpenLatestRecordForEdit(true);
+    setRecordsFormOpen(true);
+    openScreen("records");
+  }
+
+  function returnFromAssistantMedicalRecord() {
+    const chatReturn = assistantMedicalRecordReturnRef.current;
+    setOpenLatestRecordForEdit(false);
+    setRecordsFormOpen(false);
+    assistantMedicalRecordReturnRef.current = null;
+    if (!chatReturn || chatReturn.patientId !== session?.uid) {
+      assistantConversationResumeRef.current = null;
+      openScreen("dashboard");
+      return;
+    }
+    if (chatReturn.presentation === "screen") {
+      openScreen("chat");
+      return;
+    }
+    const conversation = assistantConversationResumeRef.current;
+    openScreen(chatReturn.screen);
+    assistantConversationResumeRef.current = conversation;
+    showTawkAssistant();
+  }
+
+  function openAssistantBooking() {
+    openAssistantPage("appointments");
+  }
+
+  function returnFromPrivacyPolicy() {
+    const chatReturn = assistantPrivacyReturnRef.current;
+    if (chatReturn && chatReturn.patientId === session?.uid) {
+      openScreen(chatReturn.screen);
+      if (chatReturn.presentation === "bubble") showTawkAssistant();
+      return;
+    }
+    openScreen(previousScreenRef.current === "records" ? "records" : "profile");
+  }
+
+  useEffect(() => {
+    if (screen !== "privacyPolicy") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      returnFromPrivacyPolicy();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen, session?.uid]);
+
+  function openHumanSupport(summary = "") {
+    setHumanSupportSummary(summary);
+    setTawkBubbleOpen(false);
+    previousScreenRef.current = screen === "humanSupport" ? previousScreenRef.current : screen;
+    setHumanSupportBubbleOpen(true);
+  }
+
+  function closeHumanSupport() {
+    Keyboard.dismiss();
+    setHumanSupportBubbleOpen(false);
+    const previousScreen =
+      previousScreenRef.current && previousScreenRef.current !== "humanSupport"
+        ? previousScreenRef.current
+        : "dashboard";
+    setScreen(previousScreen);
+  }
+
+  useEffect(() => {
+    let mounted = true;
+
+    const restoreSavedSession = async () => {
+      try {
+        const savedSession = await readCache<Session>(SAVED_SESSION_KEY);
+        if (!mounted) return;
+
+        if (!isSavedSession(savedSession)) {
+          if (savedSession) await clearAuthSession();
+          return;
+        }
+
+        const cachedData = await loadCachedPatientData(savedSession).catch(() => null);
+        if (!mounted) return;
+        if (cachedData) {
+          setData(cachedData);
+          setLastSyncedAt(cachedData.cachedAt || "");
+          setSyncMessage("Showing saved mobile data");
+          setSyncStatus("cached");
+        }
+        sessionRef.current = savedSession;
+        setSession(savedSession);
+        setScreen("dashboard");
+      } finally {
+        if (mounted) setSessionRestoreLoaded(true);
+      }
+    };
+
+    void restoreSavedSession();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    readCache<RememberedLogin>(REMEMBERED_LOGIN_KEY)
+      .then((rememberedLogin) => {
+        if (!mounted) return;
+
+        const enabled = Boolean(rememberedLogin?.enabled);
+        const savedEmail =
+          enabled && typeof rememberedLogin?.email === "string"
+            ? rememberedLogin.email.trim().toLowerCase()
+            : "";
+
+        setRememberMe(enabled);
+        setRememberedEmail(savedEmail);
+        if (savedEmail) {
+          setLoginForm((current) => ({
+            ...current,
+            email: current.email || savedEmail,
+          }));
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setRememberCacheLoaded(true);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!rememberCacheLoaded || !rememberMe || authMode !== "login") return;
+
+    const email = loginForm.email.trim().toLowerCase();
+    setRememberedEmail((current) => (current === email ? current : email));
+    void writeCache<RememberedLogin>(REMEMBERED_LOGIN_KEY, {
+      email,
+      enabled: true,
+    });
+  }, [authMode, loginForm.email, rememberCacheLoaded, rememberMe]);
+
+  useEffect(() => {
+    tabContentOpacity.setValue(0.92);
+    Animated.timing(tabContentOpacity, {
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+  }, [screen, tabContentOpacity]);
+
+  useEffect(() => {
+    let mounted = true;
+    const introAnimation = Animated.sequence([
+      Animated.parallel([
+        Animated.timing(introOpacity, {
+          duration: 700,
+          easing: Easing.out(Easing.cubic),
+          toValue: 1,
+          useNativeDriver: true,
+        }),
+        Animated.timing(introScale, {
+          duration: 700,
+          easing: Easing.out(Easing.cubic),
+          toValue: 1,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(1050),
+      Animated.parallel([
+        Animated.timing(introOpacity, {
+          duration: 650,
+          easing: Easing.in(Easing.cubic),
+          toValue: 0,
+          useNativeDriver: true,
+        }),
+        Animated.timing(introScale, {
+          duration: 650,
+          easing: Easing.in(Easing.cubic),
+          toValue: 1.03,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]);
+
+    introAnimation.start(({ finished }) => {
+      if (mounted && finished) setShowIntro(false);
+    });
+
+    return () => {
+      mounted = false;
+      introAnimation.stop();
+    };
+  }, [introOpacity, introScale]);
+
+  useEffect(() => () => refreshCoordinator.invalidate(), [refreshCoordinator]);
+
+  useEffect(() => { setCancelTarget(null); }, [session?.uid]);
+
+  useEffect(() => {
+    sessionRef.current = session;
+    if (session) return;
+
+    refreshCoordinator.invalidate();
+    setLoading(false);
+    setRefreshing(false);
+    setLastSyncedAt("");
+    setSyncMessage("Realtime ready");
+    setSyncStatus("idle");
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || /inactive|background/.test(appStateRef.current)) return;
+
+    let mounted = true;
+    let realtimeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const refreshFromRealtime = () => {
+      if (realtimeRefreshTimer) return;
+      realtimeRefreshTimer = setTimeout(() => {
+        realtimeRefreshTimer = null;
+        const activeSession = sessionRef.current;
+        if (mounted && activeSession?.uid === session.uid) void refreshData(activeSession, true);
+      }, REALTIME_REFRESH_DEBOUNCE_MS);
+    };
+
+    void refreshData(session, true);
+    const unsubscribe = subscribeToPatientDataChanges(session, refreshFromRealtime, (error) => {
+      if (!mounted || sessionRef.current?.uid !== session.uid) return;
+      if (error.status === 403) {
+        sendToLoginForExpiredSession();
+        void clearAuthSession();
+        void removeCache(patientDataCacheKey(session.uid));
+      } else if (error.status === 401) {
+        void refreshData(sessionRef.current, true, true);
+      } else {
+        setSyncStatus("cached");
+        setSyncMessage("Live connection interrupted - retrying");
+      }
+    });
+    const fallbackTimer = setInterval(() => {
+      const activeSession = sessionRef.current;
+      if (mounted && activeSession?.uid === session.uid) void refreshData(activeSession, true);
+    }, SMART_SYNC_POLL_MS);
+
+    return () => {
+      mounted = false;
+      if (realtimeRefreshTimer) clearTimeout(realtimeRefreshTimer);
+      unsubscribe();
+      clearInterval(fallbackTimer);
+    };
+  }, [session, resumeVersion]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      const previousState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (previousState !== nextState) {
+        setResumeVersion((current) => current + 1);
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (authMode !== "otp" && !(authMode === "reset" && resetStep === "code")) return undefined;
+
+    const updateCountdowns = () => {
+      if (authMode === "otp") {
+        setOtpSeconds(Math.max(0, Math.ceil((otpExpiryRef.current - Date.now()) / 1000)));
+      }
+      setOtpResendSeconds(Math.max(0, Math.ceil((otpResendAtRef.current - Date.now()) / 1000)));
+    };
+    updateCountdowns();
+    const timer = setInterval(updateCountdowns, 1000);
+    return () => clearInterval(timer);
+  }, [authMode, resetStep, resumeVersion]);
+
+  useEffect(() => {
+    if (authMode !== "reset" || resetStep === "email") return undefined;
+
+    const updateCountdown = () => {
+      setResetExpirySeconds(Math.max(0, Math.ceil((resetExpiryRef.current - Date.now()) / 1000)));
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(timer);
+  }, [authMode, resetStep, resumeVersion]);
+
+
+  useEffect(() => {
+    setAuthError("");
+  }, [
+    authMode,
+    loginForm.email,
+    loginForm.password,
+    signupForm.confirmPassword,
+    signupForm.email,
+    signupForm.fullName,
+    signupForm.password,
+    signupForm.phone,
+    resetForm.email,
+    otpForm.otp,
+  ]);
+
+  useEffect(() => {
+    if (!data?.profile || !session) return;
+    setProfileForm({
+      address: data.profile.address || "",
+      allergies: data.profile.allergies || "",
+      barangay: data.profile.barangay || "",
+      barangayCode: data.profile.barangayCode || "",
+      birthDate: data.profile.birthDate || "",
+      bloodType: data.profile.bloodType || "",
+      city: data.profile.city || "",
+      cityCode: data.profile.cityCode || "",
+      conditions: data.profile.conditions || "",
+      contactNumber: data.profile.contactNumber || "",
+      contactPhone: data.profile.contactPhone || "",
+      email: data.profile.email || session.email,
+      fullName: data.profile.fullName || "",
+      gender: data.profile.gender || "",
+      houseNumber: data.profile.houseNumber || "",
+      landmark: data.profile.landmark || "",
+      mobileNumber: data.profile.mobileNumber || "",
+      normalizedEmail: data.profile.normalizedEmail || session.email.trim().toLowerCase(),
+      patientNumber: data.profile.patientNumber || "",
+      phone: data.profile.phone || "",
+      phoneDigits: data.profile.phoneDigits || "",
+      province: data.profile.province || "",
+      provinceCode: data.profile.provinceCode || "",
+      profilePhotoPath: profilePhotoPathFrom(data.profile, data.user),
+      profilePhotoUrl: profilePhotoUrlFrom(data.profile, data.user),
+      profilePicturePath: data.profile.profilePicturePath || data.profile.profilePhotoPath || "",
+      profilePictureUrl:
+        data.profile.profilePictureUrl ||
+        data.profile.profilePhotoUrl ||
+        data.profile.photoURL ||
+        data.profile.avatarUrl ||
+        "",
+      street: data.profile.street || "",
+      userId: session.uid,
+      zipCode: data.profile.zipCode || "",
+    });
+  }, [data?.profile, data?.user, session]);
+
+  const patientName = useMemo(() => {
+    const savedName = [data?.profile?.fullName, data?.user?.fullName]
+      .find((name) => typeof name === "string" && name.trim());
+    return typeof savedName === "string" ? savedName.trim() : "Patient";
+  }, [data?.profile?.fullName, data?.user?.fullName]);
+  const currentProfilePhotoUrl = useMemo(
+    () => profilePhotoUrlFrom(profileForm, data?.user),
+    [data?.user, profileForm],
+  );
+  const tawkChatConfig = useMemo(() => getTawkChatConfig(), []);
+
+  const nextAppointment = useMemo(
+    () =>
+      (data?.appointments || []).find((appointment) =>
+        ["pending", "confirmed", "reschedule_requested"].includes(
+          appointment.status || "pending",
+        ),
+      ),
+    [data?.appointments],
+  );
+  const activeQueue = useMemo(
+    () =>
+      (data?.queue || []).find((entry) =>
+        ["waiting", "called", "in_service"].includes(entry.status || "waiting"),
+      ),
+    [data?.queue],
+  );
+
+  function openScreen(nextScreen: Screen) {
+    setProfileDetailsOpen(false);
+    if (nextScreen === "privacyPolicy" || (nextScreen === "chat" && screen !== "privacyPolicy")) {
+      assistantPrivacyReturnRef.current = null;
+    }
+    if (nextScreen !== screen) {
+      previousScreenRef.current = screen;
+    }
+    if (nextScreen !== "records") {
+      setRecordsFormOpen(false);
+      setOpenLatestRecordForEdit(false);
+      medicalHistoryReturnRef.current = null;
+      medicalHistoryRecordIdRef.current = null;
+    }
+    if (nextScreen !== "records" && nextScreen !== "chat") {
+      assistantMedicalRecordReturnRef.current = null;
+      assistantConversationResumeRef.current = null;
+    }
+    setScheduleHistoryOpen(false);
+    setScreen(nextScreen);
+  }
+
+  function openMedicalHistory(recordId = "") {
+    if (screen === "notifications") {
+      medicalHistoryNotificationsReturnRef.current = previousScreenRef.current === "notifications"
+        ? "dashboard"
+        : previousScreenRef.current;
+    }
+    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "profile";
+    medicalHistoryRecordIdRef.current = screen === "notifications" ? recordId || null : null;
+    setRecordsFormOpen(true);
+    openScreen("records");
+  }
+
+  function returnFromMedicalHistory() {
+    const returnScreen = medicalHistoryReturnRef.current || "profile";
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryRecordIdRef.current = null;
+    setRecordsFormOpen(false);
+    if (returnScreen === "notifications") {
+      previousScreenRef.current = medicalHistoryNotificationsReturnRef.current;
+    }
+    setScreen(returnScreen);
+  }
+
+  useEffect(() => {
+    if (screen !== "records" || !medicalHistoryReturnRef.current) return undefined;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      returnFromMedicalHistory();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen]);
+
+  function closeNotificationScreen() {
+    const previousScreen =
+      previousScreenRef.current && previousScreenRef.current !== "notifications"
+        ? previousScreenRef.current
+        : "dashboard";
+    setScreen(previousScreen);
+  }
+
+  const signupPasswordChecks = useMemo(
+    () =>
+      passwordRules.map((rule) => ({
+        ...rule,
+        met: rule.test(signupForm.password),
+      })),
+    [signupForm.password],
+  );
+  const resetPasswordChecks = useMemo(
+    () =>
+      passwordRules.map((rule) => ({
+        ...rule,
+        met: rule.test(resetForm.password),
+      })),
+    [resetForm.password],
+  );
+
+  async function loadFreshPatientData(activeSession: Session, isCurrent: () => boolean) {
+    try {
+      return {
+        patientData: await loadPatientData(activeSession, isCurrent),
+        session: activeSession,
+      };
+    } catch (error) {
+      if (!isAuthSessionError(error) || !isCurrent()) throw error;
+
+      const refreshedSession = await refreshFirebaseSession(activeSession);
+      return {
+        patientData: await loadPatientData(refreshedSession, isCurrent),
+        session: refreshedSession,
+      };
+    }
+  }
+
+  async function refreshData(activeSession = session, silent = false, forceTokenRefresh = false) {
+    if (!activeSession || sessionRef.current?.uid !== activeSession.uid) return;
+    return refreshCoordinator.request(async (requestIsCurrent) => {
+      const isCurrent = () => requestIsCurrent() && sessionRef.current?.uid === activeSession.uid;
+      if (!isCurrent()) return;
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setSyncStatus("syncing");
+      setSyncMessage("Updating live data...");
+      try {
+        const currentSession = sessionRef.current || activeSession;
+        const sessionToRead = forceTokenRefresh ? await refreshFirebaseSession(currentSession) : currentSession;
+        if (!isCurrent()) return;
+        const { patientData, session: nextSession } = await loadFreshPatientData(sessionToRead, isCurrent);
+        if (!isCurrent()) return;
+        if (nextSession.idToken !== sessionRef.current?.idToken || nextSession.refreshToken !== sessionRef.current?.refreshToken) {
+          sessionRef.current = nextSession;
+          setSession((current) => (current?.uid === nextSession.uid ? nextSession : current));
+          await saveAuthSession(nextSession);
+          if (!isCurrent()) return;
+        }
+        setData(patientData);
+        setLastSyncedAt(patientData.cachedAt || new Date().toISOString());
+        setSyncMessage("Connected to clinic data");
+        setSyncStatus("live");
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (isAuthSessionError(error)) {
+          sendToLoginForExpiredSession();
+          await clearAuthSession();
+          await removeCache(patientDataCacheKey(activeSession.uid));
+          return;
+        }
+        const cachedData = await loadCachedPatientData(activeSession);
+        if (!isCurrent()) return;
+        if (cachedData) {
+          setData((current) => current && String(current.cachedAt || "") > String(cachedData.cachedAt || "") ? current : cachedData);
+          setLastSyncedAt(cachedData.cachedAt || "");
+          setSyncMessage("Showing saved mobile data - reconnecting");
+          setSyncStatus("cached");
+        } else {
+          setSyncMessage("Waiting for connection");
+          setSyncStatus("offline");
+          if (!silent) showError(error);
+        }
+      } finally {
+        if (isCurrent()) { setRefreshing(false); setLoading(false); }
+      }
+    });
+  }
+
+  async function saveProfileDetails(profile: Partial<PatientProfile>) {
+    const activeSession = sessionRef.current;
+    if (!activeSession) throw new Error("Please sign in again before saving your profile.");
+
+    const savedFields: PatientProfile = {
+      ...profile,
+      email: activeSession.email,
+      normalizedEmail: activeSession.email.trim().toLowerCase(),
+      userId: activeSession.uid,
+    };
+    await updateProfile(activeSession, savedFields);
+    setProfileForm((current) => ({ ...current, ...savedFields }));
+    setData((current) => current
+      ? {
+        ...current,
+        profile: { ...(current.profile || { userId: activeSession.uid }), ...savedFields },
+      }
+      : current);
+  }
+
+  async function toggleRememberMe() {
+    const nextRememberMe = !rememberMe;
+    const email = loginForm.email.trim().toLowerCase();
+    setRememberMe(nextRememberMe);
+    setRememberedEmail(nextRememberMe ? email : "");
+
+    await writeCache<RememberedLogin>(REMEMBERED_LOGIN_KEY, {
+      email: nextRememberMe ? email : "",
+      enabled: nextRememberMe,
+    });
+  }
+
+  function resetOtpState() {
+    setOtpForm(emptyOtpForm());
+    setOtpSession(null);
+    setOtpSeconds(0);
+    otpResendAtRef.current = 0;
+    setOtpResendSeconds(0);
+  }
+
+  function finishSignupSuccess() {
+    setSignupSuccessMessage("");
+    switchAuthMode("login", signupForm.email);
+  }
+
+  function switchAuthMode(nextMode: "login" | "signup" | "reset", loginEmail = "") {
+    const emailToPrefill = loginEmail.trim().toLowerCase() ||
+      (rememberMe ? rememberedEmail || loginForm.email.trim().toLowerCase() : "");
+    const nextLoginForm = nextMode === "login"
+      ? { ...emptyLoginForm(), email: emailToPrefill }
+      : emptyLoginForm();
+
+    setAuthError("");
+    setLoginForm(nextLoginForm);
+    setSignupForm(emptySignupForm());
+    // Keep password recovery separate from login input; the reset flow should
+    // only advance after the patient enters an email there and taps Send OTP.
+    setResetForm(emptyResetForm());
+    setResetStep("email");
+    setResetChallengeToken("");
+    setResetVerifiedToken("");
+    resetExpiryRef.current = 0;
+    setResetExpirySeconds(0);
+    resetOtpState();
+    setPendingGoogleSession(null);
+    setGoogleProfileForm({ email: "", fullName: "", phone: "" });
+    setGoogleProfileErrors({});
+    setAuthMode(nextMode);
+  }
+
+  async function finishPatientSignIn(nextSession: Session) {
+    await saveAuthSession(nextSession);
+    const cachedData = await loadCachedPatientData(nextSession);
+    if (cachedData) {
+      setData(cachedData);
+      setLastSyncedAt(cachedData.cachedAt || "");
+      setSyncMessage("Showing saved mobile data");
+      setSyncStatus("cached");
+    }
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+    setScreen("dashboard");
+  }
+
+  async function startGoogleSignIn() {
+    if (loading || googleAuthLoading) return;
+    setAuthError("");
+
+    if (Platform.OS === "web") {
+      setAuthError("Google sign-in is available in the Alphastar mobile app. Use your email and password on web.");
+      return;
+    }
+
+    const { webClientId, iosClientId } = googleSignInConfig;
+    if (!webClientId) {
+      setAuthError("Google sign-in is unavailable in this version of the app. Please use email and password for now.");
+      return;
+    }
+
+    setLoading(true);
+    setGoogleAuthLoading(true);
+    let googleSignInModule: typeof import("@react-native-google-signin/google-signin") | null = null;
+    try {
+      googleSignInModule = getNativeGoogleSignIn();
+      if (!googleSignInModule) {
+        setAuthError(googleSignInBuildRequiredMessage);
+        return;
+      }
+      const { GoogleSignin } = googleSignInModule;
+      GoogleSignin.configure({
+        webClientId,
+        ...(iosClientId ? { iosClientId } : {}),
+      });
+      if (Platform.OS === "android") {
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      }
+      const response = await GoogleSignin.signIn();
+      if (response.type === "cancelled") return;
+
+      const googleIdToken = response.data.idToken || (await GoogleSignin.getTokens()).idToken;
+      if (!googleIdToken) {
+        throw new Error("Google did not return a secure sign-in token. Please try again.");
+      }
+
+      const result = await signInPatientWithGoogleCredential(googleIdToken);
+      if (result.requiresProfile) {
+        setPendingGoogleSession(result.session);
+        setGoogleProfileForm({
+          email: result.session.email,
+          fullName: result.fullName,
+          phone: result.phone,
+        });
+        setGoogleProfileErrors({});
+        setAuthMode("googleProfile");
+        return;
+      }
+
+      await finishPatientSignIn(result.session);
+    } catch (error) {
+      if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.SIGN_IN_CANCELLED) return;
+      if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+        setAuthError("Google Play Services is unavailable. Update it or sign in with email and password.");
+      } else {
+        const errorText = error instanceof Error ? error.message.toUpperCase() : String(error).toUpperCase();
+        if (errorText.includes("RNGOOGLESIGNIN") || errorText.includes("TURBOMODULEREGISTRY") || errorText.includes("NATIVE MODULE") || errorText.includes("RUNTIME NOT READY")) {
+          setAuthError(googleSignInBuildRequiredMessage);
+        } else if (errorText.includes("DEVELOPER_ERROR")) {
+          setAuthError("Google sign-in setup is incomplete. Check the OAuth client IDs and Android signing certificate in Firebase.");
+        } else {
+          setAuthError(friendlyErrorMessage(error));
+        }
+      }
+    } finally {
+      setGoogleAuthLoading(false);
+      setLoading(false);
+    }
+  }
+
+  function cancelGoogleProfileCompletion() {
+    setPendingGoogleSession(null);
+    setGoogleProfileForm({ email: "", fullName: "", phone: "" });
+    setGoogleProfileErrors({});
+    setAuthError("");
+    setAuthMode("login");
+  }
+
+  async function submitGoogleProfileCompletion() {
+    if (loading) return;
+    const fullName = googleProfileForm.fullName.trim();
+    const phone = googleProfileForm.phone.trim();
+    const phoneDigits = phone.replace(/\D/g, "");
+    const errors: { fullName?: string; phone?: string } = {};
+
+    if (!fullName) errors.fullName = "This field is required.";
+    else if (fullName.toLowerCase() === "patient") errors.fullName = "Enter your full name.";
+    if (!phone) errors.phone = "This field is required.";
+    else if (phoneDigits.length < 10 || phoneDigits.length > 13) errors.phone = "Enter a valid phone number.";
+
+    setGoogleProfileErrors(errors);
+    setAuthError("");
+    if (Object.keys(errors).length) return;
+    if (!pendingGoogleSession) {
+      setAuthMode("login");
+      setAuthError("Your Google sign-in expired. Please try again.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const completedSession = await completeGooglePatientProfile(pendingGoogleSession, { fullName, phone });
+      setPendingGoogleSession(null);
+      setGoogleProfileErrors({});
+      await finishPatientSignIn(completedSession);
+    } catch (error) {
+      setAuthError(friendlyErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openSignupOtp(showAlert = false) {
+    const email = signupForm.email.trim();
+    const fullName = signupForm.fullName.trim();
+
+    setAuthError("");
+    setLoading(true);
+    try {
+      const result = await requestPatientSignupCode({ email, fullName });
+      const expiresAtTime = result.expiresAt ? new Date(result.expiresAt).getTime() : NaN;
+      setOtpForm({ otp: "" });
+      setOtpSession({
+        challengeToken: result.challengeToken,
+        email,
+        expiresAt: result.expiresAt,
+        message: result.message,
+        purpose: "signup",
+      });
+      otpExpiryRef.current = Number.isFinite(expiresAtTime) ? expiresAtTime : Date.now() + 600000;
+      otpResendAtRef.current = Date.now() + Math.max(
+        MIN_OTP_RESEND_SECONDS,
+        Math.ceil(Number(result.resendAfterSeconds) || MIN_OTP_RESEND_SECONDS),
+      ) * 1000;
+      setOtpSeconds(Math.max(0, Math.ceil((otpExpiryRef.current - Date.now()) / 1000)));
+      setOtpResendSeconds(Math.max(0, Math.ceil((otpResendAtRef.current - Date.now()) / 1000)));
+      setAuthMode("otp");
+      if (showAlert) setOtpSentMessage(`A 6-digit OTP has been sent to ${email}. Check your inbox or spam folder, then enter the code to continue.`);
+    } catch (error) {
+      setAuthError(friendlyErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resendPatientPasswordResetOtp() {
+    if (loading || otpResendSeconds > 0 || resetStep !== "code") return;
+
+    const email = resetForm.email.trim().toLowerCase();
+    if (!email) {
+      setAuthError("Enter your patient account email to request a new code.");
+      return;
+    }
+
+    setAuthError("");
+    setLoading(true);
+    try {
+      const requestedAt = Date.now();
+      const result = await requestPatientPasswordResetCode(email);
+      const expiresAt = expiryTimestamp(result.expiresAt, result.expiresIn, requestedAt);
+      const resendAfterSeconds = Math.max(
+        MIN_OTP_RESEND_SECONDS,
+        Math.ceil(Number(result.resendAfterSeconds) || MIN_OTP_RESEND_SECONDS),
+      );
+      resetExpiryRef.current = expiresAt;
+      setResetExpirySeconds(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+      setResetChallengeToken(result.challengeToken);
+      setResetVerifiedToken("");
+      setResetForm((current) => ({ ...current, code: "" }));
+      otpResendAtRef.current = Date.now() + resendAfterSeconds * 1000;
+      setOtpResendSeconds(resendAfterSeconds);
+      setOtpSentMessage(`A new 6-digit OTP has been sent to ${email}. Check your inbox or spam folder, then enter the code to continue.`);
+    } catch (error) {
+      setAuthError(friendlyErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitAuth() {
+    setAuthError("");
+
+    if (authMode === "reset") {
+      const email = resetForm.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setAuthError("Enter your registered patient email.");
+        return;
+      }
+
+      if (resetStep !== "email" && resetExpiryRef.current > 0 && Date.now() >= resetExpiryRef.current) {
+        setAuthError(resetStep === "code"
+          ? "This OTP expired. Request a new code to continue."
+          : "Your password reset session expired. Request a new code to continue.");
+        return;
+      }
+
+      if (resetStep === "code" && !/^\d{6}$/.test(resetForm.code)) {
+        setAuthError("Enter the complete 6-digit code from your email.");
+        return;
+      }
+
+      if (resetStep === "password") {
+        if (resetForm.password.length > 128 || !passwordRules.every((rule) => rule.test(resetForm.password))) {
+          setAuthError("Use 8–128 characters with uppercase, lowercase, a number, and a special character.");
+          return;
+        }
+        if (resetForm.password !== resetForm.confirmPassword) {
+          setAuthError("Passwords do not match.");
+          return;
+        }
+      }
+
+      setLoading(true);
+      try {
+        if (resetStep === "email") {
+          const requestedAt = Date.now();
+          const result = await requestPatientPasswordResetCode(email);
+          const expiresAt = expiryTimestamp(result.expiresAt, result.expiresIn, requestedAt);
+          const resendAfterSeconds = Math.max(
+            MIN_OTP_RESEND_SECONDS,
+            Math.ceil(Number(result.resendAfterSeconds) || MIN_OTP_RESEND_SECONDS),
+          );
+          resetExpiryRef.current = expiresAt;
+          setResetExpirySeconds(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+          setResetChallengeToken(result.challengeToken);
+          setResetForm((current) => ({ ...current, code: "", email }));
+          otpResendAtRef.current = Date.now() + resendAfterSeconds * 1000;
+          setOtpResendSeconds(resendAfterSeconds);
+          setResetStep("code");
+          setOtpSentMessage(`OTP sent successfully to ${email}. Please check your email or spam folder, then enter the 6-digit code here.`);
+        } else if (resetStep === "code") {
+          const result = await verifyPatientPasswordResetCode({
+            challengeToken: resetChallengeToken,
+            code: resetForm.code,
+            email,
+          });
+          const expiresAt = expiryTimestamp(result.resetTokenExpiresAt);
+          resetExpiryRef.current = expiresAt;
+          setResetExpirySeconds(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+          setResetVerifiedToken(result.resetToken);
+          setResetStep("password");
+        } else {
+          await confirmPatientPasswordReset({
+            confirmPassword: resetForm.confirmPassword,
+            email,
+            password: resetForm.password,
+            resetToken: resetVerifiedToken,
+          });
+          switchAuthMode("login");
+          setResetSuccessMessage("Password updated. Sign in with your new password.");
+        }
+      } catch (error) {
+        setAuthError(friendlyErrorMessage(error));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (authMode === "otp") {
+      const code = otpForm.otp.trim();
+
+      if (!otpSession?.challengeToken) {
+        setAuthError("Please request a new OTP before continuing.");
+        return;
+      }
+
+      if (otpSeconds <= 0) {
+        setAuthError("This OTP expired. Please request a new OTP.");
+        return;
+      }
+
+      if (!/^\d{6}$/.test(code)) {
+        setAuthError("Enter the complete 6-digit OTP.");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const verification = await verifyPatientSignupCode({
+          challengeToken: otpSession.challengeToken,
+          code,
+          email: signupForm.email,
+        });
+        await signUp(
+          signupForm.fullName.trim() || "Alphastar Patient",
+          signupForm.email.trim(),
+          signupForm.password,
+          signupForm.phone.trim(),
+          verification.registrationToken,
+        );
+        setSignupSuccessMessage("Your account was created successfully. Please sign in to continue.");
+      } catch (error) {
+        setAuthError(friendlyErrorMessage(error));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const email =
+      authMode === "signup" ? signupForm.email.trim() : loginForm.email.trim();
+    const password =
+      authMode === "signup" ? signupForm.password.trim() : loginForm.password.trim();
+    const fullName = signupForm.fullName.trim();
+    const phone = signupForm.phone.trim();
+
+    if (!email || !password) {
+      setAuthError("Enter your email and password.");
+      return;
+    }
+
+    if (authMode === "signup") {
+      const phoneDigits = phone.replace(/\D/g, "");
+
+      if (!fullName || !phone) {
+        setAuthError("Enter your full name, phone number, email, and password.");
+        return;
+      }
+
+      if (phoneDigits.length < 10 || phoneDigits.length > 13) {
+        setAuthError("Enter a valid phone number for your patient account.");
+        return;
+      }
+
+      if (password !== signupForm.confirmPassword) {
+        setAuthError("Password and confirm password must match.");
+        return;
+      }
+
+      if (!signupPasswordChecks.every((rule) => rule.met)) {
+        setAuthError("Use at least 8 characters with uppercase, lowercase, number, and special character.");
+        return;
+      }
+
+      await openSignupOtp();
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const nextSession = await signIn(email, password);
+      await saveAuthSession(nextSession);
+
+      if (authMode === "login") {
+        setRememberedEmail(rememberMe ? email : "");
+        await writeCache<RememberedLogin>(REMEMBERED_LOGIN_KEY, {
+          email: rememberMe ? email : "",
+          enabled: rememberMe,
+        });
+      }
+
+      const cachedData = await loadCachedPatientData(nextSession);
+      if (cachedData) {
+        setData(cachedData);
+        setLastSyncedAt(cachedData.cachedAt || "");
+        setSyncMessage("Showing saved mobile data");
+        setSyncStatus("cached");
+      }
+      setSession(nextSession);
+      sessionRef.current = nextSession;
+      setScreen("dashboard");
+    } catch (error) {
+      setAuthError(friendlyErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitAppointment() {
+    if (!session || loading) return;
+    if (hasPendingPatientAppointment(data?.appointments || [])) {
+      Alert.alert(
+        "Appointment pending",
+        "You already have a pending appointment. Please wait for clinic approval or cancel it before booking another appointment.",
+      );
+      return;
+    }
+    if (!appointmentForm.serviceName || appointmentForm.serviceIds?.length !== 1) {
+      Alert.alert("Select a service", "Please choose a service before booking.");
+      return;
+    }
+    const scheduledAt = toIso(appointmentForm.date, appointmentForm.time);
+    if (!scheduledAt) {
+      Alert.alert("Invalid schedule", "Use date format YYYY-MM-DD and time HH:mm.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await createAppointment(session, {
+        contactNumber: profileForm.phone,
+        email: session.email,
+        notes: appointmentForm.notes,
+        patientName,
+        scheduledAt,
+        serviceName: appointmentForm.serviceName,
+        serviceIds: [appointmentForm.serviceIds[0]],
+      });
+      setAppointmentForm((current) => ({ ...current, notes: "", time: "" }));
+      await refreshData(session);
+      openScreen("dashboard");
+      setAppointmentSuccessVisible(true);
+    } catch (error) {
+      showError(error);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitAssistantAppointment(request: AssistantAppointmentRequest) {
+    if (!session) {
+      throw new Error("Please log in before booking an appointment.");
+    }
+    if (hasPendingPatientAppointment(data?.appointments || [])) {
+      throw new Error("You already have a pending appointment. Please wait for clinic approval or cancel it before booking another appointment.");
+    }
+
+    setLoading(true);
+    try {
+      await createAppointment(session, {
+        contactNumber: request.contactNumber,
+        email: request.email,
+        notes: "Booked through Alphastar AI Assistant.",
+        patientName: request.fullName,
+        scheduledAt: request.scheduledAt,
+        serviceName: request.serviceName,
+      });
+      setAppointmentForm((current) => ({
+        ...current,
+        date: request.preferredDate,
+        notes: "",
+        serviceName: request.serviceName,
+        serviceIds: undefined,
+        time: request.timeSlot,
+      }));
+      await refreshData(session);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitMedicalRecord(input: PatientMedicalRecordInput) {
+    if (!session) return;
+    setLoading(true);
+    try {
+      const record = await submitPatientMedicalRecord(session, input);
+      await refreshData(session, true);
+      return record;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitReschedule(appointment: Appointment) {
+    if (!session) return;
+    const currentAppointment = data?.appointments.find((item) => item.id === appointment.id) || appointment;
+    if (!isPatientRescheduleAllowed(currentAppointment)) {
+      setRescheduleTarget(null);
+      openScreen("schedule");
+      Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
+      return;
+    }
+    const scheduledAt = toIso(appointmentForm.date, appointmentForm.time);
+    if (!scheduledAt) return;
+    setLoading(true);
+    try {
+      await requestReschedule(
+        session,
+        currentAppointment.recordKey || currentAppointment.id,
+        scheduledAt,
+      );
+      await refreshData(session);
+      setRescheduleTarget(null);
+      setAppointmentForm(current => ({ ...current, time: "", notes: "" }));
+      openScreen("dashboard");
+      Alert.alert("Reschedule requested", "Clinic staff will review the new time.");
+    } catch (error) {
+      if (isStaleAppointmentError(error)) {
+        await refreshData(session, true);
+        setRescheduleTarget(null);
+        openScreen("schedule");
+        Alert.alert("Schedule updated", "This appointment is no longer active in your live schedule.");
+      } else {
+        showError(error);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function beginReschedule(appointment: Appointment) {
+    if (!isPatientRescheduleAllowed(appointment)) {
+      Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
+      return;
+    }
+    setRescheduleTarget(appointment);
+    const scheduled = new Date(appointment.scheduledAt || "");
+    const date = Number.isFinite(scheduled.getTime()) ? clinicDate(scheduled) : clinicDate();
+    setAppointmentForm({ date: date < clinicDate() ? clinicDate() : date, serviceName: appointment.serviceName || services[0], notes: appointment.notes || "", time: "" });
+    openScreen("appointments");
+  }
+
+  async function readAllNotifications() {
+    if (!session || !data) return;
+
+    const unreadNotifications = data.notifications.filter((notification) => !isNotificationRead(notification));
+    if (unreadNotifications.length === 0) return;
+
+    const readAt = new Date().toISOString();
+    setLoading(true);
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            notifications: current.notifications.map((notification) => ({
+              ...notification,
+              isRead: true,
+              read: true,
+              readAt: notification.readAt || readAt,
+            })),
+          }
+        : current,
+    );
+
+    try {
+      await markPatientNotificationsRead(session, data.notifications);
+      await refreshData(session, true);
+    } catch (error) {
+      showError(error);
+      await refreshData(session, true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openNotification(notification: NotificationItem) {
+    const wasUnread = !isNotificationRead(notification);
+    const readAt = new Date().toISOString();
+    const targetScreen = notificationTargetScreen(notification);
+    const targetLabel = targetScreen ? navLabels[targetScreen] || screenTitles[targetScreen] : "";
+
+    if (wasUnread) {
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              notifications: current.notifications.map((currentNotification) =>
+                currentNotification.id === notification.id
+                  ? {
+                      ...currentNotification,
+                      isRead: true,
+                      read: true,
+                      readAt: currentNotification.readAt || readAt,
+                    }
+                  : currentNotification,
+              ),
+            }
+          : current,
+      );
+
+      if (session) {
+        markPatientNotificationsRead(session, [notification])
+          .then(() => refreshData(session, true))
+          .catch((error) => {
+            showError(error);
+            void refreshData(session, true);
+          });
+      }
+    }
+
+    if (targetScreen === "schedule") {
+      openScreen("schedule");
+      if (/\b(expired|cancelled|canceled|completed|rejected|declined)\b/.test(`${notification.type || ""} ${notification.title || ""}`.toLowerCase())) {
+        setScheduleHistoryOpen(true);
+      }
+      return;
+    }
+
+    const medicalRecordNotice = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
+    if (targetScreen === "records" && (
+      medicalRecordNotice.includes("medical_record") ||
+      medicalRecordNotice.includes("medical record") ||
+      medicalRecordNotice.includes("student medical") ||
+      medicalRecordNotice.includes("medical history")
+    )) {
+      openMedicalHistory(notification.referenceId || "");
+      return;
+    }
+
+    Alert.alert(
+      notification.title || "Clinic update",
+      `${notification.message || "You have a clinic update."}${
+        notification.createdAt ? `\n\n${formatDate(notification.createdAt)}` : ""
+      }`,
+      targetScreen
+        ? [
+            { style: "cancel", text: "Close" },
+            {
+              onPress: () => openScreen(targetScreen),
+              text: `Open ${targetLabel}`,
+            },
+          ]
+        : [{ text: "OK" }],
+    );
+  }
+
+  async function removeAllNotifications() {
+    if (!session || !data || data.notifications.length === 0) return;
+
+    setLoading(true);
+    setData((current) => (current ? { ...current, notifications: [] } : current));
+
+    try {
+      await removePatientNotifications(session, data.notifications);
+      await refreshData(session, true);
+    } catch (error) {
+      showError(error);
+      await refreshData(session, true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function confirmRemoveAllNotifications() {
+    if (!data?.notifications.length) return;
+
+    Alert.alert(
+      "Remove all notifications?",
+      "This will clear all clinic notifications from your mobile app.",
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          onPress: () => {
+            void removeAllNotifications();
+          },
+          style: "destructive",
+          text: "Remove all",
+        },
+      ],
+    );
+  }
+
+  function confirmCancel(appointment: Appointment) {
+    setCancelTarget(appointment);
+  }
+
+  if ((!fontsLoaded && !fontError) || (!session && (showIntro || !sessionRestoreLoaded))) {
+    const keepIntroVisible = (!fontsLoaded || !sessionRestoreLoaded) && !showIntro;
+
+    return (
+      <SafeAreaView style={styles.introPage}>
+        <StatusBar style="dark" />
+        <View style={styles.introStage}>
+          <Animated.Image
+            source={logoImage}
+            resizeMode="contain"
+            style={[
+              styles.introLogoImage,
+              {
+                opacity: keepIntroVisible ? 1 : introOpacity,
+                transform: [{ scale: keepIntroVisible ? 1 : introScale }],
+              },
+            ]}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!session) {
+    return (
+      <SafeAreaView style={styles.authPage}>
+        <StatusBar style="dark" />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.flex}
+        >
+          <ScrollView
+            contentContainerStyle={[
+              styles.authContent,
+              authMode === "login" && styles.authContentLogin,
+              (authMode === "signup" || authMode === "googleProfile") && styles.authContentSignup,
+              authMode === "signup" && styles.createAccountSpacing,
+              authMode === "reset" && styles.authContentReset,
+              authMode === "otp" && styles.authContentOtp,
+            ]}
+          >
+            {authMode === "login" && (
+              <>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.authWelcome]}
+                >
+                  Welcome to
+                </Text>
+                <Image source={logoImage} style={styles.authLogoImage} resizeMode="contain" />
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.authSubtitle]}
+                >
+                  Sign in to manage appointments, queue updates, and medical records.
+                </Text>
+                <AuthField
+                  autoCapitalize="none"
+                  featherIcon="mail"
+                  icon="âœ‰"
+                  keyboardType="email-address"
+                  onChangeText={(email) => setLoginForm((current) => ({ ...current, email }))}
+                  placeholder="Email Address"
+                  variant="login"
+                  value={loginForm.email}
+                />
+                <AuthField
+                  featherIcon="lock"
+                  icon="â–£"
+                  onChangeText={(password) => setLoginForm((current) => ({ ...current, password }))}
+                  placeholder="Password"
+                  secureTextEntry
+                  variant="login"
+                  value={loginForm.password}
+                />
+                <View style={styles.loginMeta}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: rememberMe }}
+                    hitSlop={8}
+                    onPress={toggleRememberMe}
+                    style={styles.rememberRow}
+                  >
+                    <View style={[styles.rememberBox, rememberMe && styles.rememberBoxActive]}>
+                      {rememberMe && <AppIcon name="check" size={sf(27)} color="#ffffff" />}
+                    </View>
+                    <Text
+                      allowFontScaling={false}
+                      style={[styles.rememberText]}
+                    >
+                      Remember me
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      switchAuthMode("reset");
+                    }}
+                  >
+                    <Text
+                      allowFontScaling={false}
+                      style={[styles.forgotText]}
+                    >
+                      Forgot password?
+                    </Text>
+                  </Pressable>
+                </View>
+                <PrimaryButton
+                  disabled={loading}
+                  label={loading ? "Please wait..." : "Login"}
+                  onPress={submitAuth}
+                  variant="login"
+                />
+                {authError ? (
+                  <Text
+                    allowFontScaling={false}
+                    style={[styles.authInlineError]}
+                  >
+                    {authError}
+                  </Text>
+                ) : null}
+                <Pressable onPress={() => switchAuthMode("signup")}>
+                  <Text
+                    allowFontScaling={false}
+                    style={[
+                      styles.authSwitchLine,
+                      styles.loginSwitchLine,
+                    ]}
+                  >
+                    Don't have an account?{" "}
+                    <Text
+                      style={[
+                        styles.authSwitchStrong,
+                      ]}
+                    >
+                      Create an account
+                    </Text>
+                  </Text>
+                </Pressable>
+                <View style={styles.googleSignInDivider}>
+                  <View style={styles.googleSignInDividerLine} />
+                  <Text allowFontScaling={false} style={styles.googleSignInDividerText}>or</Text>
+                  <View style={styles.googleSignInDividerLine} />
+                </View>
+                <Pressable
+                  accessibilityLabel="Continue with Google"
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: loading }}
+                  disabled={loading}
+                  onPress={startGoogleSignIn}
+                  style={({ pressed }) => [styles.googleSignInButton, pressed && !loading && styles.googleSignInPressed]}
+                >
+                  <Image source={googleIconImage} style={styles.googleSignInIcon} resizeMode="contain" />
+                  <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.googleSignInText}>
+                    {googleAuthLoading ? "Connecting to Google..." : "Continue with Google"}
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
+            {authMode === "googleProfile" && (
+              <>
+                <Image accessibilityLabel="Alphastar logo" source={profileLogoImage} style={styles.signupLogoImage} resizeMode="contain" />
+                <Text allowFontScaling={false} style={[styles.createTitle, styles.googleProfileTitle]}>Complete your patient details</Text>
+                <Text allowFontScaling={false} style={styles.googleProfileEmailLabel}>Google account</Text>
+                <Text allowFontScaling={false} numberOfLines={2} style={styles.googleProfileEmail}>{googleProfileForm.email}</Text>
+                <Text allowFontScaling={false} style={styles.googleProfileHint}>
+                  Add your full name and phone number to finish setting up your patient account.
+                </Text>
+                <AuthField
+                  autoCapitalize="words"
+                  error={googleProfileErrors.fullName}
+                  featherIcon="user"
+                  icon=""
+                  onChangeText={(fullName) => {
+                    setGoogleProfileForm((current) => ({ ...current, fullName }));
+                    if (googleProfileErrors.fullName) setGoogleProfileErrors((current) => ({ ...current, fullName: undefined }));
+                  }}
+                  placeholder="Full Name"
+                  variant="login"
+                  value={googleProfileForm.fullName}
+                />
+                <AuthField
+                  error={googleProfileErrors.phone}
+                  featherIcon="phone"
+                  icon=""
+                  keyboardType="phone-pad"
+                  maxLength={16}
+                  onChangeText={(phone) => {
+                    setGoogleProfileForm((current) => ({ ...current, phone }));
+                    if (googleProfileErrors.phone) setGoogleProfileErrors((current) => ({ ...current, phone: undefined }));
+                  }}
+                  placeholder="Phone Number"
+                  variant="login"
+                  value={googleProfileForm.phone}
+                />
+                <PrimaryButton
+                  disabled={loading}
+                  label={loading ? "Saving your details..." : "Continue"}
+                  onPress={submitGoogleProfileCompletion}
+                  variant="login"
+                />
+                {authError ? <Text allowFontScaling={false} style={styles.authInlineError}>{authError}</Text> : null}
+                <Pressable accessibilityRole="button" disabled={loading} onPress={cancelGoogleProfileCompletion}>
+                  <Text allowFontScaling={false} style={[styles.authSwitchLine, styles.googleProfileCancel]}>
+                    Cancel Google sign-in
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
+            {authMode === "signup" && (
+              <>
+                <Image accessibilityLabel="Alphastar logo" source={profileLogoImage} style={styles.signupLogoImage} resizeMode="contain" />
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.createTitle, styles.createAccountTitle]}
+                >
+                  Create your account
+                </Text>
+                <AuthField
+                  featherIcon="user"
+                  icon="â—Ž"
+                  onChangeText={(fullName) => setSignupForm((current) => ({ ...current, fullName }))}
+                  placeholder="Full Name"
+                  variant="login"
+                  value={signupForm.fullName}
+                />
+                <AuthField
+                  autoCapitalize="none"
+                  featherIcon="mail"
+                  icon="âœ‰"
+                  keyboardType="email-address"
+                  onChangeText={(email) => setSignupForm((current) => ({ ...current, email }))}
+                  placeholder="Email Address"
+                  variant="login"
+                  value={signupForm.email}
+                />
+                <AuthField
+                  featherIcon="phone"
+                  icon="â˜Ž"
+                  keyboardType="phone-pad"
+                  onChangeText={(phone) => setSignupForm((current) => ({ ...current, phone }))}
+                  placeholder="Phone Number"
+                  variant="login"
+                  value={signupForm.phone}
+                />
+                <AuthField
+                  featherIcon="lock"
+                  icon="â–£"
+                  onChangeText={(password) => setSignupForm((current) => ({ ...current, password }))}
+                  placeholder="Password"
+                  secureTextEntry
+                  variant="login"
+                  value={signupForm.password}
+                />
+                <AuthField
+                  featherIcon="lock"
+                  icon="â˜‘"
+                  onChangeText={(confirmPassword) => setSignupForm((current) => ({ ...current, confirmPassword }))}
+                  placeholder="Confirm Password"
+                  secureTextEntry
+                  variant="login"
+                  value={signupForm.confirmPassword}
+                />
+                <View style={styles.passwordRuleList}>
+                  {signupPasswordChecks.map((rule) => (
+                    <View key={rule.id} style={styles.passwordRuleRow}>
+                      <View
+                        style={[
+                          styles.passwordRuleDot,
+                          rule.met && styles.passwordRuleDotMet,
+                        ]}
+                      >
+                        {rule.met && <AppIcon name="check" size={sf(15)} color="#ffffff" />}
+                      </View>
+                      <Text
+                        allowFontScaling={false}
+                        style={[
+                          styles.passwordRuleText,
+                          rule.met && styles.passwordRuleTextMet,
+                        ]}
+                      >
+                        {rule.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <PrimaryButton
+                  disabled={loading}
+                  label={loading ? "Sending OTP..." : "Send OTP"}
+                  onPress={submitAuth}
+                  variant="login"
+                />
+                {authError ? (
+                  <Text
+                    allowFontScaling={false}
+                    style={[styles.authInlineError]}
+                  >
+                    {authError}
+                  </Text>
+                ) : null}
+                <Pressable onPress={() => switchAuthMode("login")}>
+                  <Text
+                    allowFontScaling={false}
+                    style={[
+                      styles.authSwitchLine,
+                      styles.authFormSwitchLine,
+                    ]}
+                  >
+                    Already have an account?{" "}
+                    <Text style={[styles.authSwitchStrong]}>
+                      Login instead
+                    </Text>
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
+            {authMode === "reset" && (
+              <>
+                <Image accessibilityLabel="Alphastar logo" source={profileLogoImage} style={styles.resetLogoImage} resizeMode="contain" />
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.recoveryKicker]}
+                >
+                  ACCOUNT RECOVERY
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.resetTitleLarge]}
+                >
+                  Reset your password
+                </Text>
+                <Text allowFontScaling={false} style={styles.resetStepCount}>
+                  STEP {resetStep === "email" ? 1 : resetStep === "code" ? 2 : 3} OF 3
+                </Text>
+                <View style={styles.resetSteps}>
+                  <View style={[styles.resetStepBar, styles.resetStepBarActive]} />
+                  <View style={[styles.resetStepBar, resetStep !== "email" && styles.resetStepBarActive]} />
+                  <View style={[styles.resetStepBar, resetStep === "password" && styles.resetStepBarActive]} />
+                </View>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.resetSubtitle]}
+                >
+                  {resetStep === "email"
+                    ? "Enter your patient account email to receive a one-time code."
+                    : resetStep === "code"
+                      ? "Enter the 6-digit code from your email. If it expires, request a new one."
+                      : "Create a strong password, then confirm it below."}
+                </Text>
+                <View style={styles.resetInfoCard}>
+                  <View style={styles.resetInfoIcon}>
+                    <AppIcon name="mail" size={sf(44)} color="#0f8f82" />
+                  </View>
+                  <View style={styles.resetInfoCopy}>
+                    <Text
+                      allowFontScaling={false}
+                      style={[styles.resetInfoTitle]}
+                    >
+                      {resetStep === "email" ? "Secure email code" : "Account email"}
+                    </Text>
+                    <Text
+                      allowFontScaling={false}
+                      style={[styles.resetInfoText]}
+                    >
+                      {resetStep === "email"
+                        ? "We will email your code from Alphastar Laboratory. You can finish the reset here in the app."
+                        : resetForm.email.trim().toLowerCase()}
+                    </Text>
+                  </View>
+                </View>
+                {resetStep === "email" ? (
+                <AuthField
+                  autoCapitalize="none"
+                  featherIcon="mail"
+                  icon="âœ‰"
+                  keyboardType="email-address"
+                  onChangeText={(email) => {
+                    setAuthError("");
+                    setResetForm((current) => ({ ...current, email }));
+                  }}
+                  placeholder="Email Address"
+                  variant="login"
+                  value={resetForm.email}
+                />
+                ) : resetStep === "code" ? (
+                  <AuthField
+                    featherIcon="lock"
+                    icon="code"
+                    keyboardType="phone-pad"
+                    maxLength={6}
+                    onChangeText={(code) => {
+                      setAuthError("");
+                      setResetForm((current) => ({ ...current, code: code.replace(/\D/g, "").slice(0, 6) }));
+                    }}
+                    placeholder="6-digit verification code"
+                    variant="login"
+                    value={resetForm.code}
+                  />
+                ) : (
+                  <>
+                    <AuthField
+                      autoCapitalize="none"
+                      featherIcon="lock"
+                      icon="password"
+                      onChangeText={(password) => {
+                        setAuthError("");
+                        setResetForm((current) => ({ ...current, password }));
+                      }}
+                      placeholder="New Password"
+                      secureTextEntry
+                      variant="login"
+                      value={resetForm.password}
+                    />
+                    <AuthField
+                      autoCapitalize="none"
+                      featherIcon="lock"
+                      icon="password"
+                      onChangeText={(confirmPassword) => {
+                        setAuthError("");
+                        setResetForm((current) => ({ ...current, confirmPassword }));
+                      }}
+                      placeholder="Confirm Password"
+                      secureTextEntry
+                      variant="login"
+                      value={resetForm.confirmPassword}
+                    />
+                    <View style={styles.passwordRuleList}>
+                      {resetPasswordChecks.map((rule) => (
+                        <View key={rule.id} style={styles.passwordRuleRow}>
+                          <View style={[styles.passwordRuleDot, rule.met && styles.passwordRuleDotMet]}>
+                            {rule.met && <AppIcon name="check" size={sf(15)} color="#ffffff" />}
+                          </View>
+                          <Text
+                            allowFontScaling={false}
+                            style={[styles.passwordRuleText, rule.met && styles.passwordRuleTextMet]}
+                          >
+                            {rule.label}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                )}
+                {resetStep === "code" ? (
+                  <Text allowFontScaling={false} style={styles.otpExpires}>
+                    {resetExpirySeconds > 0 ? `OTP expires in ${formatTimer(resetExpirySeconds)}` : "OTP expired"}
+                  </Text>
+                ) : null}
+                <PrimaryButton
+                  disabled={loading}
+                  label={loading ? "Please wait..." : resetStep === "email" ? "Send OTP" : resetStep === "code" ? "Verify OTP" : "Save Password"}
+                  onPress={submitAuth}
+                  variant="login"
+                />
+                {authError ? (
+                  <Text
+                    allowFontScaling={false}
+                    style={[styles.authInlineError]}
+                  >
+                    {authError}
+                  </Text>
+                ) : null}
+                {resetStep === "code" ? (
+                  <Pressable
+                    disabled={loading || otpResendSeconds > 0}
+                    onPress={resendPatientPasswordResetOtp}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: loading || otpResendSeconds > 0 }}
+                    style={[
+                      styles.primaryButton,
+                      styles.loginButton,
+                      styles.resetResendButton,
+                      styles.resetResendActive,
+                      (loading || otpResendSeconds > 0) && styles.resetResendCooldown,
+                    ]}
+                  >
+                    <Text
+                      allowFontScaling={false}
+                      style={[
+                        styles.primaryText,
+                        styles.loginButtonText,
+                        styles.resetResendActiveText,
+                        (loading || otpResendSeconds > 0) && styles.resetResendCooldownText,
+                      ]}
+                    >
+                      {loading
+                        ? "Sending..."
+                        : otpResendSeconds > 0
+                          ? `Resend OTP (${formatTimer(otpResendSeconds)})`
+                          : "Resend OTP"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {resetStep !== "email" ? (
+                  <Pressable
+                    accessibilityHint="Returns to the email entry step so you can update the address."
+                    accessibilityLabel={resetStep === "code" ? "Need to change your email?" : "Start over with another code"}
+                    accessibilityRole="button"
+                    disabled={loading}
+                    hitSlop={10}
+                    onPress={() => {
+                      setResetChallengeToken("");
+                      setResetVerifiedToken("");
+                      resetExpiryRef.current = 0;
+                      setResetExpirySeconds(0);
+                      otpResendAtRef.current = 0;
+                      setOtpResendSeconds(0);
+                      setResetStep("email");
+                      setResetForm((current) => ({ ...current, code: "", confirmPassword: "", password: "" }));
+                      setAuthError("");
+                    }}
+                    style={({ pressed }) => [styles.resetChangeEmailButton, pressed && !loading && styles.resetChangeEmailPressed]}
+                  >
+                    <Text allowFontScaling={false} style={styles.resetChangeEmail}>
+                      {resetStep === "code" ? "Need to change your email?" : "Start over with another code"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={() => switchAuthMode("login")}>
+                  <Text
+                    allowFontScaling={false}
+                    style={[
+                      styles.authSwitchLine,
+                      styles.authFormSwitchLine,
+                    ]}
+                  >
+                    Remembered your password?{" "}
+                    <Text style={[styles.authSwitchStrong]}>
+                      Back to Login
+                    </Text>
+                  </Text>
+                </Pressable>
+              </>
+            )}
+
+            {authMode === "otp" && (
+              <View style={styles.otpCard}>
+                <Image source={logoImage} style={styles.otpLogoImage} resizeMode="contain" />
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpInstruction]}
+                >
+                  Enter the 6-digit OTP sent to
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpEmail]}
+                >
+                  {otpSession?.email || signupForm.email}
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpSender]}
+                >
+                  {otpSession?.message || "OTP sent to your email."}
+                </Text>
+                <Pressable style={styles.otpBoxRow} onPress={() => otpInputRef.current?.focus()}>
+                  {Array.from({ length: 6 }).map((_, index) => {
+                    const digit = otpForm.otp[index] || "";
+                    const active = otpForm.otp.length === index;
+                    return (
+                      <View key={index} style={[styles.otpBox, active && styles.otpBoxActive]}>
+                        <Text
+                          allowFontScaling={false}
+                          style={[styles.otpBoxText]}
+                        >
+                          {digit}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </Pressable>
+                <TextInput
+                  ref={otpInputRef}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  onChangeText={(otp) =>
+                    setOtpForm({
+                      otp: otp.replace(/\D/g, "").slice(0, 6),
+                    })
+                  }
+                  style={styles.otpHiddenInput}
+                  value={otpForm.otp}
+                />
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpExpires]}
+                >
+                  {otpSeconds > 0 ? `OTP expires in ${formatTimer(otpSeconds)}` : "OTP expired"}
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpSuccess]}
+                >
+                  {otpSession?.message || "OTP sent."}
+                </Text>
+                <PrimaryButton
+                  disabled={loading}
+                  label={loading ? "Please wait..." : "Verify OTP"}
+                  onPress={submitAuth}
+                  buttonStyle={styles.otpButton}
+                  variant="login"
+                />
+                {authError ? (
+                  <Text
+                    allowFontScaling={false}
+                    style={[styles.authInlineError]}
+                  >
+                    {authError}
+                  </Text>
+                ) : null}
+                <Pressable
+                  disabled={loading || otpResendSeconds > 0}
+                  onPress={() => openSignupOtp(true)}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: loading || otpResendSeconds > 0 }}
+                  style={({ pressed }) => [
+                    styles.resendDisabled,
+                    !loading && otpResendSeconds <= 0 && styles.resendReady,
+                    pressed && !loading && otpResendSeconds <= 0 && styles.resendReadyPressed,
+                  ]}
+                >
+                  <Text
+                    allowFontScaling={false}
+                    style={[
+                      styles.resendDisabledText,
+                      !loading && otpResendSeconds <= 0 && styles.resendReadyText,
+                    ]}
+                  >
+                    {otpResendSeconds > 0
+                      ? `Resend OTP (${formatTimer(otpResendSeconds)})`
+                      : "Resend OTP"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    switchAuthMode("login");
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Return to Login"
+                >
+                  <Text
+                    allowFontScaling={false}
+                    style={[styles.returnLogin]}
+                  >
+                    ← Return to Login
+                  </Text>
+                </Pressable>
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.otpFooter]}
+                >
+                  ⓘ Sender: alphastar.laboratory1@gmail.com
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+        </KeyboardAvoidingView>
+        <Modal
+          animationType="fade"
+          onRequestClose={() => { setResetSuccessMessage(""); setOtpSentMessage(""); }}
+          transparent
+          visible={Boolean(resetSuccessMessage || otpSentMessage)}
+        >
+          <View style={styles.resetSuccessBackdrop}>
+            <View style={styles.resetSuccessCard}>
+              <Text
+                allowFontScaling={false}
+                style={[styles.resetSuccessTitle]}
+              >
+                {otpSentMessage ? "OTP sent" : "Password updated"}
+              </Text>
+              <Text
+                allowFontScaling={false}
+                style={[styles.resetSuccessText]}
+              >
+                {otpSentMessage || resetSuccessMessage}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => { setResetSuccessMessage(""); setOtpSentMessage(""); }}
+                style={styles.resetSuccessButton}
+              >
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.resetSuccessButtonText]}
+                >
+                  OK
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+        <Modal
+          animationType="fade"
+          onRequestClose={finishSignupSuccess}
+          transparent
+          visible={Boolean(signupSuccessMessage)}
+        >
+          <View style={styles.resetSuccessBackdrop}>
+            <View style={styles.resetSuccessCard}>
+              <Text
+                allowFontScaling={false}
+                style={[styles.resetSuccessTitle]}
+              >
+                Congrats!
+              </Text>
+              <Text
+                allowFontScaling={false}
+                style={[styles.resetSuccessText]}
+              >
+                {signupSuccessMessage}
+              </Text>
+              <Pressable
+                onPress={finishSignupSuccess}
+                style={styles.resetSuccessButton}
+              >
+                <Text
+                  allowFontScaling={false}
+                  style={[styles.resetSuccessButtonText]}
+                >
+                  OK
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    );
+  }
+
+  const assistantPrivacyReturn = assistantPrivacyReturnRef.current?.patientId === session.uid
+    ? assistantPrivacyReturnRef.current
+    : null;
+  const medicalHistoryReturnScreen = medicalHistoryReturnRef.current;
+
+  return (
+    <SafeAreaView
+      edges={["top", "left", "right"]}
+      style={[
+        styles.appPage,
+        screen === "profile" && styles.profileAppPage,
+        screen === "notifications" && styles.notificationAppPage,
+        screen === "records" && styles.recordsAppPage,
+        screen === "privacyPolicy" && styles.privacyPolicyAppPage,
+      ]}
+    >
+      <StatusBar style="dark" />
+      {(screen === "appointments" || screen === "records" || screen === "queue" || screen === "schedule" || screen === "privacyPolicy") && !(screen === "records" && !medicalHistoryReturnScreen) && (
+        <View style={[styles.notificationHeader, screen === "appointments" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader]}>
+          <Pressable
+            accessibilityLabel={screen === "privacyPolicy" ? assistantPrivacyReturn ? "Back to Chat With Us" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleHistoryOpen ? "Back to Appointment Schedule" : "Back to Account" : "Back to Home"}
+            accessibilityRole="button"
+            onPress={() => {
+              if (screen === "privacyPolicy") {
+                returnFromPrivacyPolicy();
+                return;
+              }
+              if (screen === "records" && medicalHistoryReturnScreen) {
+                returnFromMedicalHistory();
+                return;
+              }
+              if (screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid) {
+                returnFromAssistantMedicalRecord();
+                return;
+              }
+              if (screen === "records" && recordsFormOpen) {
+                setRecordsFormOpen(false);
+                return;
+              }
+              if (screen === "schedule" && scheduleHistoryOpen) {
+                setScheduleHistoryOpen(false);
+                return;
+              }
+              openScreen(screen === "schedule" ? "profile" : "dashboard");
+            }}
+            style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
+          >
+            <AppIcon name="chevron-left" size={24} color="#111827" />
+          </Pressable>
+          <Text
+            adjustsFontSizeToFit={screen === "schedule" || (screen === "records" && !medicalHistoryReturnScreen)}
+            minimumFontScale={screen === "records" && recordsFormOpen ? 0.72 : 0.76}
+            numberOfLines={1}
+            style={[styles.notificationTitle, screen === "schedule" && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle, screen === "privacyPolicy" && styles.privacyPolicyHeaderTitle]}
+          >
+            {screen === "appointments" ? "Book Appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? "Save & Edit your SMPE Form" : "Medical Records" : screen === "privacyPolicy" ? "Privacy Policy" : "Queue"}
+          </Text>
+          {screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.recordHeaderArt}>
+            <Image accessible={false} source={recordHeaderImage} resizeMode="contain" style={styles.recordHeaderArtImage} />
+          </View>}
+        </View>
+      )}
+      {screen === "payments" && <View style={styles.topBar}>
+        <View>
+          <Text style={styles.eyebrow}>Alphastar Clinic Mobile</Text>
+          <Text style={styles.topTitle}>{screenTitles[screen]}</Text>
+        </View>
+      </View>}
+
+      <Modal animationType="fade" transparent visible={appointmentSuccessVisible} onRequestClose={() => setAppointmentSuccessVisible(false)}>
+        <View style={styles.resetSuccessBackdrop}>
+          <View style={styles.resetSuccessCard}>
+            <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Appointment request sent</Text>
+            <Text allowFontScaling={false} style={styles.resetSuccessText}>Your request is pending clinic approval. You can view it under Account &gt; Appointment Schedule and in Notifications.</Text>
+            <Pressable accessibilityRole="button" onPress={() => setAppointmentSuccessVisible(false)} style={styles.resetSuccessButton}>
+              <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>OK</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { setAppointmentSuccessVisible(false); openScreen("notifications"); }} style={{ padding: 12, alignItems: "center" }}>
+              <Text style={styles.secondaryText}>View notifications</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        animationType="fade"
+        transparent
+        visible={logoutConfirmVisible}
+        onRequestClose={() => setLogoutConfirmVisible(false)}
+      >
+        <View style={styles.resetSuccessBackdrop}>
+          <View style={styles.resetSuccessCard}>
+            <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Confirm logout</Text>
+            <Text allowFontScaling={false} style={styles.resetSuccessText}>
+              Are you sure you want to log out of your Alphastar account?
+            </Text>
+            <View style={styles.logoutConfirmActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="No, stay logged in"
+                onPress={() => setLogoutConfirmVisible(false)}
+                style={({ pressed }) => [styles.logoutConfirmNoButton, pressed && styles.logoutConfirmButtonPressed]}
+              >
+                <Text allowFontScaling={false} style={styles.logoutConfirmNoText}>No</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Yes, log out"
+                onPress={() => {
+                  setLogoutConfirmVisible(false);
+                  void logoutPatient();
+                }}
+                style={({ pressed }) => [styles.logoutConfirmYesButton, pressed && styles.logoutConfirmButtonPressed]}
+              >
+                <Text allowFontScaling={false} style={styles.logoutConfirmYesText}>Yes</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {cancelTarget && (
+        <CancelAppointmentDialog
+          key={`${session.uid}:${cancelTarget.id}`}
+          onClose={() => setCancelTarget(null)}
+          onConfirm={async reason => {
+            try {
+              await cancelAppointment(
+                session,
+                cancelTarget.recordKey || cancelTarget.id,
+                reason,
+              );
+              await refreshData(session);
+            } catch (error) {
+              if (isStaleAppointmentError(error)) {
+                await refreshData(session, true);
+                setCancelTarget(null);
+                Alert.alert("Schedule updated", "This appointment is no longer active in your live schedule.");
+                return;
+              }
+              throw error;
+            }
+          }}
+        />
+      )}
+      {screen === "records" ? (
+        <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
+          {loading && !data && (
+            <View style={styles.loadingBar}>
+              <ActivityIndicator color="#0f766e" />
+              <Text style={styles.muted}>{syncMessage || "Connecting to live data..."}</Text>
+            </View>
+          )}
+          <Records
+            busy={loading}
+            profile={data?.profile || null}
+            records={data?.records || []}
+            formOpen={recordsFormOpen}
+            openLatestRecordForEdit={openLatestRecordForEdit}
+            onFormOpenChange={setRecordsFormOpen}
+            onBackToDashboard={() => openScreen("dashboard")}
+            onOpenNotifications={() => openScreen("notifications")}
+            onOpenPrivacyPolicy={() => openScreen("privacyPolicy")}
+            statusOnly={Boolean(medicalHistoryReturnScreen)}
+            statusRecordId={medicalHistoryRecordIdRef.current}
+            onSubmit={submitMedicalRecord}
+          />
+        </Animated.View>
+      ) : (
+      <Animated.ScrollView
+        ref={mainScreenScrollRef}
+        key={screen === "schedule" ? scheduleHistoryOpen ? "schedule-history" : "schedule-current" : screen === "appointments" ? "booking" : screen === "privacyPolicy" ? "privacy-policy" : "main"}
+        contentContainerStyle={[
+          styles.content,
+          screen === "dashboard" && styles.homeContent,
+          screen === "profile" && styles.profileContent,
+          screen === "notifications" && styles.notificationContent,
+        screen === "privacyPolicy" && styles.privacyPolicyContent,
+          screen === "chat" && styles.tawkContent,
+          screen === "humanSupport" && styles.tawkContent,
+          {
+            paddingBottom:
+              screen === "chat" || screen === "humanSupport"
+                ? 0
+                : screen === "profile" && profileDetailsOpen
+                  ? 24
+                : screen === "schedule"
+                  ? 24
+                : screen === "privacyPolicy"
+                  ? 24
+                : screen === "dashboard"
+                  ? homeBottomPadding
+                  : contentBottomPadding,
+          },
+          screen === "appointments" && { flex: 1, paddingTop: 8, paddingHorizontal: 12, paddingBottom: bottomNavHeight + 8 },
+        ]}
+        onLayout={(event) => {
+          if (screen !== "dashboard") return;
+          const height = Math.round(event.nativeEvent.layout.height);
+          setHomeViewportHeight((current) => Math.abs(current - height) > 1 ? height : current);
+        }}
+        scrollEnabled={screen !== "dashboard" && screen !== "chat" && screen !== "humanSupport" && screen !== "appointments"}
+        showsVerticalScrollIndicator={false}
+        style={{ opacity: tabContentOpacity, flex: 1 }}
+      >
+        {loading && !data && (
+          <View style={styles.loadingBar}>
+            <ActivityIndicator color="#0f766e" />
+            <Text style={styles.muted}>{syncMessage || "Connecting to live data..."}</Text>
+          </View>
+        )}
+        {screen === "dashboard" && (
+          <Dashboard
+            activeQueue={activeQueue}
+            viewportHeight={homeViewportHeight}
+            nextAppointment={nextAppointment}
+            onOpen={openScreen}
+            onOpenAssistant={openTawkAssistant}
+            patientName={patientName}
+            profilePhotoUrl={currentProfilePhotoUrl}
+            totals={{
+              appointments: data?.appointments.length || 0,
+              notifications: (data?.notifications || []).filter((item) => !isNotificationRead(item)).length,
+              records: data?.records.length || 0,
+            }}
+          />
+        )}
+        {screen === "appointments" && (
+          <Appointments
+            session={session}
+            busy={loading}
+            appointments={data?.appointments || []}
+            form={appointmentForm}
+            profile={profileForm}
+            onChange={setAppointmentForm}
+            onSaveProfile={saveProfileDetails}
+            rescheduling={Boolean(rescheduleTarget)}
+            onCancelReschedule={() => { setRescheduleTarget(null); setAppointmentForm(current => ({ ...current, time: "" })); }}
+            onSubmit={rescheduleTarget ? () => submitReschedule(rescheduleTarget) : submitAppointment}
+          />
+        )}
+        {screen === "schedule" && (
+          <ScheduleHistory
+            session={session}
+            appointments={data?.appointments || []}
+            queue={data?.queue || []}
+            stale={data?.sharedAppointmentsStale}
+            busy={loading}
+            historyOpen={scheduleHistoryOpen}
+            onHistoryOpenChange={setScheduleHistoryOpen}
+            onCancel={confirmCancel}
+            onReschedule={beginReschedule}
+          />
+        )}
+        {screen === "queue" && <LiveQueue session={session} />}
+        {screen === "payments" && <Payments payments={data?.payments || []} />}
+        {screen === "notifications" && (
+          <Notifications
+            isBusy={loading || refreshing}
+            notifications={data?.notifications || []}
+            onBack={closeNotificationScreen}
+            onOpenNotification={openNotification}
+            onReadAll={readAllNotifications}
+          />
+        )}
+        {screen === "profile" && (
+          <Profile
+            email={session.email}
+            onLogout={() => setLogoutConfirmVisible(true)}
+            onOpen={openScreen}
+            onOpenMedicalHistory={openMedicalHistory}
+            onOpenAgentSupport={() => openHumanSupport()}
+            patientName={patientName}
+            profile={profileForm}
+            profilePhotoUrl={currentProfilePhotoUrl}
+            onSaveProfile={saveProfileDetails}
+            onDetailsVisibleChange={setProfileDetailsOpen}
+            onScrollToRequiredField={(y) => mainScreenScrollRef.current?.scrollTo({ y, animated: true })}
+          />
+        )}
+        {screen === "privacyPolicy" && <PrivacyPolicy />}
+        {screen === "chat" && (
+          <Chat
+            key={session.uid}
+            activeQueue={activeQueue}
+            appointments={data?.appointments || []}
+            chatHeight={Math.max(360, fullChatAvailableHeight - tawkHeaderHeight)}
+            initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
+            onBack={() => { assistantPrivacyReturnRef.current = null; assistantMedicalRecordReturnRef.current = null; assistantConversationResumeRef.current = null; setScreen("dashboard"); }}
+            onOpenBooking={openAssistantBooking}
+            onOpenAppPage={openAssistantPage}
+            onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
+            hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
+            onOpenHumanSupport={openHumanSupport}
+            onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
+            onRefreshAppointments={() => refreshData(session)}
+            onSubmitAppointment={submitAssistantAppointment}
+            patientEmail={session.email}
+            patientName={patientName}
+            patientPhone={profileForm.phone || profileForm.contactNumber || profileForm.mobileNumber || ""}
+          />
+        )}
+        {screen === "humanSupport" && (
+          <HumanSupport
+            chatHeight={fullChatAvailableHeight}
+            handoffSummary={humanSupportSummary}
+            onBack={closeHumanSupport}
+            patientEmail={session.email}
+            patientName={patientName}
+            tawkConfig={tawkChatConfig}
+          />
+        )}
+      </Animated.ScrollView>
+      )}
+
+      {(humanSupportBubbleOpen || (tawkBubbleOpen && screen !== "chat" && screen !== "humanSupport")) && (
+        <Modal
+          animationType="none"
+          navigationBarTranslucent
+          onRequestClose={humanSupportBubbleOpen ? closeHumanSupport : closeTawkAssistant}
+          statusBarTranslucent
+          transparent
+          visible
+        >
+          <View accessibilityViewIsModal style={styles.tawkModalRoot}>
+            <Pressable
+              accessibilityLabel="Close chat"
+              accessibilityRole="button"
+              onPress={humanSupportBubbleOpen ? closeHumanSupport : closeTawkAssistant}
+              style={StyleSheet.absoluteFill}
+            />
+            {humanSupportBubbleOpen ? (
+              <View style={[styles.tawkBubblePanel, {
+                bottom: bottomNavHeight + hsy(24),
+                height: tawkBubbleHeight,
+              }]}>
+                <HumanSupport
+                  chatHeight={tawkBubbleHeight}
+                  handoffSummary={humanSupportSummary}
+                  onBack={closeHumanSupport}
+                  patientEmail={session.email}
+                  patientName={patientName}
+                  tawkConfig={tawkChatConfig}
+                />
+              </View>
+            ) : (
+              <Animated.View
+                style={[
+                  styles.tawkBubblePanel,
+                  {
+                    bottom: bottomNavHeight + hsy(24),
+                    height: tawkBubbleHeight,
+                    opacity: tawkBubbleProgress,
+                    transform: [
+                      { translateY: tawkBubbleTranslateY },
+                      { scale: tawkBubbleScale },
+                    ],
+                  },
+                ]}
+              >
+                <Chat
+                  key={session.uid}
+                  activeQueue={activeQueue}
+                  appointments={data?.appointments || []}
+                  chatHeight={Math.max(320, tawkBubbleHeight - tawkHeaderHeight)}
+                  compact
+                  initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
+                  onBack={closeTawkAssistant}
+                  onOpenBooking={openAssistantBooking}
+                  onOpenAppPage={openAssistantPage}
+                  onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
+                  hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
+                  onOpenHumanSupport={openHumanSupport}
+                  onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
+                  onRefreshAppointments={() => refreshData(session)}
+                  onSubmitAppointment={submitAssistantAppointment}
+                  patientEmail={session.email}
+                  patientName={patientName}
+                  patientPhone={profileForm.phone || profileForm.contactNumber || profileForm.mobileNumber || ""}
+                />
+              </Animated.View>
+            )}
+          </View>
+        </Modal>
+      )}
+
+      {screen === "dashboard" && !tawkBubbleOpen && !humanSupportBubbleOpen && (
+        <View style={[styles.tawkNavDock, { right: tawkNavSideInset, bottom: bottomNavHeight + hsy(24) }]}>
+          {tawkPromptMounted && (
+            <Animated.View
+              style={{
+                opacity: tawkPromptProgress,
+                transform: [
+                  { translateX: tawkPromptProgress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+                  { scale: tawkPromptProgress.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+                ],
+              }}
+            >
+              <Pressable
+                accessibilityLabel="Need help? Tap here to open support chat"
+                accessibilityRole="button"
+                onPress={openTawkAssistant}
+                style={({ pressed }) => [styles.tawkPrompt, pressed && styles.tawkPromptPressed]}
+              >
+                <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={styles.tawkPromptText}>Need help? Tap this</Text>
+                <View pointerEvents="none" style={styles.tawkPromptPointer} />
+              </Pressable>
+            </Animated.View>
+          )}
+          <Pressable
+            accessibilityLabel="Open Alphastar Assistant"
+            accessibilityRole="button"
+            onPress={openTawkAssistant}
+            style={({ pressed }) => [
+              styles.tawkNavButton,
+              pressed && styles.tawkNavPressed,
+            ]}
+          >
+            <Image source={tawkLogoImage} style={styles.tawkNavImage} resizeMode="contain" />
+          </Pressable>
+        </View>
+      )}
+
+      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(screen === "profile" && profileDetailsOpen) && screen !== "schedule" && screen !== "privacyPolicy" && screen !== "chat" && screen !== "humanSupport" && (
+      <View style={[styles.nav, { height: bottomNavHeight, paddingBottom: bottomNavInset }]}>
+        {patientNavItems.map((item) => {
+          const selected = screen === item;
+          const profileAddressNeedsAttention = item === "profile" && missingHomeAddressFields(profileForm).length > 0;
+          const selectedNavColor = "#109b88";
+          const iconColor = selected ? selectedNavColor : "#6f8782";
+
+          return (
+          <Pressable
+            key={item}
+            android_ripple={{ color: "rgba(15, 143, 130, 0.18)", borderless: false }}
+            accessibilityRole="button"
+            accessibilityLabel={profileAddressNeedsAttention ? "Profile, home address needs completion" : navLabels[item] || screenTitles[item]}
+            accessibilityState={{ selected }}
+            onPress={() => openScreen(item)}
+            style={({ pressed }) => [
+              styles.navItem,
+              pressed && styles.navItemPressed,
+            ]}
+          >
+            <View style={styles.navIconCircle}>
+              {item === "dashboard" || item === "appointments" ? (
+                <WorkspaceIcon
+                  name={item === "dashboard" ? "home" : "schedule"}
+                  size={bottomNavPrimaryIconSize}
+                  color={iconColor}
+                />
+              ) : item === "profile" ? (
+                <AppIcon name="user-circle" size={bottomNavIconSize} color={iconColor} />
+              ) : (
+                <AppIcon name={navIcons[item] || "circle"} size={bottomNavIconSize} color={iconColor} />
+              )}
+              {profileAddressNeedsAttention ? <View pointerEvents="none" style={styles.navProfileAttentionDot} /> : null}
+            </View>
+            <Text
+              allowFontScaling={false}
+              style={[styles.navText, selected && styles.navTextActive, selected && { color: selectedNavColor }]}
+            >
+              {navLabels[item] || screenTitles[item].split(" ")[0]}
+            </Text>
+          </Pressable>
+          );
+        })}
+      </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+function Dashboard({
+  activeQueue,
+  viewportHeight,
+  nextAppointment,
+  onOpen,
+  onOpenAssistant,
+  patientName,
+  profilePhotoUrl,
+  totals,
+}: {
+  activeQueue?: QueueEntry;
+  viewportHeight: number;
+  nextAppointment?: Appointment;
+  onOpen: (screen: Screen) => void;
+  onOpenAssistant: () => void;
+  patientName: string;
+  profilePhotoUrl?: string;
+  totals: { appointments: number; notifications: number; records: number };
+}) {
+  const firstInitial = patientName.slice(0, 1).toUpperCase() || "P";
+  const nextVisitLabel = nextAppointment ? formatVisitDate(nextAppointment.scheduledAt) : "Not scheduled";
+  const queueLabel = activeQueue?.queueNo || "Available at check-in";
+  const offerCarouselRef = useRef<ScrollView | null>(null);
+  const [activeOfferIndex, setActiveOfferIndex] = useState(0);
+  const [offerTop, setOfferTop] = useState(0);
+  const [dashboardNow, setDashboardNow] = useState(() => new Date());
+  const greetingText = getDashboardGreeting(dashboardNow);
+  const clinicStatus = getClinicOpenStatus(dashboardNow);
+  const compactHome = viewportHeight < 560;
+  const visibleOfferHeight = Math.max(
+    1,
+    Math.min(offerCardHeight, viewportHeight - homeTopPadding - homeBottomPadding - offerTop),
+  );
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveOfferIndex((current) => {
+        const next = (current + 1) % clinicOffers.length;
+        offerCarouselRef.current?.scrollTo({
+          animated: true,
+          x: next * (offerCardWidth + offerCardGap),
+          y: 0,
+        });
+        return next;
+      });
+    }, OFFER_SLIDE_INTERVAL_MS);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setDashboardNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  function handleOfferMomentumEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const next = Math.round(event.nativeEvent.contentOffset.x / (offerCardWidth + offerCardGap));
+    setActiveOfferIndex(Math.max(0, Math.min(clinicOffers.length - 1, next)));
+  }
+
+  return (
+    <View style={styles.homeScreen}>
+      <View style={[styles.homeHeader, compactHome && styles.homeHeaderCompact]}>
+        <Image source={logoImage} style={styles.headerLogoImage} resizeMode="contain" accessibilityLabel="Alphastar Laboratory" />
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel={`Notifications, ${totals.notifications} unread`}
+            accessibilityRole="button"
+            onPress={() => onOpen("notifications")}
+            style={styles.headerActionButton}
+          >
+            <AppIcon name="bell" size={homeHeaderBellIconSize} color="#0f8f82" />
+            {totals.notifications > 0 && (
+              <View pointerEvents="none" style={styles.notificationDot}>
+                <Text allowFontScaling={false} style={styles.notificationBadgeText}>
+                  {totals.notifications > 99 ? "99+" : totals.notifications}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Help"
+            accessibilityRole="button"
+            onPress={onOpenAssistant}
+            style={styles.headerHelpButton}
+          >
+            <AppIcon name="help-circle" size={homeHeaderHelpIconSize} color="#0f8f82" />
+            <Text allowFontScaling={false} style={styles.headerHelpText}>Help</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={[styles.greetingRow, compactHome && styles.greetingRowCompact]}>
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.homeMedicalDecor, compactHome && styles.homeMedicalDecorCompact]}
+        >
+          <Image accessible={false} source={homeGreetingImage} resizeMode="contain" style={styles.homeMedicalDecorImage} />
+        </View>
+        <View style={[styles.avatar, compactHome && styles.homeAvatarCompact]}>
+          <Image source={profileLogoImage} style={styles.avatarImage} resizeMode="contain" accessibilityLabel="Alphastar Clinic logo" />
+        </View>
+        <View style={styles.greetingCopy}>
+          <Text allowFontScaling={false} style={styles.greetingMuted}>{greetingText}</Text>
+          <Text allowFontScaling={false} numberOfLines={1} style={styles.greetingName}>{patientName}</Text>
+        </View>
+      </View>
+
+      <View style={[styles.openPill, compactHome && styles.openPillCompact, !clinicStatus.isOpen && styles.openPillClosed]}>
+        <View style={[styles.greenDot, !clinicStatus.isOpen && styles.closedDot]} />
+        <Text
+          allowFontScaling={false}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          style={[styles.openText, !clinicStatus.isOpen && styles.openTextClosed]}
+        >
+          {clinicStatus.label}
+        </Text>
+      </View>
+
+      <View style={styles.offersHeader}>
+        <Text allowFontScaling={false} style={[styles.sectionBig, styles.homeOffersTitle]}>Clinic Offers</Text>
+        <View accessibilityLabel={`Offer ${activeOfferIndex + 1} of ${clinicOffers.length}`} style={styles.homeOfferPages}>
+          {clinicOffers.map((offer, index) => (
+            <Pressable
+              accessibilityLabel={`Show offer ${index + 1}: ${offer.title}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected: activeOfferIndex === index }}
+              key={offer.id}
+              onPress={() => {
+                offerCarouselRef.current?.scrollTo({ x: index * (offerCardWidth + offerCardGap), y: 0, animated: true });
+                setActiveOfferIndex(index);
+              }}
+              style={styles.homeOfferPageButton}
+            >
+              <View style={[styles.homeOfferPageDot, activeOfferIndex === index && styles.homeOfferPageDotActive]} />
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      <ScrollView
+        decelerationRate="fast"
+        horizontal
+        disableIntervalMomentum
+        onLayout={(event) => {
+          const top = Math.round(event.nativeEvent.layout.y);
+          setOfferTop((current) => current === top ? current : top);
+        }}
+        onMomentumScrollEnd={handleOfferMomentumEnd}
+        ref={offerCarouselRef}
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={offerCardWidth + offerCardGap}
+        snapToAlignment="start"
+        style={[styles.offerCarousel, { height: visibleOfferHeight }]}
+      >
+        {clinicOffers.map((offer, index) => (
+          <View
+            key={offer.id}
+            style={[styles.offerCard, { height: visibleOfferHeight }, index === clinicOffers.length - 1 && styles.offerCardLast]}
+          >
+            <Image source={offer.image} style={styles.promoImage} resizeMode={offer.id === "offer3" && visibleOfferHeight >= offerCardHeight ? "cover" : "contain"} />
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+const homeAddressRequirements: Array<{ key: keyof PatientProfile; label: string }> = [
+  { key: "houseNumber", label: "House no. / floor / unit" },
+  { key: "street", label: "Street" },
+  { key: "province", label: "Province / State" },
+  { key: "city", label: "City / Municipality" },
+  { key: "barangay", label: "Barangay" },
+];
+
+function missingHomeAddressFields(profile: PatientProfile) {
+  const missing = homeAddressRequirements
+    .filter(({ key }) => {
+      const value = key === "street" && !profile.city && !profile.province
+        ? profile.street || profile.address
+        : profile[key];
+      return !String(value || "").trim();
+    })
+    .map(({ label }) => label);
+  if (!/^\d{4}$/.test(String(profile.zipCode || "").trim())) missing.push("ZIP code (enter 4 digits)");
+  return missing;
+}
+
+function Appointments({
+  session,
+  busy,
+  appointments,
+  form,
+  profile,
+  onChange,
+  onSaveProfile,
+  rescheduling,
+  onCancelReschedule,
+  onSubmit,
+}: {
+  session: Session;
+  busy: boolean;
+  appointments: Appointment[];
+  form: { date: string; notes: string; serviceName: string; time: string; serviceIds?: string[] };
+  profile: PatientProfile;
+  onChange: (form: { date: string; notes: string; serviceName: string; time: string; serviceIds?: string[] }) => void;
+  onSaveProfile: (profile: Partial<PatientProfile>) => Promise<void>;
+  rescheduling: boolean;
+  onCancelReschedule: () => void;
+  onSubmit: () => void;
+}) {
+  const [catalog, setCatalog] = useState<Array<{service_id:string;service_name:string;description?:string;price?:number|string;status:string}>>([]);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    let fetching = false;
+    let shouldRetry = true;
+    const loadCatalog = async () => {
+      if (!live || fetching) return;
+      fetching = true;
+      try {
+        const result = await bookingRequest<{ services: typeof catalog }>(session, "/services");
+        if (!live) return;
+        const activeServices = (result.services || []).filter(service => service.status === "active" && service.service_name);
+        const normalizeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const allowedServices = patientBookingServices.flatMap(option => {
+          const service = activeServices.find(item => item.service_id === option.id)
+            || activeServices.find(item => normalizeName(item.service_name) === normalizeName(option.name));
+          return service ? [{ ...service, service_name: option.name }] : [];
+        });
+        setCatalog(allowedServices);
+        setCatalogError("");
+        shouldRetry = false;
+      } catch (error) {
+        if (!live) return;
+        setCatalogError(error instanceof Error ? error.message : "Unable to load services.");
+        shouldRetry = true;
+      } finally {
+        fetching = false;
+      }
+    };
+    void loadCatalog();
+    const retryTimer = setInterval(() => {
+      if (shouldRetry && AppState.currentState === "active") void loadCatalog();
+    }, 10000);
+    const appState = AppState.addEventListener("change", state => {
+      if (state === "active" && shouldRetry) void loadCatalog();
+    });
+    return () => { live = false; clearInterval(retryTimer); appState.remove(); };
+  }, [session.uid, session.idToken, catalogRetry]);
+  const [slotValid, setSlotValid] = useState(false);
+  const [step, setStep] = useState(0);
+  const bookingScrollRef = useRef<ScrollView | null>(null);
+  const missingAddress = missingHomeAddressFields(profile);
+  const [addressPromptVisible, setAddressPromptVisible] = useState(false);
+  const [profileDetailsVisible, setProfileDetailsVisible] = useState(false);
+  const profileDetailsScrollRef = useRef<ScrollView | null>(null);
+  useEffect(() => {
+    setStep(0);
+  }, [rescheduling]);
+  useEffect(() => {
+    if (rescheduling) setAddressPromptVisible(false);
+  }, [rescheduling]);
+  const steps = ["Service", "Date", "Time", "Notes", "Review"];
+  const selectedServiceId = form.serviceIds?.[0];
+  const selectedService = catalog.find(service => service.service_id === selectedServiceId);
+  const hasSelectedService = form.serviceIds?.length === 1 && selectedService?.service_name === form.serviceName;
+  const dateValid = isBookingDate(form.date) && form.date >= clinicDate();
+  const canContinue = step === 0 ? hasSelectedService : step === 1 ? dateValid : step === 2 ? slotValid && Boolean(form.time) : true;
+  const canOpenStep = (index: number) => {
+    if (busy || (rescheduling && index === 0)) return false;
+    if (index <= step) return true;
+    if (!hasSelectedService) return false;
+    if (index >= 2 && !dateValid) return false;
+    if (index >= 3 && (!form.time || !slotValid)) return false;
+    return true;
+  };
+  const closeAddressPrompt = () => {
+    setAddressPromptVisible(false);
+  };
+  const openProfileDetails = () => {
+    setAddressPromptVisible(false);
+    setProfileDetailsVisible(true);
+  };
+  const requestStep = (nextStep: number) => {
+    if (!canOpenStep(nextStep)) return;
+    if (!rescheduling && nextStep > step && missingAddress.length) {
+      setAddressPromptVisible(true);
+      bookingScrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    Keyboard.dismiss();
+    setStep(nextStep);
+  };
+  const [serviceWidth, setServiceWidth] = useState(0);
+  const [serviceTextSizes, setServiceTextSizes] = useState<Record<string, { layout: string; height: number }>>({});
+  const { fontScale } = useWindowDimensions();
+  const columns = fontScale > 1.3 || (serviceWidth > 0 && serviceWidth < 270) ? 1 : serviceWidth >= 600 ? 3 : 2;
+  const serviceCardWidth = serviceWidth ? (serviceWidth - 8 * (columns - 1)) / columns : "48%";
+  const serviceLayout = `${serviceCardWidth}:${fontScale}`;
+  const serviceCardHeight = Math.ceil(Math.max(58, ...Object.values(serviceTextSizes)
+    .filter(size => size.layout === serviceLayout).map(size => size.height + 24)));
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
+        <View style={[styles.bookingSteps, rescheduling && { display: "none" }]}>
+          {steps.map((label, index) => <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={`Step ${index + 1}: ${label}`}
+            accessibilityState={{ selected: index === step, disabled: !canOpenStep(index) }}
+            disabled={!canOpenStep(index)}
+            onPress={() => requestStep(index)}
+            style={({ pressed }) => [styles.bookingStep, { minHeight: 44 }, pressed && { opacity: 0.7 }]}
+          >
+            <View style={[styles.bookingStepDot, index <= step && styles.bookingStepActive]}><Text style={[styles.bookingStepNumber, index <= step && { color: "#ffffff" }]}>{index + 1}</Text></View>
+            <Text style={styles.bookingStepLabel}>{label}</Text>
+          </Pressable>)}
+        </View>
+        {!rescheduling && <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>}
+        {!rescheduling && <Text accessibilityRole="header" style={styles.bookingTitle}>Alphastar Home Service</Text>}
+        {!rescheduling && <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes", "Review appointment"][step]}</Text>}
+        <ScrollView key={`${rescheduling ? "reschedule" : "booking"}-${step}`} ref={bookingScrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+        {!rescheduling && step === 0 && <>
+        {catalogError ? <View><Text style={styles.muted}>{catalogError}</Text><Pressable accessibilityRole="button" onPress={() => setCatalogRetry(current => current + 1)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Retry services</Text></Pressable></View> : !catalog.length && <Text style={styles.muted}>No services are available right now. Please contact the clinic.</Text>}
+        <View style={styles.serviceGrid} onLayout={event => setServiceWidth(event.nativeEvent.layout.width)}>
+          {catalog.map((service) => {
+            const selected = hasSelectedService && selectedServiceId === service.service_id;
+            return <Pressable
+                key={service.service_id}
+                accessibilityRole="button"
+                disabled={rescheduling || busy}
+                accessibilityState={{ selected, disabled: rescheduling || busy }}
+                onPress={() => {
+                  setSlotValid(false);
+                  onChange({ ...form, serviceIds: [service.service_id], serviceName: service.service_name, time: "" });
+                }}
+                style={[styles.serviceButton, { width: serviceCardWidth, minHeight: serviceCardHeight }, selected && styles.serviceActive]}
+              >
+                <Text
+                  onTextLayout={event => {
+                    const height = Math.ceil(event.nativeEvent.lines.reduce((total, line) => total + line.height, 0));
+                    setServiceTextSizes(current => current[service.service_id]?.layout === serviceLayout && current[service.service_id]?.height === height
+                      ? current : { ...current, [service.service_id]: { layout: serviceLayout, height } });
+                  }}
+                  style={[styles.serviceText, selected && styles.serviceTextActive]}
+                >
+                  {service.service_name}
+                </Text>
+              </Pressable>;
+          })}
+        </View>
+        </>}
+        {(rescheduling || step === 1) && <>
+        <BookingDatePicker value={form.date} onChange={date => { setSlotValid(false); onChange({ ...form, date, time: "" }); }} />
+        </>}
+        {(rescheduling || step === 2) && <>
+        <View>
+        {Boolean(form.serviceName) && (
+        <ServiceTimeSlots
+          session={session} service={form.serviceName} date={form.date} selected={form.time}
+          refreshKey={appointments.map(item => item.id + ":" + item.status + ":" + item.updatedAt).join("|")}
+          onSelect={time => onChange({ ...form, time })} onValidity={setSlotValid}
+        />
+        )}
+        {!form.serviceName && <Text style={styles.muted}>Select a service to see its available times.</Text>}
+        </View>
+        </>}
+        {!rescheduling && step === 3 && <>
+        <TextInput
+          accessibilityLabel="Notes (optional)"
+          style={[styles.input, styles.textArea]}
+          multiline
+          onChangeText={(notes) => onChange({ ...form, notes })}
+          placeholder="Anything you would like the clinic to know"
+          value={form.notes}
+        />
+        </>}
+        {!rescheduling && step === 4 && <View style={styles.card}>
+          <Text style={styles.bookingLabel}>Service</Text><Text style={styles.cardMain}>{form.serviceName}</Text>
+          <Text style={styles.bookingLabel}>Schedule</Text><Text style={styles.cardMain}>{formatDate(toIso(form.date, form.time) || undefined)}</Text>
+          <Text style={styles.bookingLabel}>Home-service address</Text><Text style={styles.cardMain}>{profile.address || "Profile address"}</Text>
+          <Text style={styles.bookingLabel}>Notes</Text><Text style={styles.cardMain}>{form.notes.trim() || "No notes added"}</Text>
+          {!slotValid && <Text style={styles.bookingFooter}>Your selected time is being checked or is no longer available. Go back to Time to choose an available slot.</Text>}
+        </View>}
+        </ScrollView>
+        {!rescheduling ? <View style={{ flexDirection: "row", gap: 10, paddingTop: 8, alignItems: "center" }}>
+          {step > 0 && <Pressable accessibilityRole="button" disabled={busy} onPress={() => setStep(current => current - 1)} style={[styles.secondaryButton, { flex: 1 }]}><Text style={styles.secondaryText}>Back</Text></Pressable>}
+          <View style={{ flex: 2 }}>
+            {step < 4
+              ? <PrimaryButton label="Next" buttonStyle={styles.bookingNextButton} disabled={busy || !canContinue} onPress={() => requestStep(step + 1)} />
+              : <PrimaryButton label={busy ? "Please wait..." : "Submit appointment"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !hasSelectedService || !slotValid || !form.time || !dateValid} onPress={onSubmit} />}
+          </View>
+        </View> : <View style={{ flexDirection: "row", gap: 10, paddingTop: 8, alignItems: "center" }}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onCancelReschedule} style={[styles.secondaryButton, { flex: 1 }]}><Text style={styles.secondaryText}>Cancel</Text></Pressable>
+          <View style={{ flex: 2 }}><PrimaryButton label={busy ? "Please wait..." : "Request reschedule"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !form.serviceName || !slotValid || !form.time || !dateValid} onPress={onSubmit} /></View>
+        </View>}
+      </View>
+      <Modal
+        animationType="fade"
+        onRequestClose={closeAddressPrompt}
+        transparent
+        visible={addressPromptVisible}
+      >
+        <View style={styles.resetSuccessBackdrop}>
+          <View style={[styles.resetSuccessCard, styles.bookingAddressPromptCard]}>
+            <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Complete your home-service address</Text>
+            <Text allowFontScaling={false} style={styles.resetSuccessText}>
+              Please complete the required address fields below before continuing with your home-service appointment.
+            </Text>
+            {missingAddress.length > 0 ? <View style={styles.bookingAddressPromptFieldList}>
+              {missingAddress.map((field) => <View key={field} style={styles.bookingAddressMissingRow}>
+                <Text allowFontScaling={false} style={styles.bookingAddressPromptBullet}>•</Text>
+                <Text allowFontScaling={false} style={styles.bookingAddressPromptFieldText}>{field}: Please fill in this field.</Text>
+              </View>)}
+            </View> : null}
+            <View style={styles.bookingAddressPromptActions}>
+              <Pressable accessibilityRole="button" onPress={closeAddressPrompt} style={styles.bookingAddressLaterButton}>
+                <Text allowFontScaling={false} style={styles.bookingAddressLaterText}>Maybe later</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={openProfileDetails} style={styles.bookingAddressGoButton}>
+                <Text allowFontScaling={false} style={styles.bookingAddressGoText}>Go to Profile details</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setProfileDetailsVisible(false)}
+        visible={profileDetailsVisible}
+      >
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.profileDetailsModalPage}>
+          <ScrollView ref={profileDetailsScrollRef} contentContainerStyle={[styles.profileContent, styles.profileDetailsModalContent]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ProfileDetailsForm
+              email={profile.email || session.email}
+              onBack={() => setProfileDetailsVisible(false)}
+              onScrollToFirstRequiredField={(y) => profileDetailsScrollRef.current?.scrollTo({ y, animated: true })}
+              onSave={onSaveProfile}
+              profile={profile}
+            />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+const medicalHistoryQuestions = [
+  ["frequentSevereHeadache", "Frequent or severe headache"], ["dizzinessFaintingSpell", "Dizziness or fainting spell"], ["eyeVisionTrouble", "Eye or vision trouble"], ["noseEarThroatProblem", "Nose, ear or throat problem"], ["allergySkinDisease", "Allergy or any skin disease"], ["tuberculosis", "Tuberculosis"], ["asthmaLungDisease", "Asthma or any lung disease"], ["heartDiseaseHeartAttack", "Heart disease or heart attack"], ["highLowBloodPressure", "High or low blood pressure"], ["stomachLiverIntestinalDisease", "Stomach, liver, intestinal disease"], ["kidneyBladderDisease", "Kidney or bladder disease"], ["hernia", "Hernia"], ["diabetesMellitus", "Diabetes mellitus"], ["otherEndocrineDisease", "Other endocrine disease"], ["typhoidParatyphoidFever", "Typhoid or paratyphoid fever"], ["hepatitisInfectiousDisease", "Hepatitis A, B, C or other infectious disease"], ["sexuallyTransmittedDisease", "Sexually transmitted disease"], ["cancerTumor", "Cancer or tumor"], ["neurologicDisorders", "Neurologic disorders, epilepsy, seizures, stroke"], ["mentalDisorderDepressionAnxiety", "Mental disorder of any sort, depression, or anxiety"], ["arthritisRheumatismFracture", "Arthritis, rheumatism, broken bone or fracture"], ["previousInjuries", "Previous injuries"], ["previousOperations", "Previous operations"], ["previousHospitalization", "Previous hospitalization"], ["delayedMenstruation", "Delayed menstruation"], ["otherMedicalCondition", "Other medical condition"],
+] as const;
+
+function isPatientSubmittedSmpeRecord(record: MedicalRecord) {
+  return record.patientSubmitted === true && record.recordType === "patient_medical_record";
+}
+
+const personalBackgroundFields = [
+  ["lastName", "Last Name"], ["firstName", "First Name"], ["middleName", "Middle Name"], ["sex", "Sex"], ["age", "Age"], ["dateOfBirth", "Date of Birth (YYYY-MM-DD)"], ["placeOfBirth", "Place of Birth"], ["civilStatus", "Civil Status"], ["religion", "Religion"], ["school", "School"], ["emailAddress", "Email Address"], ["contactNumber", "Contact Number"], ["guardianName", "Guardian's Name"], ["relationship", "Guardian's Relationship to You"], ["guardianContactNumber", "Guardian's Contact Number"],
+] as const;
+
+const guardianPersonalFieldKeys = new Set<string>(["guardianName", "relationship", "guardianContactNumber"]);
+
+const personalChoiceOptions: Record<string, readonly string[]> = {
+  civilStatus: ["Single", "Married", "Engaged", "In a relationship", "Separated", "Divorced", "Widowed", "Prefer not to say"],
+  relationship: ["Mother", "Father", "Grandparent", "Sibling", "Aunt / Uncle", "Legal Guardian", "Other"],
+  sex: ["Male", "Female", "Intersex", "Prefer not to say"],
+};
+
+const keyboardPersonalFieldKeys = personalBackgroundFields
+  .map(([key]) => key)
+  .filter((key) => key !== "dateOfBirth" && !personalChoiceOptions[key]);
+
+const physicalAssessmentFields = [
+  ["height", "Height (cm)"], ["weight", "Weight (kg)"], ["bloodPressure", "Blood Pressure"], ["pulseRate", "Pulse Rate (bpm)"], ["respiratoryRate", "Respiratory Rate (cpm)"], ["temperature", "Temperature (°C)"],
+] as const;
+
+const smpeTemplateAsset = Asset.fromModule(require("../assets/SMPE.jpg"));
+const smpePrintWidth = 595;
+const smpePrintHeight = smpePrintWidth * 2768 / 2159;
+
+async function loadSmpeTemplateBase64() {
+  if (Platform.OS === "web") {
+    const response = await fetch(smpeTemplateAsset.uri);
+    if (!response.ok) throw new Error("The SMPE form image could not be loaded.");
+    const imageBlob = await response.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("The SMPE form image could not be read."));
+      reader.onload = () => {
+        const base64 = String(reader.result || "").split(",")[1] || "";
+        if (base64) resolve(base64);
+        else reject(new Error("The SMPE form image is empty."));
+      };
+      reader.readAsDataURL(imageBlob);
+    });
+  }
+  await smpeTemplateAsset.downloadAsync();
+  const localUri = smpeTemplateAsset.localUri || smpeTemplateAsset.uri;
+  return FileSystem.readAsStringAsync(localUri, { encoding: FileSystem.EncodingType.Base64 });
+}
+
+function escapeSmpeHtml(value: unknown) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function getSmpeRemarks(
+  medicalHistory: Record<string, string | undefined>,
+  medicalHistoryDetails: Record<string, string | undefined>,
+  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>,
+) {
+  const historyRemarks = medicalHistoryQuestions.flatMap(([key], index) => {
+    const answer = String(medicalHistory[key] || "").trim().toLowerCase();
+    const detail = String(medicalHistoryDetails[key] || "").trim();
+    if (key === "otherMedicalCondition") {
+      if (answer !== "yes" && answer !== "no") return [];
+      return ["26. Other medical condition: " + (answer === "yes" ? "Yes" : "No") + (detail ? " — " + detail : "")];
+    }
+    return answer === "yes" && detail ? [(index + 1) + ". " + detail] : [];
+  });
+  return [...historyRemarks, String(physicalAssessment.remarks || "").trim()].filter(Boolean).join("; ");
+}
+
+function buildSmpePrintHtml(data: {
+  personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
+  medicalHistory: Record<string, string | undefined>;
+  medicalHistoryDetails: Record<string, string | undefined>;
+  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
+}, templateBase64: string) {
+  const { personalBackground: personal, medicalHistory, medicalHistoryDetails, physicalAssessment } = data;
+  const percent = (value: number, total: number) => `${(value / total * 100).toFixed(4)}%`;
+  const addText = (value: unknown, x: number, y: number, width: number, height: number, kind = "entry") => {
+    const text = String(value ?? "").trim();
+    if (!text) return "";
+    return `<div class="${kind}" style="left:${percent(x, 1397)};top:${percent(y, 1792)};width:${percent(width, 1397)};height:${percent(height, 1792)}">${escapeSmpeHtml(text)}</div>`;
+  };
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(personal.dateOfBirth || "");
+  const dateOfBirth = dateMatch
+    ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : personal.dateOfBirth || "";
+  const entries = [
+    [personal.lastName, 51, 510, 322, 39], [personal.firstName, 401, 510, 356, 39],
+    [personal.middleName, 784, 510, 360, 39], [[personal.age, personal.sex].filter(Boolean).join(" / "), 1180, 510, 171, 39],
+    [dateOfBirth, 51, 600, 322, 39], [personal.placeOfBirth, 401, 600, 356, 39],
+    [personal.civilStatus, 784, 600, 360, 39], [personal.religion, 1180, 600, 171, 39],
+    [personal.contactNumber, 51, 691, 322, 39], [personal.emailAddress, 401, 691, 356, 39],
+    [personal.school, 784, 691, 560, 39], [personal.guardianName, 51, 783, 322, 39],
+    [personal.relationship, 401, 783, 454, 39], [personal.guardianContactNumber, 886, 783, 466, 39],
+  ];
+  const personalOverlays = entries.map(([value, x, y, width, height]) => addText(value, Number(x), Number(y), Number(width), Number(height))).join("");
+  const marks = medicalHistoryQuestions.map(([key], index) => {
+    if (index >= 25) return "";
+    const answer = String(medicalHistory[key] || "").trim().toLowerCase();
+    if (answer !== "yes" && answer !== "no") return "";
+    const rightColumn = index >= 13;
+    const row = rightColumn ? index - 13 : index;
+    const centerX = answer === "yes" ? rightColumn ? 724 : 73 : rightColumn ? 793 : 143;
+    return addText("X", centerX - 17, 972 + row * 45.1, 34, 37, "mark");
+  }).join("");
+  const historyDetails = getSmpeRemarks(medicalHistory, medicalHistoryDetails, physicalAssessment);
+  const vitalColumns = [
+    { key: "height", x: 48, width: 181 }, { key: "weight", x: 249, width: 188 },
+    { key: "bloodPressure", x: 457, width: 241 }, { key: "pulseRate", x: 718, width: 174 },
+    { key: "respiratoryRate", x: 912, width: 221 }, { key: "temperature", x: 1153, width: 200 },
+  ] as const;
+  const vitals = vitalColumns.map(({ key, x, width }) => addText(physicalAssessment[key], x, 1728, width, 43, "vital-entry")).join("");
+  const remarksText = historyDetails;
+  const remarks = addText(remarksText, 978, 1510, 375, 43, "remarks-entry");
+  const image = `data:image/jpeg;base64,${templateBase64}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alphastar SMPE</title><style>
+    @page{size:${smpePrintWidth}pt ${smpePrintHeight.toFixed(3)}pt;margin:0}*{box-sizing:border-box}html,body{width:${smpePrintWidth}pt;height:${smpePrintHeight.toFixed(3)}pt;margin:0;padding:0;overflow:hidden}.page{position:relative;width:${smpePrintWidth}pt;height:${smpePrintHeight.toFixed(3)}pt;overflow:hidden;background:#fff}.template{position:absolute;inset:0;width:100%;height:100%;display:block}.entry,.mark,.vital-entry,.remarks-entry{position:absolute;display:flex;align-items:center;color:#151515;font-family:Arial,Helvetica,sans-serif;line-height:1.08;overflow:hidden;overflow-wrap:anywhere;word-break:break-word}.entry{font-size:8pt;font-weight:500}.mark{justify-content:center;font-size:9pt;font-weight:700}.vital-entry{text-align:center;justify-content:center;font-size:8pt;font-weight:600}.remarks-entry{display:block;padding-top:1px;font-size:4.8pt;line-height:1.08;white-space:normal}
+  </style></head><body><main class="page"><img class="template" src="${image}" alt="Alphastar SMPE form">${personalOverlays}${marks}${remarks}${vitals}</main></body></html>`;
+}
+
+async function launchSmpePrintPreview(data: {
+  personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
+  medicalHistory: Record<string, string | undefined>;
+  medicalHistoryDetails: Record<string, string | undefined>;
+  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
+}) {
+  let printWindow: Window | null = null;
+  if (Platform.OS === "web") {
+    printWindow = window.open("", "_blank");
+    if (!printWindow) throw new Error("Allow pop-ups for this app, then try again.");
+  }
+  try {
+    const templateBase64 = await loadSmpeTemplateBase64();
+    const html = buildSmpePrintHtml(data, templateBase64);
+    if (printWindow) {
+      printWindow.onload = () => { printWindow?.focus(); printWindow?.print(); };
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+    } else {
+      await Print.printAsync({ html, width: smpePrintWidth, height: smpePrintHeight });
+    }
+  } catch (error) {
+    printWindow?.close();
+    throw error;
+  }
+}
+
+function SmpeFormPreview({ personalBackground, medicalHistory, medicalHistoryDetails, physicalAssessment }: {
+  personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
+  medicalHistory: Record<string, string | undefined>;
+  medicalHistoryDetails: Record<string, string | undefined>;
+  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
+}) {
+  const { width: viewportWidth } = useWindowDimensions();
+  const [availableWidth, setAvailableWidth] = useState(0);
+  const previewWidth = availableWidth || Math.max(1, viewportWidth - 32);
+  const percent = (value: number, total: number) => `${(value / total * 100).toFixed(4)}%` as `${number}%`;
+  const formBox = (x: number, y: number, width: number, height: number) => ({
+    position: "absolute" as const,
+    left: percent(x, 1397), top: percent(y, 1792),
+    width: percent(width, 1397), height: percent(height, 1792),
+  });
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(personalBackground.dateOfBirth || "");
+  const dateOfBirth = dateMatch
+    ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : personalBackground.dateOfBirth || "";
+  const personalEntries = [
+    { value: personalBackground.lastName, x: 51, y: 510, width: 322, height: 39 },
+    { value: personalBackground.firstName, x: 401, y: 510, width: 356, height: 39 },
+    { value: personalBackground.middleName, x: 784, y: 510, width: 360, height: 39 },
+    { value: [personalBackground.age, personalBackground.sex].filter(Boolean).join(" / "), x: 1180, y: 510, width: 171, height: 39 },
+    { value: dateOfBirth, x: 51, y: 600, width: 322, height: 39 },
+    { value: personalBackground.placeOfBirth, x: 401, y: 600, width: 356, height: 39 },
+    { value: personalBackground.civilStatus, x: 784, y: 600, width: 360, height: 39 },
+    { value: personalBackground.religion, x: 1180, y: 600, width: 171, height: 39 },
+    { value: personalBackground.contactNumber, x: 51, y: 691, width: 322, height: 39 },
+    { value: personalBackground.emailAddress, x: 401, y: 691, width: 356, height: 39 },
+    { value: personalBackground.school, x: 784, y: 691, width: 560, height: 39 },
+    { value: personalBackground.guardianName, x: 51, y: 783, width: 322, height: 39 },
+    { value: personalBackground.relationship, x: 401, y: 783, width: 454, height: 39 },
+    { value: personalBackground.guardianContactNumber, x: 886, y: 783, width: 466, height: 39 },
+  ];
+  const historyRemarks = getSmpeRemarks(medicalHistory, medicalHistoryDetails, physicalAssessment);
+  const vitalEntries = [
+    { value: physicalAssessment.height, x: 48, width: 181 },
+    { value: physicalAssessment.weight, x: 249, width: 188 },
+    { value: physicalAssessment.bloodPressure, x: 457, width: 241 },
+    { value: physicalAssessment.pulseRate, x: 718, width: 174 },
+    { value: physicalAssessment.respiratoryRate, x: 912, width: 221 },
+    { value: physicalAssessment.temperature, x: 1153, width: 200 },
+  ];
+  const overlayFontSize = Math.max(8, Math.min(13, previewWidth * 0.024));
+  const [printBusy, setPrintBusy] = useState(false);
+  const openPrintPreview = async () => {
+    setPrintBusy(true);
+    try {
+      await launchSmpePrintPreview({ personalBackground, medicalHistory, medicalHistoryDetails, physicalAssessment });
+    } catch (error) {
+      Alert.alert("Unable to open print preview", friendlyErrorMessage(error));
+    } finally {
+      setPrintBusy(false);
+    }
+  };
+
+  return <>
+  <Pressable accessibilityLabel="Open SMPE records" accessibilityHint="Opens a print preview of the completed SMPE form" accessibilityRole="button" disabled={printBusy} onPress={openPrintPreview} style={({ pressed }) => [styles.smpePrintButton, pressed && !printBusy && styles.smpePrintButtonPressed, printBusy && styles.disabled]}>
+    {printBusy ? <ActivityIndicator color="#ffffff" size="small" /> : <AppIcon name="printer" size={17} color="#ffffff" />}
+    <Text style={styles.smpePrintButtonText}>{printBusy ? "Opening SMPE records..." : "Open SMPE records"}</Text>
+  </Pressable>
+  <ScrollView horizontal showsHorizontalScrollIndicator={false} onLayout={event => {
+    const width = Math.round(event.nativeEvent.layout.width);
+    setAvailableWidth(current => current === width ? current : width);
+  }} style={styles.smpePreviewScroll} contentContainerStyle={styles.smpePreviewScrollContent}>
+    <View accessibilityLabel="Read-only preview of the completed Alphastar SMPE form" style={[styles.smpePreviewPage, { width: previewWidth }]}>
+      <Image accessibilityLabel="Original Alphastar SMPE form" resizeMode="stretch" source={require("../assets/SMPE.jpg")} style={StyleSheet.absoluteFill} />
+      {personalEntries.map((entry, index) => entry.value ? <Text key={`personal-${index}`} adjustsFontSizeToFit minimumFontScale={0.55} numberOfLines={1} style={[styles.smpePreviewText, { fontSize: overlayFontSize }, formBox(entry.x, entry.y, entry.width, entry.height)]}>{entry.value}</Text> : null)}
+      {medicalHistoryQuestions.map(([key], index) => {
+        if (index >= 25) return null;
+        const answer = String(medicalHistory[key] || "").trim().toLowerCase();
+        if (answer !== "yes" && answer !== "no") return null;
+        const rightColumn = index >= 13;
+        const row = rightColumn ? index - 13 : index;
+        const centerX = answer === "yes" ? rightColumn ? 724 : 73 : rightColumn ? 793 : 143;
+        const top = 968 + row * 45.1;
+        return <Text key={`history-${key}`} style={[styles.smpePreviewMark, { fontSize: overlayFontSize * 1.08 }, formBox(centerX - 17, top + 4, 34, 37)]}>X</Text>;
+      })}
+      {historyRemarks ? <Text adjustsFontSizeToFit minimumFontScale={0.45} numberOfLines={2} style={[styles.smpePreviewText, styles.smpePreviewRemarks, { fontSize: overlayFontSize * 0.8 }, formBox(978, 1510, 375, 43)]}>{historyRemarks}</Text> : null}
+      {vitalEntries.map((entry, index) => entry.value ? <Text key={`vital-${index}`} adjustsFontSizeToFit minimumFontScale={0.55} numberOfLines={1} style={[styles.smpePreviewText, styles.smpePreviewVital, { fontSize: overlayFontSize }, formBox(entry.x, 1728, entry.width, 43)]}>{entry.value}</Text> : null)}
+    </View>
+  </ScrollView>
+  </>;
+}
+
+function FloatingPatientInput({
+  accessibilityLabel,
+  autoCapitalize,
+  containerStyle,
+  error,
+  inputRef,
+  keyboardType,
+  label,
+  onChangeText,
+  onFocusChange,
+  onSubmitEditing,
+  returnKeyType,
+  value,
+}: {
+  accessibilityLabel: string;
+  autoCapitalize?: TextInputProps["autoCapitalize"];
+  containerStyle?: ViewStyle;
+  error?: string;
+  inputRef?: (input: TextInput | null) => void;
+  keyboardType?: TextInputProps["keyboardType"];
+  label: string;
+  onChangeText: (value: string) => void;
+  onFocusChange?: (focused: boolean) => void;
+  onSubmitEditing?: TextInputProps["onSubmitEditing"];
+  returnKeyType?: TextInputProps["returnKeyType"];
+  value: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const labelProgress = useRef(new Animated.Value(value.trim() ? 1 : 0)).current;
+  const shouldFloat = focused || Boolean(value.trim());
+
+  useEffect(() => {
+    Animated.timing(labelProgress, {
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      toValue: shouldFloat ? 1 : 0,
+      useNativeDriver: false,
+    }).start();
+  }, [labelProgress, shouldFloat]);
+
+  return <View style={[styles.recordFloatingField, containerStyle]}>
+    <Animated.Text
+      adjustsFontSizeToFit
+      minimumFontScale={0.7}
+      numberOfLines={1}
+      pointerEvents="none"
+      style={[
+        styles.recordFloatingLabel,
+        {
+          fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [13, 10] }),
+          left: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [18, 12] }),
+          top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [23, 6] }),
+        },
+        shouldFloat && styles.recordFloatingLabelRaised,
+      ]}
+    >
+      {label}
+    </Animated.Text>
+    <TextInput
+      accessibilityLabel={accessibilityLabel}
+      autoCapitalize={autoCapitalize}
+      ref={inputRef}
+      keyboardType={keyboardType}
+      onBlur={() => {
+        setFocused(false);
+        onFocusChange?.(false);
+      }}
+      onChangeText={onChangeText}
+      onFocus={() => {
+        setFocused(true);
+        onFocusChange?.(true);
+      }}
+      onSubmitEditing={onSubmitEditing}
+      placeholder=""
+      returnKeyType={returnKeyType}
+      style={[styles.recordFieldInput, styles.recordCompactInput, styles.recordFloatingInput, focused && styles.recordFloatingInputActive, error && styles.recordFloatingInputError]}
+      value={value}
+    />
+    {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
+  </View>;
+}
+
+function DateOfBirthPicker({
+  containerStyle,
+  error,
+  onChange,
+  value,
+}: {
+  containerStyle?: ViewStyle;
+  error?: string;
+  onChange: (value: string) => void;
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const today = clinicDate();
+  const todayMonth = today.slice(0, 7);
+  const defaultMonth = shiftBookingMonth(todayMonth, -18 * 12);
+  const [month, setMonth] = useState(isBookingDate(value) ? value.slice(0, 7) : defaultMonth);
+  const [selection, setSelection] = useState<"day" | "month" | "year">("day");
+  const currentYear = Number(today.slice(0, 4));
+  const currentMonth = Number(today.slice(5, 7));
+  const earliestMonth = `${currentYear - 120}-01`;
+  const canGoToPreviousMonth = month > earliestMonth;
+  const canGoToNextMonth = month < todayMonth;
+  const visibleYear = Number(month.slice(0, 4));
+  const visibleMonth = Number(month.slice(5, 7));
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const selectedLabel = isBookingDate(value)
+    ? new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH", { day: "numeric", month: "short", timeZone: "UTC", year: "numeric" })
+    : "Date of Birth";
+  const openCalendar = () => {
+    Keyboard.dismiss();
+    setMonth(isBookingDate(value) && value <= today ? value.slice(0, 7) : defaultMonth);
+    setSelection("day");
+    setOpen(true);
+  };
+  const moveMonth = (offset: number) => {
+    setMonth((current) => shiftBookingMonth(current, offset));
+    setSelection("day");
+  };
+  const chooseMonth = (year: number, monthNumber: number) => {
+    const allowedMonth = year === currentYear ? Math.min(monthNumber, currentMonth) : monthNumber;
+    setMonth(`${year}-${String(allowedMonth).padStart(2, "0")}`);
+    setSelection("day");
+  };
+
+  return <View style={[styles.recordDateFieldWrap, containerStyle]}>
+    <Pressable
+      accessibilityLabel="Date of Birth"
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={openCalendar}
+      style={[styles.recordDateField, open && styles.recordDateFieldActive, error && styles.recordFloatingInputError]}
+    >
+      <View style={styles.recordDateFieldCopy}>
+        {isBookingDate(value) && <Text style={styles.recordDateFieldLabel}>Date of Birth</Text>}
+        <Text numberOfLines={1} style={[styles.recordDateFieldValue, !isBookingDate(value) && styles.recordDateFieldPlaceholder]}>{selectedLabel}</Text>
+      </View>
+      <AppIcon name="calendar" size={18} color="#0f8f82" />
+    </Pressable>
+    {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
+    <Modal animationType="fade" onRequestClose={() => setOpen(false)} transparent visible={open}>
+      <View style={styles.recordDateModalBackdrop}>
+        <View style={styles.recordDateModal}>
+          <View style={styles.recordDateModalTopRow}>
+            <Text style={styles.recordDateModalTitle}>Date of Birth</Text>
+            <Pressable accessibilityLabel="Close calendar" accessibilityRole="button" onPress={() => setOpen(false)} style={styles.recordDateModalClose}>
+              <AppIcon name="x" size={19} color="#0f766e" />
+            </Pressable>
+          </View>
+          <View style={styles.recordDateModalHeading}>
+            <Pressable accessibilityLabel="Previous month" accessibilityRole="button" accessibilityState={{ disabled: !canGoToPreviousMonth }} disabled={!canGoToPreviousMonth} onPress={() => moveMonth(-1)} style={styles.recordDateMonthArrow}>
+              <AppIcon name="chevron-left" size={22} color={canGoToPreviousMonth ? "#0f766e" : "#bac9c5"} />
+            </Pressable>
+            <View style={styles.recordDateMonthControls}>
+              <Pressable accessibilityLabel="Choose birth month" accessibilityRole="button" accessibilityState={{ expanded: selection === "month" }} onPress={() => setSelection((current) => current === "month" ? "day" : "month")} style={[styles.recordDatePickerToggle, selection === "month" && styles.recordDatePickerToggleActive]}>
+                <Text style={styles.recordDatePickerToggleText}>{monthNames[visibleMonth - 1]}</Text>
+                <AppIcon name="chevron-down" size={13} color="#0f766e" />
+              </Pressable>
+              <Pressable accessibilityLabel="Choose birth year" accessibilityRole="button" accessibilityState={{ expanded: selection === "year" }} onPress={() => setSelection((current) => current === "year" ? "day" : "year")} style={[styles.recordDatePickerToggle, selection === "year" && styles.recordDatePickerToggleActive]}>
+                <Text style={styles.recordDatePickerToggleText}>{visibleYear}</Text>
+                <AppIcon name="chevron-down" size={13} color="#0f766e" />
+              </Pressable>
+            </View>
+            <Pressable accessibilityLabel="Next month" accessibilityRole="button" accessibilityState={{ disabled: !canGoToNextMonth }} disabled={!canGoToNextMonth} onPress={() => moveMonth(1)} style={styles.recordDateMonthArrow}>
+              <AppIcon name="chevron-right" size={22} color={canGoToNextMonth ? "#0f766e" : "#bac9c5"} />
+            </Pressable>
+          </View>
+          {selection === "month" ? <View style={styles.recordDateOptionGrid}>
+            {monthNames.map((monthName, index) => {
+              const monthNumber = index + 1;
+              const disabled = visibleYear === currentYear && monthNumber > currentMonth;
+              const selected = monthNumber === visibleMonth;
+              return <View key={monthName} style={styles.recordDateMonthOptionCell}><Pressable
+                accessibilityLabel={`Select ${monthName}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled, selected }}
+                disabled={disabled}
+                onPress={() => chooseMonth(visibleYear, monthNumber)}
+                style={[styles.recordDateOption, selected && styles.recordDateOptionSelected, disabled && styles.recordDateOptionDisabled]}
+              ><Text style={[styles.recordDateOptionText, selected && styles.recordDateOptionTextSelected, disabled && styles.recordDateOptionTextDisabled]}>{monthName.slice(0, 3)}</Text></Pressable></View>;
+            })}
+          </View> : selection === "year" ? <ScrollView contentContainerStyle={styles.recordDateOptionGrid} nestedScrollEnabled showsVerticalScrollIndicator={false} style={styles.recordDateYearScroll}>
+            {Array.from({ length: 121 }, (_, index) => currentYear - index).map((year) => {
+              const selected = year === visibleYear;
+              return <View key={year} style={styles.recordDateYearOptionCell}><Pressable
+                accessibilityLabel={`Select ${year}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => chooseMonth(year, visibleMonth)}
+                style={[styles.recordDateOption, selected && styles.recordDateOptionSelected]}
+              ><Text style={[styles.recordDateOptionText, selected && styles.recordDateOptionTextSelected]}>{year}</Text></Pressable></View>;
+            })}
+          </ScrollView> : <View style={styles.recordDateCalendarGrid}>
+            {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <Text key={`${day}-${index}`} style={styles.recordDateWeekday}>{day}</Text>)}
+            {bookingCalendarDays(month).map((date, index) => <View key={date || `empty-${index}`} style={styles.recordDateDayCell}>
+              {date && <Pressable
+                accessibilityLabel={date}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: date > today, selected: date === value }}
+                disabled={date > today}
+                onPress={() => { onChange(date); setOpen(false); }}
+                style={[styles.recordDateDay, date === value && styles.recordDateDaySelected]}
+              >
+                <Text style={[styles.recordDateDayText, date > today && styles.recordDateDayDisabled, date === value && styles.recordDateDayTextSelected]}>{Number(date.slice(-2))}</Text>
+              </Pressable>}
+            </View>)}
+          </View>}
+        </View>
+      </View>
+    </Modal>
+  </View>;
+}
+
+function ChoiceField({
+  containerStyle,
+  error,
+  label,
+  onChange,
+  options,
+  value,
+}: {
+  containerStyle?: ViewStyle;
+  error?: string;
+  label: string;
+  onChange: (value: string) => void;
+  options: readonly string[];
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return <View style={[styles.recordChoiceFieldWrap, containerStyle]}>
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={() => { Keyboard.dismiss(); setOpen(true); }}
+      style={[styles.recordChoiceField, open && styles.recordDateFieldActive, error && styles.recordFloatingInputError]}
+    >
+      <View style={styles.recordDateFieldCopy}>
+        {Boolean(value) && <Text style={styles.recordDateFieldLabel}>{label}</Text>}
+        <Text numberOfLines={1} style={[styles.recordDateFieldValue, !value && styles.recordDateFieldPlaceholder]}>{value || label}</Text>
+      </View>
+      <AppIcon name="chevron-down" size={18} color="#0f8f82" />
+    </Pressable>
+    {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
+    <Modal animationType="fade" onRequestClose={() => setOpen(false)} transparent visible={open}>
+      <View style={styles.recordDateModalBackdrop}>
+        <View style={styles.recordChoiceModal}>
+          <View style={styles.recordDateModalTopRow}>
+            <Text style={styles.recordDateModalTitle}>{label}</Text>
+            <Pressable accessibilityLabel="Close choices" accessibilityRole="button" onPress={() => setOpen(false)} style={styles.recordDateModalClose}>
+              <AppIcon name="x" size={19} color="#0f766e" />
+            </Pressable>
+          </View>
+          {options.map((option) => <Pressable
+            key={option}
+            accessibilityRole="button"
+            accessibilityState={{ selected: option === value }}
+            onPress={() => { onChange(option); setOpen(false); }}
+            style={[styles.recordChoiceOption, option === value && styles.recordChoiceOptionSelected]}
+          >
+            <Text style={[styles.recordChoiceOptionText, option === value && styles.recordChoiceOptionTextSelected]}>{option}</Text>
+            {option === value && <AppIcon name="check" size={17} color="#0f766e" />}
+          </Pressable>)}
+        </View>
+      </View>
+    </Modal>
+  </View>;
+}
+
+function Records({
+  busy,
+  formOpen,
+  onBackToDashboard,
+  openLatestRecordForEdit,
+  onFormOpenChange,
+  onOpenNotifications,
+  onOpenPrivacyPolicy,
+  onSubmit,
+  profile,
+  records,
+  statusOnly,
+  statusRecordId,
+}: {
+  busy: boolean;
+  formOpen: boolean;
+  onBackToDashboard: () => void;
+  openLatestRecordForEdit: boolean;
+  onFormOpenChange: (open: boolean) => void;
+  onOpenNotifications: () => void;
+  onOpenPrivacyPolicy: () => void;
+  onSubmit: (input: PatientMedicalRecordInput) => Promise<MedicalRecord | void>;
+  profile: PatientProfile | null;
+  records: MedicalRecord[];
+  statusOnly: boolean;
+  statusRecordId: string | null;
+}) {
+  const initialPersonal = useMemo(() => ({
+    age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
+  }), [profile?.contactNumber, profile?.email, profile?.phone]);
+  const emptyHistory = useMemo(
+    () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
+    [],
+  );
+  const [step, setStep] = useState(0);
+  const formWasOpenRef = useRef(formOpen);
+  const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
+  const [medicalRecordSuccessVisible, setMedicalRecordSuccessVisible] = useState(false);
+  const [lastSubmitWasEdit, setLastSubmitWasEdit] = useState(false);
+  const [statusPrintBusy, setStatusPrintBusy] = useState(false);
+  const [recordSearch, setRecordSearch] = useState("");
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [personalInputFocused, setPersonalInputFocused] = useState(false);
+  const [personalFieldErrors, setPersonalFieldErrors] = useState<Record<string, string>>({});
+  const personalInputRefs = useRef<Record<string, TextInput | null>>({});
+  const [personalBackground, setPersonalBackground] = useState(initialPersonal);
+  const [medicalHistory, setMedicalHistory] = useState(emptyHistory);
+  const [medicalHistoryErrors, setMedicalHistoryErrors] = useState<Record<string, string>>({});
+  const [medicalHistoryDetails, setMedicalHistoryDetails] = useState<Record<string, string>>({});
+  const [physicalAssessment, setPhysicalAssessment] = useState({ bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" });
+  const latestRecord = useMemo(() => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records]);
+  const recordSearchQuery = recordSearch.trim().toLowerCase();
+  const showStudentRecord = !recordSearchQuery || [
+    "student medical & physical examination",
+    "student medical and physical examination",
+    "smpe",
+    "form",
+    latestRecord?.medicalRecordId || "",
+    latestRecord?.submittedAt || latestRecord?.recordedAt || "",
+  ].some((value) => value.toLowerCase().includes(recordSearchQuery));
+  useEffect(() => {
+    if (openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
+  }, [openLatestRecordForEdit, latestRecord?.id]);
+  const statusRecord = statusRecordId
+    ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === statusRecordId || record.medicalRecordId === statusRecordId)) || latestRecord
+    : latestRecord;
+  const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
+  const openStatusPrintPreview = async () => {
+    if (!statusRecord || statusPrintBusy) return;
+    setStatusPrintBusy(true);
+    try {
+      await launchSmpePrintPreview({
+        personalBackground: statusRecord.personalBackground || {},
+        medicalHistory: statusRecord.medicalHistory || {},
+        medicalHistoryDetails: statusRecord.medicalHistoryDetails || {},
+        physicalAssessment: statusRecord.physicalAssessment || {},
+      });
+    } catch (error) {
+      Alert.alert("Unable to open print preview", friendlyErrorMessage(error));
+    } finally {
+      setStatusPrintBusy(false);
+    }
+  };
+
+  function openSavedRecord(record: MedicalRecord, startAtForm = false) {
+    setActiveRecordId(record.id);
+    setPersonalFieldErrors({});
+    setMedicalHistoryErrors({});
+    setPersonalBackground({ ...initialPersonal, ...(record.personalBackground || {}) });
+    setMedicalHistory({ ...emptyHistory, ...(record.medicalHistory || {}) });
+    setMedicalHistoryDetails(record.medicalHistoryDetails || {});
+    setPhysicalAssessment({ bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "", ...(record.physicalAssessment || {}) });
+    onFormOpenChange(true);
+    setStep(startAtForm ? 1 : 6);
+  }
+
+  useEffect(() => {
+    setPersonalBackground((current) => ({ ...initialPersonal, ...current }));
+  }, [initialPersonal]);
+
+  useEffect(() => {
+    const wasOpen = formWasOpenRef.current;
+    formWasOpenRef.current = formOpen;
+    if (wasOpen && !formOpen && step > 0) {
+      setStep(0);
+    }
+  }, [formOpen, step]);
+
+  useEffect(() => {
+    const showKeyboard = () => setKeyboardVisible(true);
+    const hideKeyboard = () => {
+      setKeyboardVisible(false);
+      setPersonalInputFocused(false);
+    };
+    const keyboardWillShow = Keyboard.addListener("keyboardWillShow", showKeyboard);
+    const keyboardDidShow = Keyboard.addListener("keyboardDidShow", showKeyboard);
+    const keyboardWillHide = Keyboard.addListener("keyboardWillHide", hideKeyboard);
+    const keyboardDidHide = Keyboard.addListener("keyboardDidHide", hideKeyboard);
+    return () => {
+      keyboardWillShow.remove();
+      keyboardDidShow.remove();
+      keyboardWillHide.remove();
+      keyboardDidHide.remove();
+    };
+  }, []);
+
+  const canContinue = step === 1
+    ? personalBackgroundFields.every(([key]) => String(personalBackground[key] || "").trim())
+    : step === 2
+      ? medicalHistoryQuestions.every(([key]) => medicalHistory[key] === "yes" || medicalHistory[key] === "no")
+      : true;
+
+  const focusNextPersonalField = (key: string) => {
+    const currentIndex = keyboardPersonalFieldKeys.indexOf(key as (typeof keyboardPersonalFieldKeys)[number]);
+    const nextKey = keyboardPersonalFieldKeys[currentIndex + 1];
+    if (nextKey) {
+      personalInputRefs.current[nextKey]?.focus();
+      return;
+    }
+    Keyboard.dismiss();
+  };
+
+  const validatePersonalBackground = () => {
+    const errors: Record<string, string> = {};
+    personalBackgroundFields.forEach(([key]) => {
+      if (!String(personalBackground[key] || "").trim()) errors[key] = "This field is required.";
+    });
+    const age = String(personalBackground.age || "").trim();
+    const emailAddress = String(personalBackground.emailAddress || "").trim();
+    const mobileNumber = /^(?:\+63|63|0)9\d{9}$/;
+    const contactNumber = String(personalBackground.contactNumber || "").replace(/[\s-]/g, "");
+    const guardianContactNumber = String(personalBackground.guardianContactNumber || "").replace(/[\s-]/g, "");
+    if (age && (!/^\d{1,3}$/.test(age) || Number(age) < 1 || Number(age) > 120)) errors.age = "Enter an age from 1 to 120.";
+    if (emailAddress && !/^[^\s@]+@gmail\.com$/i.test(emailAddress)) errors.emailAddress = "Use a valid @gmail.com address.";
+    if (contactNumber && !mobileNumber.test(contactNumber)) errors.contactNumber = "Enter a valid mobile number.";
+    if (guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors.guardianContactNumber = "Enter a valid mobile number.";
+    setPersonalFieldErrors(errors);
+    const firstInvalidField = personalBackgroundFields.map(([key]) => key).find((key) => errors[key]);
+    if (firstInvalidField) personalInputRefs.current[firstInvalidField]?.focus();
+    return Object.keys(errors).length === 0;
+  };
+
+  const advanceFromPersonalBackground = () => {
+    if (validatePersonalBackground()) setStep(2);
+  };
+
+  const advanceFromMedicalHistory = () => {
+    const errors = Object.fromEntries(
+      medicalHistoryQuestions
+        .filter(([key]) => medicalHistory[key] !== "yes" && medicalHistory[key] !== "no")
+        .map(([key]) => [key, "This field is required."]),
+    );
+    setMedicalHistoryErrors(errors);
+    if (Object.keys(errors).length === 0) setStep(3);
+  };
+
+  const resetForm = () => {
+    onFormOpenChange(false);
+    setStep(0);
+    setActiveRecordId(null);
+    setPersonalFieldErrors({});
+    setPersonalBackground(initialPersonal);
+    setMedicalHistory(emptyHistory);
+    setMedicalHistoryErrors({});
+    setMedicalHistoryDetails({});
+    setPhysicalAssessment({ bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" });
+  };
+
+  const submit = async () => {
+    try {
+      const wasEditing = Boolean(activeRecordId);
+      const record = await onSubmit({
+        medicalHistory: medicalHistory as Record<string, "yes" | "no">,
+        medicalHistoryDetails,
+        personalBackground,
+        physicalAssessment,
+        recordId: activeRecordId || undefined,
+      });
+      if (!record?.id) throw new Error("Medical record was not saved.");
+      setLastSubmitWasEdit(wasEditing);
+      resetForm();
+      setMedicalRecordSuccessVisible(true);
+    } catch (error) {
+      Alert.alert("Unable to submit", friendlyErrorMessage(error));
+    }
+  };
+
+  if (statusOnly) {
+    const showingSubmittedDetails = step === 6 && Boolean(statusRecord);
+    const submittedPersonal: Partial<NonNullable<MedicalRecord["personalBackground"]>> = statusRecord?.personalBackground || {};
+    return <>
+    <ScrollView
+      contentContainerStyle={styles.recordStatusContent}
+      showsVerticalScrollIndicator={false}
+      style={styles.recordScrollView}
+    >
+      {statusRecord ? <View style={styles.recordStatusCard}>
+        {showingSubmittedDetails ? <>
+          <Pressable accessibilityRole="button" onPress={() => setStep(0)} style={styles.recordFlowBackButton}>
+            <Text style={styles.recordFlowBackText}>Back to Medical History</Text>
+          </Pressable>
+          <View style={styles.recordStatusHeader}>
+            <View style={styles.recordStatusLogo}><Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordStatusLogoImage} /></View>
+            <View style={styles.recordStatusHeaderCopy}><Text style={styles.recordStatusCardTitle}>Submitted SMPE information</Text></View>
+          </View>
+          <SmpeFormPreview
+            personalBackground={submittedPersonal}
+            medicalHistory={statusRecord.medicalHistory || {}}
+            medicalHistoryDetails={statusRecord.medicalHistoryDetails || {}}
+            physicalAssessment={statusRecord.physicalAssessment || {}}
+          />
+          <View style={[styles.recordFormCard, styles.recordReviewCard]}>
+            <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
+            {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{submittedPersonal[key] || "—"}</Text></View>)}
+            <Text style={styles.recordReviewHeading}>Guardian Information</Text>
+            {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{submittedPersonal[key] || "—"}</Text></View>)}
+            <Text style={styles.recordReviewHeading}>Medical History</Text>
+            {medicalHistoryQuestions.map(([key, label]) => {
+              const answer = statusRecord.medicalHistory?.[key];
+              const details = statusRecord.medicalHistoryDetails?.[key];
+              return <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
+            })}
+            <Text style={styles.recordReviewHeading}>Vital Sign</Text>
+            {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{statusRecord.physicalAssessment?.[key] || "Not provided"}</Text></View>)}
+          </View>
+        </> : <>
+          <View style={styles.recordStatusHeader}>
+            <View style={styles.recordStatusLogo}><Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordStatusLogoImage} /></View>
+            <View style={styles.recordStatusHeaderCopy}><Text style={styles.recordStatusCardTitle}>Student Medical &amp; Physical Examination</Text></View>
+          </View>
+          <View style={styles.recordStatusReviewPanel}>
+            <View style={styles.recordStatusReviewTop}>
+              <View style={[
+                styles.recordDetailStatusBadge,
+                statusRecord.status === "Approved" && styles.recordStatusBadgeApproved,
+                statusRecord.status === "Rejected" && styles.recordStatusBadgeRejected,
+                statusRecord.status === "Needs Correction" && styles.recordStatusBadgeCorrection,
+              ]}>
+                <Text style={[
+                  styles.recordDetailStatus,
+                  statusRecord.status === "Approved" && styles.recordStatusTextApproved,
+                  statusRecord.status === "Rejected" && styles.recordStatusTextRejected,
+                  statusRecord.status === "Needs Correction" && styles.recordStatusTextCorrection,
+                ]}>{statusRecord.status || "Pending Review"}</Text>
+              </View>
+            </View>
+            <View style={styles.recordStatusMetaRow}>
+              <View style={styles.recordStatusMetaItem}>
+                <Text style={styles.recordStatusMetaLabel}>Submitted</Text>
+                <Text style={styles.recordDetailMeta}>{formatDate(statusRecord.submittedAt || statusRecord.recordedAt)}</Text>
+              </View>
+              {statusRecord.medicalRecordId && <View style={styles.recordStatusMetaItem}>
+                <Text style={styles.recordStatusMetaLabel}>Record ID</Text>
+                <Text style={styles.recordDetailMeta}>{statusRecord.medicalRecordId}</Text>
+              </View>}
+            </View>
+          </View>
+          {statusRecord.staffRemarks && <View style={styles.recordStatusRemarksPanel}>
+            <Text style={styles.recordStatusRemarksLabel}>Staff remarks</Text>
+            <Text style={styles.recordStatusRemarks}>{statusRecord.staffRemarks}</Text>
+          </View>}
+          <PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={statusPrintBusy} label={statusPrintBusy ? "Opening SMPE records..." : "Open SMPE records"} onPress={openStatusPrintPreview} />
+        </>}
+      </View> : <View style={styles.recordStatusCard}>
+        <View style={styles.recordStatusHeader}>
+          <View style={styles.recordStatusLogo}><Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordStatusLogoImage} /></View>
+          <View style={styles.recordStatusHeaderCopy}><Text style={styles.recordStatusCardTitle}>Student Medical &amp; Physical Examination</Text></View>
+        </View>
+        <Text style={styles.recordStatusEmpty}>No submitted medical record to review yet.</Text>
+      </View>}
+    </ScrollView>
+    </>;
+  }
+
+  if (step === 0) {
+    const openForm = () => {
+      if (latestRecord) {
+        openSavedRecord(latestRecord);
+        return;
+      }
+      setActiveRecordId(null);
+      setPersonalFieldErrors({});
+      setMedicalHistoryErrors({});
+      setPersonalBackground(initialPersonal);
+      setMedicalHistory(emptyHistory);
+      setMedicalHistoryDetails({});
+      setPhysicalAssessment({ bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" });
+      onFormOpenChange(true);
+      setStep(1);
+    };
+    return <>
+    <ScrollView contentContainerStyle={styles.recordStartContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.recordScrollView}>
+      <View style={styles.recordLandingHero}>
+        <Pressable accessibilityLabel="Back to Home" accessibilityRole="button" onPress={onBackToDashboard} style={({ pressed }) => [styles.recordLandingBack, pressed && styles.recordLandingBackPressed]}>
+          <AppIcon name="chevron-left" size={25} color="#111827" />
+        </Pressable>
+        <Text numberOfLines={1} style={styles.recordLandingTitle}>Medical Records</Text>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.recordLandingArt}>
+          <Image accessible={false} source={recordHeaderImage} resizeMode="contain" style={styles.recordLandingArtImage} />
+        </View>
+      </View>
+      <Text style={styles.recordLandingSubtitle}>View and manage your medical records in one place.</Text>
+      <View style={styles.recordSearchBox}>
+        <AppIcon name="search" size={21} color="#71827e" />
+        <TextInput
+          accessibilityLabel="Search medical records"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={setRecordSearch}
+          placeholder="Search records, services, or date..."
+          placeholderTextColor="#71827e"
+          returnKeyType="search"
+          style={styles.recordSearchInput}
+          value={recordSearch}
+        />
+        {!!recordSearch && <Pressable accessibilityLabel="Clear search" accessibilityRole="button" onPress={() => setRecordSearch("")} style={styles.recordSearchClear}>
+          <AppIcon name="x" size={18} color="#71827e" />
+        </Pressable>}
+      </View>
+      <View style={styles.recordAvailableRow}>
+        <Text style={styles.recordListSectionTitle}>Available</Text>
+      </View>
+      {showStudentRecord ? <View style={styles.recordListItem}>
+        <Image
+          accessibilityLabel="Alphastar Clinic logo"
+          resizeMode="contain"
+          source={profileLogoImage}
+          style={styles.recordListLogo}
+        />
+        <View style={styles.recordListCopy}>
+          <Text numberOfLines={2} style={styles.recordListTitle}>Student Medical &amp; Physical Examination</Text>
+          <Text numberOfLines={2} style={styles.recordListText}>{latestRecord ? "Review or edit your submitted form" : "Select the arrow to open"}</Text>
+        </View>
+        {latestRecord
+          ? <View style={styles.recordListCompletedActions}>
+              <View style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>Complete</Text></View>
+              <Pressable
+                accessibilityHint="Opens your saved record so you can review or edit it"
+                accessibilityRole="button"
+                onPress={() => openSavedRecord(latestRecord, true)}
+                style={({ pressed }) => [styles.recordListEditCue, pressed && styles.recordListEditCuePressed]}
+              >
+                <Text numberOfLines={1} style={styles.recordListEditCueText}>View / edit</Text>
+              </Pressable>
+            </View>
+          : <Pressable
+              accessibilityHint="Opens the Student Medical and Physical Examination form"
+              accessibilityLabel="Open SMPE form"
+              accessibilityRole="button"
+              onPress={openForm}
+              style={({ pressed }) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}
+            ><AppIcon name="chevron-right" size={20} color="#ffffff" /></Pressable>}
+      </View>
+      : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical record matches that search.</Text></View>}
+      <View style={styles.recordSafetyImageCard}>
+        <Image
+          accessibilityLabel="Keep Your Records Safe. Learn more about how your medical information is protected."
+          resizeMode="contain"
+          source={recordSafetyImage}
+          style={styles.recordSafetyBannerImage}
+        />
+        <Pressable
+          accessibilityHint="Opens the Alphastar Privacy Policy"
+          accessibilityLabel="Learn More about privacy"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onOpenPrivacyPolicy}
+          style={({ pressed }) => [styles.recordSafetyLearnMoreHitbox, pressed && styles.recordSafetyLearnMorePressed]}
+        />
+      </View>
+    </ScrollView>
+    <Modal animationType="fade" transparent visible={medicalRecordSuccessVisible} onRequestClose={() => setMedicalRecordSuccessVisible(false)}>
+      <View style={styles.resetSuccessBackdrop}>
+        <View style={styles.resetSuccessCard}>
+          <Text allowFontScaling={false} style={styles.resetSuccessTitle}>{lastSubmitWasEdit ? "Changes saved" : "Medical record submitted"}</Text>
+          <Text allowFontScaling={false} style={styles.resetSuccessText}>{lastSubmitWasEdit ? "Your updated Student Medical & Physical Examination was saved and sent for staff review. You can check its notification now or stay on Medical Records." : "Your Student Medical & Physical Examination was saved and sent for staff review. You can check its notification now or stay on Medical Records."}</Text>
+          <Pressable accessibilityRole="button" onPress={() => { setMedicalRecordSuccessVisible(false); onOpenNotifications(); }} style={styles.resetSuccessButton}>
+            <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>Go to Notifications</Text>
+          </Pressable>
+          <Pressable accessibilityHint="Closes this message without undoing your submission" accessibilityRole="button" onPress={() => setMedicalRecordSuccessVisible(false)} style={styles.recordSuccessCancelButton}>
+            <Text allowFontScaling={false} style={styles.secondaryText}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+    </>;
+  }
+
+  return <View style={styles.recordFlow}>
+    <ScrollView
+      contentContainerStyle={styles.recordFlowScrollContent}
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+      scrollEnabled
+      showsVerticalScrollIndicator={false}
+      style={styles.recordScrollView}
+    >
+      <View style={styles.recordFlowBody}>
+        <View style={styles.recordFormInlineHeader}>
+          <Pressable accessibilityLabel="Back to Medical Records" accessibilityRole="button" onPress={() => onFormOpenChange(false)} style={({ pressed }) => [styles.recordLandingBack, pressed && styles.recordLandingBackPressed]}>
+            <AppIcon name="chevron-left" size={25} color="#111827" />
+          </Pressable>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={styles.recordFormInlineTitle}>Save &amp; Edit your SMPE Form</Text>
+        </View>
+    {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
+      <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
+        <View style={styles.recordSectionCopy}>
+          <Text style={styles.recordSectionTitle}>Patient Information</Text>
+          <Text style={styles.recordSectionSubtitle}>Your personal details</Text>
+        </View>
+      </View>
+      <View style={styles.recordPersonalGrid}>
+  {personalBackgroundFields.map(([key, label]) => <Fragment key={key}>
+    {key === "guardianName" && <View style={styles.recordGuardianSectionHeader}>
+      <Text style={styles.recordSectionSubtitle}>Guardian Information</Text>
+    </View>}
+    {key === "dateOfBirth"
+    ? <DateOfBirthPicker
+      containerStyle={styles.recordPersonalGridItem}
+      error={personalFieldErrors[key]}
+      onChange={(value) => {
+        setPersonalBackground((current) => ({ ...current, dateOfBirth: value }));
+        setPersonalFieldErrors((current) => {
+          if (!current[key]) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+      }}
+      value={personalBackground.dateOfBirth}
+    />
+    : personalChoiceOptions[key]
+      ? <ChoiceField
+        containerStyle={styles.recordPersonalGridItem}
+        error={personalFieldErrors[key]}
+        label={key === "relationship" ? "Relation to You" : label}
+        onChange={(value) => {
+          setPersonalBackground((current) => ({ ...current, [key]: value }));
+          setPersonalFieldErrors((current) => {
+            if (!current[key]) return current;
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+        }}
+        options={personalChoiceOptions[key]}
+        value={personalBackground[key]}
+      />
+    : <FloatingPatientInput
+      accessibilityLabel={label}
+      autoCapitalize={key === "emailAddress" ? "none" : "words"}
+      containerStyle={styles.recordPersonalGridItem}
+      error={personalFieldErrors[key]}
+      inputRef={(input) => { personalInputRefs.current[key] = input; }}
+      keyboardType={key === "emailAddress" ? "email-address" : key === "contactNumber" || key === "guardianContactNumber" || key === "age" ? "phone-pad" : "default"}
+      label={key === "guardianContactNumber" ? "Guardian's Phone" : label}
+      onChangeText={(value) => {
+        setPersonalBackground((current) => ({ ...current, [key]: value }));
+        setPersonalFieldErrors((current) => {
+          if (!current[key]) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+      }}
+      onFocusChange={setPersonalInputFocused}
+      onSubmitEditing={() => focusNextPersonalField(key)}
+      returnKeyType={key === keyboardPersonalFieldKeys[keyboardPersonalFieldKeys.length - 1] ? "done" : "next"}
+      value={personalBackground[key]}
+    />}
+  </Fragment>)}
+      </View>
+    </View>}
+
+    {step === 2 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
+      <View style={styles.recordSectionHeader}>
+        <View style={styles.recordSectionCopy}>
+          <Text style={styles.recordSectionTitle}>Medical History</Text>
+          <Text style={styles.recordSectionSubtitle}>Answer every question with Yes or No.</Text>
+        </View>
+      </View>
+      <Text style={styles.medicalHistoryPrompt}>HAVE YOU EVER BEEN DIAGNOSED WITH OR DO YOU PRESENTLY HAVE ANY OF THE FOLLOWING?</Text>
+      {medicalHistoryQuestions.map(([key, label], index) => <View key={key} style={[styles.historyQuestion, medicalHistoryErrors[key] && styles.historyQuestionError]}>
+        <Text style={styles.historyQuestionText}>{index + 1}. {label}</Text>
+        <View style={styles.historyAnswers}>
+          {(["yes", "no"] as const).map((answer) => <Pressable key={answer} accessibilityRole="button" onPress={() => {
+            setMedicalHistory((current) => ({ ...current, [key]: answer }));
+            if (answer === "no") {
+              setMedicalHistoryDetails((current) => {
+                const next = { ...current };
+                delete next[key];
+                return next;
+              });
+            }
+            setMedicalHistoryErrors((current) => {
+              if (!current[key]) return current;
+              const next = { ...current };
+              delete next[key];
+              return next;
+            });
+          }} style={[styles.historyAnswer, medicalHistory[key] === answer && styles.historyAnswerActive]}>
+            <Text style={[styles.historyAnswerText, medicalHistory[key] === answer && styles.historyAnswerTextActive]}>{answer === "yes" ? "Yes" : "No"}</Text>
+          </Pressable>)}
+        </View>
+        {medicalHistoryErrors[key] && <Text style={styles.recordFloatingErrorText}>{medicalHistoryErrors[key]}</Text>}
+        {medicalHistory[key] === "yes" && <TextInput
+          accessibilityLabel={`${label} details`}
+          multiline
+          onChangeText={(value) => setMedicalHistoryDetails((current) => ({ ...current, [key]: value }))}
+          placeholder="Please provide details (optional)"
+          placeholderTextColor="#777b80"
+          style={[styles.recordFieldInput, styles.recordDetailsInput]}
+          value={medicalHistoryDetails[key] || ""}
+        />}
+      </View>)}
+    </View>}
+
+    {step === 3 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
+      <View style={styles.recordSectionHeader}>
+        <View style={styles.recordSectionCopy}>
+          <Text style={styles.recordSectionTitle}>Vital Sign</Text>
+          <Text style={styles.recordSectionSubtitle}>Enter available measurements. Leave a field blank if it has not been measured yet.</Text>
+        </View>
+      </View>
+      <View style={styles.recordPhysicalGrid}>
+      {physicalAssessmentFields.map(([key, label]) => <FloatingPatientInput
+        key={key}
+        accessibilityLabel={label}
+        autoCapitalize="none"
+        containerStyle={styles.recordPhysicalGridItem}
+        keyboardType={key === "height" || key === "weight" || key === "pulseRate" || key === "respiratoryRate" || key === "temperature" ? "decimal-pad" : "default"}
+        label={label}
+        onChangeText={(value) => setPhysicalAssessment((current) => ({ ...current, [key]: value }))}
+        value={physicalAssessment[key]}
+      />)}
+      </View>
+    </View>}
+
+    {(step === 4 || step === 6) && <View>
+      <View style={styles.recordSectionHeader}>
+        <View style={styles.recordSectionCopy}>
+          <Text style={styles.recordSectionTitle}>{step === 6 ? "Your medical record" : "Review & Submit"}</Text>
+          <Text style={styles.recordSectionSubtitle}>{step === 6 ? "View the information you submitted to the clinic." : "Review your medical record before submitting."}</Text>
+        </View>
+      </View>
+      <SmpeFormPreview
+        personalBackground={step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) } : personalBackground}
+        medicalHistory={step === 6 ? activeRecord?.medicalHistory || {} : medicalHistory}
+        medicalHistoryDetails={step === 6 ? activeRecord?.medicalHistoryDetails || {} : medicalHistoryDetails}
+        physicalAssessment={step === 6 ? activeRecord?.physicalAssessment || {} : physicalAssessment}
+      />
+      <View style={[styles.recordFormCard, styles.recordReviewCard]}>
+        {step === 6 && <View style={styles.recordDetailSummary}>
+          <View style={styles.recordDetailStatusRow}>
+            <View style={styles.recordDetailStatusBadge}>
+              <Text style={styles.recordDetailStatus}>{activeRecord?.status || "Pending Review"}</Text>
+            </View>
+          </View>
+          {(activeRecord?.medicalRecordId || activeRecord?.submittedAt) && <View style={styles.recordDetailMetadata}>
+            {activeRecord?.medicalRecordId && <Text style={styles.recordDetailMeta}>Record ID: {activeRecord.medicalRecordId}</Text>}
+            {activeRecord?.submittedAt && <Text style={styles.recordDetailMeta}>Submitted: {formatDate(activeRecord.submittedAt)}</Text>}
+          </View>}
+          {activeRecord?.staffRemarks && <Text style={styles.recordStatusRemarks}>Staff remarks: {activeRecord.staffRemarks}</Text>}
+        </View>}
+        <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
+        {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
+        <Text style={styles.recordReviewHeading}>Guardian Information</Text>
+        {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
+        <Text style={styles.recordReviewHeading}>Medical History</Text>
+        {medicalHistoryQuestions.map(([key, label]) => {
+          const answer = step === 6 ? activeRecord?.medicalHistory?.[key] : medicalHistory[key];
+          const details = step === 6 ? activeRecord?.medicalHistoryDetails?.[key] : medicalHistoryDetails[key];
+          return <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
+        })}
+        <Text style={styles.recordReviewHeading}>Vital Sign</Text>
+        {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? activeRecord?.physicalAssessment?.[key] : physicalAssessment[key]) || "Not provided"}</Text></View>)}
+      </View>
+    </View>}
+
+      </View>
+    </ScrollView>
+    {!keyboardVisible && !personalInputFocused && step >= 1 && step <= 4 && <View style={[styles.recordFlowActions, step === 1 && styles.recordFlowActionsSingle]}>
+      {step > 1 && <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => {
+          if (step === 1) {
+            onFormOpenChange(false);
+            setStep(0);
+            return;
+          }
+          setStep((current) => current - 1);
+        }}
+        style={[styles.recordFlowBackButton, busy && styles.disabled]}
+      >
+        <Text style={styles.recordFlowBackText}>Back</Text>
+      </Pressable>}
+      {step < 4
+        ? <View style={[styles.recordFlowPrimaryWrap, step === 1 && styles.recordFlowPrimaryWrapSingle]}><PrimaryButton buttonStyle={step === 1 ? styles.recordFlowPrimaryButtonSingle : styles.recordFlowPrimaryButton} disabled={busy || (step > 2 && !canContinue)} label="Next" onPress={step === 1 ? advanceFromPersonalBackground : step === 2 ? advanceFromMedicalHistory : () => setStep((current) => current + 1)} /></View>
+        : <View style={[styles.recordFlowPrimaryWrapSubmit, activeRecordId && styles.recordFlowPrimaryWrapResubmit]}><PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label={busy ? activeRecordId ? "Saving..." : "Submitting..." : activeRecordId ? "Save changes" : "Submit form"} onPress={submit} /></View>}
+    </View>}
+    {step === 6 && <View style={styles.recordFlowActions}>
+      <View style={styles.recordFlowPrimaryWrapSubmit}>
+        <PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label="Edit record" onPress={() => setStep(1)} />
+      </View>
+    </View>}
+  </View>;
+}
+
+function Payments({ payments }: { payments: Payment[] }) {
+  if (payments.length === 0) return <Empty text="No receipts or payment records yet." />;
+  return (
+    <View>
+      {payments.map((payment) => (
+        <Card key={payment.id} title={payment.receiptNumber || "Payment"}>
+          <Text style={styles.cardMain}>
+            {payment.currency || "PHP"} {Number(payment.amount || 0).toFixed(2)}
+          </Text>
+          <Badge text={labelStatus(payment.status)} />
+          <Text style={styles.muted}>{formatDate(payment.paidAt)}</Text>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
+type NotificationCategoryId = "advisories" | "promos" | "transactions" | "support";
+type NotificationFilterId = "all" | NotificationCategoryId;
+
+const notificationCategories: Array<{
+  color: string;
+  description: string;
+  icon: FeatherIconName;
+  id: NotificationCategoryId;
+  label: string;
+  softColor: string;
+}> = [
+  {
+    color: colors.muted,
+    description: "Clinic notices and reminders",
+    icon: "volume-2",
+    id: "advisories",
+    label: "Advisories",
+    softColor: colors.subtle,
+  },
+  {
+    color: colors.muted,
+    description: "Patient offers and packages",
+    icon: "tag",
+    id: "promos",
+    label: "Promos",
+    softColor: colors.subtle,
+  },
+  {
+    color: colors.muted,
+    description: "Receipts and payment updates",
+    icon: "credit-card",
+    id: "transactions",
+    label: "Transactions",
+    softColor: colors.subtle,
+  },
+  {
+    color: colors.muted,
+    description: "Messages from our clinic team",
+    icon: "message-circle",
+    id: "support",
+    label: "Support",
+    softColor: colors.subtle,
+  },
+];
+
+function notificationCategoryId(notification: NotificationItem): NotificationCategoryId {
+  const kind = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
+
+  if (kind.includes("payment") || kind.includes("transaction") || kind.includes("receipt")) {
+    return "transactions";
+  }
+  if (
+    kind.includes("promo") ||
+    kind.includes("offer") ||
+    kind.includes("package") ||
+    kind.includes("discount")
+  ) {
+    return "promos";
+  }
+  if (
+    kind.includes("support") ||
+    kind.includes("staff") ||
+    kind.includes("message") ||
+    kind.includes("chat")
+  ) {
+    return "support";
+  }
+  if (
+    kind.includes("appointment") ||
+    kind.includes("queue") ||
+    kind.includes("schedule") ||
+    kind.includes("reminder")
+  ) {
+    return "advisories";
+  }
+  if (kind.includes("record") || kind.includes("result") || kind.includes("laboratory") || kind.includes("medical history")) {
+    return "advisories";
+  }
+  if (
+    kind.includes("password") ||
+    kind.includes("security") ||
+    kind.includes("advisory") ||
+    kind.includes("warning")
+  ) {
+    return "advisories";
+  }
+  return "support";
+}
+
+function notificationIconName(notification: NotificationItem): FeatherIconName {
+  const kind = `${notification.type || ""} ${notification.referenceType || ""}`.toLowerCase();
+
+  if (kind.includes("appointment")) return "calendar";
+  if (kind.includes("queue")) return "clock";
+  if (kind.includes("record") || kind.includes("result")) return "file-text";
+  if (kind.includes("payment")) return "credit-card";
+  if (kind.includes("promo") || kind.includes("offer") || kind.includes("package")) return "tag";
+  if (kind.includes("support") || kind.includes("staff") || kind.includes("message")) return "message-circle";
+  if (kind.includes("password") || kind.includes("security")) return "shield";
+  return "bell";
+}
+
+function notificationTargetScreen(notification: NotificationItem): Screen | null {
+  const kind = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
+
+  if (kind.includes("appointment") || kind.includes("schedule") || kind.includes("booking")) {
+    return "schedule";
+  }
+  if (kind.includes("queue")) return "queue";
+  if (kind.includes("record") || kind.includes("result") || kind.includes("laboratory")) {
+    return "records";
+  }
+  if (kind.includes("payment") || kind.includes("receipt") || kind.includes("transaction")) {
+    return "payments";
+  }
+  if (kind.includes("account") || kind.includes("profile") || kind.includes("password") || kind.includes("security")) {
+    return "profile";
+  }
+  if (kind.includes("support") || kind.includes("staff") || kind.includes("message") || kind.includes("chat")) {
+    return "chat";
+  }
+
+  return null;
+}
+
+function Notifications({
+  isBusy,
+  notifications,
+  onBack,
+  onOpenNotification,
+  onReadAll,
+}: {
+  isBusy: boolean;
+  notifications: NotificationItem[];
+  onBack: () => void;
+  onOpenNotification: (notification: NotificationItem) => void;
+  onReadAll: () => void;
+}) {
+  const hasNotifications = notifications.length > 0;
+  const hasUnread = notifications.some((notice) => !isNotificationRead(notice));
+  const visibleNotifications = [...notifications].sort((a, b) => {
+    const aTime = new Date(a.createdAt || a.updatedAt || 0).getTime();
+    const bTime = new Date(b.createdAt || b.updatedAt || 0).getTime();
+    return (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
+  });
+
+  return (
+    <View style={styles.notificationScreen}>
+      <View style={styles.notificationHeader}>
+        <Pressable
+          accessibilityLabel="Go back"
+          accessibilityRole="button"
+          onPress={onBack}
+          style={({ pressed }) => [
+            styles.notificationBackButton,
+            pressed && styles.notificationBackButtonPressed,
+          ]}
+        >
+          <AppIcon name="chevron-left" size={24} color="#111827" />
+        </Pressable>
+
+        <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationTitle}>
+          Notifications
+        </Text>
+      </View>
+
+      <View style={styles.notificationSectionRow}>
+        <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationSectionTitle}>
+          Recent Updates
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!hasUnread || isBusy}
+          onPress={onReadAll}
+          style={({ pressed }) => [
+            styles.notificationMarkButton,
+            (!hasUnread || isBusy) && styles.notificationActionDisabled,
+            pressed && hasUnread && !isBusy && styles.notificationActionPressed,
+          ]}
+        >
+          <Text
+            allowFontScaling={false}
+            numberOfLines={1}
+            style={[
+              styles.notificationSectionMeta,
+              (!hasUnread || isBusy) && styles.notificationSectionMetaDisabled,
+            ]}
+          >
+            Mark as Read
+          </Text>
+        </Pressable>
+      </View>
+      <View style={styles.notificationSectionDivider} />
+
+      {visibleNotifications.length === 0 && (
+        <View style={styles.notificationEmptyState}>
+          <View style={styles.notificationEmptyIcon}>
+            <AppIcon name="bell" size={28} color="#8c949b" />
+          </View>
+          <Text allowFontScaling={false} style={styles.notificationEmptyTitle}>
+            No recent updates
+          </Text>
+          <Text allowFontScaling={false} style={styles.notificationEmptyCopy}>
+            Appointment updates and clinic messages will appear here.
+          </Text>
+        </View>
+      )}
+
+      {visibleNotifications.length > 0 && (
+        <View style={styles.notificationRecentList}>
+          {visibleNotifications.map((notice) => {
+            const categoryId = notificationCategoryId(notice);
+            const category =
+              notificationCategories.find((item) => item.id === categoryId) || notificationCategories[0];
+            const isUnread = !isNotificationRead(notice);
+
+            return (
+              <Pressable
+                key={notice.id}
+                accessibilityLabel={notice.title || "Clinic update"}
+                accessibilityRole="button"
+                onPress={() => onOpenNotification(notice)}
+                style={({ pressed }) => [
+                  styles.notificationUpdateRow,
+                  isUnread && styles.notificationUpdateRowUnread,
+                  pressed && styles.notificationUpdateRowPressed,
+                ]}
+              >
+                <View style={[styles.notificationUpdateIcon, { backgroundColor: category.softColor }]}>
+                  <AppIcon name={notificationIconName(notice)} size={20} color={category.color} />
+                  {isUnread && <View style={styles.notificationUpdateUnreadDot} />}
+                </View>
+                <View style={styles.notificationUpdateCopy}>
+                  <View style={styles.notificationUpdateTitleRow}>
+                    <Text
+                      allowFontScaling={false}
+                      numberOfLines={1}
+                      style={[
+                        styles.notificationUpdateTitle,
+                        isUnread && styles.notificationUpdateTitleUnread,
+                      ]}
+                    >
+                      {notice.title || "Clinic update"}
+                    </Text>
+                    <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationUpdateTime}>
+                      {formatNotificationTime(notice.createdAt || notice.updatedAt)}
+                    </Text>
+                  </View>
+                  <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationUpdateMessage}>
+                    {notice.message || "You have a clinic update."}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function Profile({
+  email,
+  onLogout,
+  onOpen,
+  onOpenMedicalHistory,
+  onOpenAgentSupport,
+  onDetailsVisibleChange,
+  onScrollToRequiredField,
+  onSaveProfile,
+  patientName,
+  profile,
+  profilePhotoUrl,
+}: {
+  email: string;
+  onLogout: () => void;
+  onOpen: (screen: Screen) => void;
+  onOpenMedicalHistory: () => void;
+  onOpenAgentSupport: () => void;
+  onDetailsVisibleChange: (visible: boolean) => void;
+  onScrollToRequiredField: (y: number) => void;
+  onSaveProfile: (profile: Partial<PatientProfile>) => Promise<void>;
+  patientName: string;
+  profile: PatientProfile;
+  profilePhotoUrl?: string;
+}) {
+  const displayName = patientName.trim() || "Patient";
+  const homeAddressIncomplete = missingHomeAddressFields(profile).length > 0;
+  const [showDetails, setShowDetails] = useState(false);
+  const profileScreenOffsetRef = useRef(0);
+
+  return (
+    <View onLayout={(event) => { profileScreenOffsetRef.current = event.nativeEvent.layout.y; }} style={styles.profileScreen}>
+      {showDetails ? (
+        <ProfileDetailsForm
+          email={email}
+          onBack={() => { setShowDetails(false); onDetailsVisibleChange(false); }}
+          onScrollToFirstRequiredField={(y) => onScrollToRequiredField(profileScreenOffsetRef.current + y)}
+          onSave={onSaveProfile}
+          profile={{ ...profile, email, fullName: profile.fullName || patientName }}
+        />
+      ) : <>
+      <View style={styles.profileHero}>
+        <View style={styles.profileAvatar}>
+          <Image
+            source={profileLogoImage}
+            style={styles.profileAvatarImage}
+            resizeMode="contain"
+            accessibilityLabel="Alphastar Clinic logo"
+          />
+        </View>
+        <Text allowFontScaling={false} style={[styles.profileName, { textAlign: "center" }]}>{displayName}</Text>
+        <Text allowFontScaling={false} style={[styles.profileMobile, { textAlign: "center" }]}>{email}</Text>
+
+      </View>
+
+      <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
+      <View style={styles.profileMenuGroup}>
+        <MenuRow attention={homeAddressIncomplete} divider onPress={() => { setShowDetails(true); onDetailsVisibleChange(true); }} text="Profile details" />
+        <MenuRow divider onPress={() => onOpen("schedule")} text="Appointment Schedule" />
+        <MenuRow onPress={() => onOpenMedicalHistory()} text="Medical History" />
+      </View>
+
+      <Text allowFontScaling={false} style={styles.profileSection}>Need Help?</Text>
+      <View style={styles.profileMenuGroup}>
+        <MenuRow onPress={onOpenAgentSupport} text="Agent Support" />
+      </View>
+
+      <Text allowFontScaling={false} style={styles.profileSection}>Privacy</Text>
+      <View style={styles.profileMenuGroup}>
+        <MenuRow onPress={() => onOpen("privacyPolicy")} text="Privacy policy" />
+      </View>
+
+      <Text allowFontScaling={false} style={styles.profileSection}>Session</Text>
+      <View style={styles.profileMenuGroup}>
+        <MenuRow
+          onPress={() => {
+            void onLogout();
+          }}
+          text="Logout"
+        />
+      </View>
+
+      </>}
+    </View>
+  );
+}
+
+function ProfileDetailsForm({
+  email,
+  onBack,
+  onScrollToFirstRequiredField,
+  onSave,
+  profile,
+}: {
+  email: string;
+  onBack: () => void;
+  onScrollToFirstRequiredField?: (y: number) => void;
+  onSave: (profile: Partial<PatientProfile>) => Promise<void>;
+  profile: PatientProfile;
+}) {
+  const [draft, setDraft] = useState<PatientProfile>(() => ({
+    ...profile,
+    // Older accounts only have one free-text address field. Keep it visible
+    // as the editable street line until the patient replaces it.
+    street: profile.street || (!profile.city && !profile.province ? profile.address || "" : ""),
+  }));
+  const [provinces, setProvinces] = useState<PhilippineLocation[]>([]);
+  const [cities, setCities] = useState<PhilippineLocation[]>([]);
+  const [barangays, setBarangays] = useState<PhilippineLocation[]>([]);
+  const [loadingProvinces, setLoadingProvinces] = useState(true);
+  const [loadingCities, setLoadingCities] = useState(false);
+  const [loadingBarangays, setLoadingBarangays] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>(() => {
+    const errors: Record<string, string> = {};
+    homeAddressRequirements.forEach(({ key }) => {
+      const value = key === "street" && !profile.city && !profile.province
+        ? profile.street || profile.address
+        : profile[key];
+      if (!String(value || "").trim()) errors[key] = "This field is required.";
+    });
+    if (!String(profile.zipCode || "").trim()) errors.zipCode = "This field is required.";
+    else if (!/^\d{4}$/.test(String(profile.zipCode).trim())) errors.zipCode = "Enter a valid 4-digit ZIP code.";
+    return errors;
+  });
+  const firstInvalidAddressFieldRef = useRef<string | null>(
+    homeAddressRequirements.find(({ key }) => fieldErrors[key])?.key || (fieldErrors.zipCode ? "zipCode" : null),
+  );
+  const [detailsFormLayoutY, setDetailsFormLayoutY] = useState<number | null>(null);
+  const [detailsCardLayoutY, setDetailsCardLayoutY] = useState<number | null>(null);
+  const [firstInvalidFieldLayoutY, setFirstInvalidFieldLayoutY] = useState<number | null>(null);
+  const autoScrollStartedRef = useRef(false);
+  const [autoOpenLocation, setAutoOpenLocation] = useState("");
+  const [locationOpenRequest, setLocationOpenRequest] = useState(0);
+  const detailInputRefs = useRef<Record<string, TextInput | null>>({});
+  const [saving, setSaving] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
+
+  useEffect(() => {
+    if (
+      !onScrollToFirstRequiredField
+      || !firstInvalidAddressFieldRef.current
+      || detailsFormLayoutY === null
+      || detailsCardLayoutY === null
+      || firstInvalidFieldLayoutY === null
+      || autoScrollStartedRef.current
+    ) return;
+    const timer = setTimeout(() => {
+      if (autoScrollStartedRef.current) return;
+      autoScrollStartedRef.current = true;
+      onScrollToFirstRequiredField(Math.max(0, detailsFormLayoutY + detailsCardLayoutY + firstInvalidFieldLayoutY - 14));
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [detailsCardLayoutY, detailsFormLayoutY, firstInvalidFieldLayoutY, onScrollToFirstRequiredField]);
+
+  const captureAddressFieldLayout = (event: LayoutChangeEvent) => {
+    setFirstInvalidFieldLayoutY(event.nativeEvent.layout.y);
+  };
+
+  useEffect(() => {
+    let active = true;
+    getPhilippineProvinces()
+      .then((items) => { if (active) setProvinces(items); })
+      .catch((error) => { if (active) setLocationError(error instanceof Error ? error.message : "Location list unavailable."); })
+      .finally(() => { if (active) setLoadingProvinces(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!draft.provinceCode) {
+      setCities([]);
+      setBarangays([]);
+      return;
+    }
+    let active = true;
+    setLoadingCities(true);
+    setLocationError("");
+    getCitiesAndMunicipalities(draft.provinceCode)
+      .then((items) => { if (active) setCities(items); })
+      .catch((error) => { if (active) { setCities([]); setLocationError(error instanceof Error ? error.message : "City list unavailable."); } })
+      .finally(() => { if (active) setLoadingCities(false); });
+    return () => { active = false; };
+  }, [draft.provinceCode]);
+
+  useEffect(() => {
+    if (!draft.cityCode) {
+      setBarangays([]);
+      return;
+    }
+    let active = true;
+    setLoadingBarangays(true);
+    setLocationError("");
+    getBarangays(draft.cityCode)
+      .then((items) => { if (active) setBarangays(items); })
+      .catch((error) => { if (active) { setBarangays([]); setLocationError(error instanceof Error ? error.message : "Barangay list unavailable."); } })
+      .finally(() => { if (active) setLoadingBarangays(false); });
+    return () => { active = false; };
+  }, [draft.cityCode]);
+
+  useEffect(() => {
+    if (draft.provinceCode || !draft.province || !provinces.length) return;
+    const match = provinces.find((item) => item.name.toLowerCase() === draft.province?.toLowerCase());
+    if (match) setDraft((current) => ({ ...current, provinceCode: match.code }));
+  }, [draft.province, draft.provinceCode, provinces]);
+
+  useEffect(() => {
+    if (!draft.cityCode || !cities.length) return;
+    const match = cities.find((item) => item.code === draft.cityCode);
+    if (match && !draft.zipCode && match.zipCode) {
+      const zipCode = match.zipCode.trim();
+      setDraft((current) => ({ ...current, zipCode: match.zipCode }));
+      setFieldErrors((current) => {
+        const next = { ...current };
+        if (/^\d{4}$/.test(zipCode)) delete next.zipCode;
+        else next.zipCode = "Enter a valid 4-digit ZIP code.";
+        return next;
+      });
+    }
+  }, [cities, draft.cityCode, draft.zipCode]);
+
+  useEffect(() => {
+    if (draft.cityCode || !draft.city || !cities.length) return;
+    const match = cities.find((item) => item.name.toLowerCase() === draft.city?.toLowerCase());
+    if (match) {
+      const matchedZipCode = match.zipCode?.trim() || "";
+      setDraft((current) => ({
+        ...current,
+        cityCode: match.code,
+        zipCode: current.zipCode || match.zipCode || "",
+      }));
+      if (!draft.zipCode && matchedZipCode) {
+        setFieldErrors((current) => {
+          const next = { ...current };
+          if (/^\d{4}$/.test(matchedZipCode)) delete next.zipCode;
+          else next.zipCode = "Enter a valid 4-digit ZIP code.";
+          return next;
+        });
+      }
+    }
+  }, [cities, draft.city, draft.cityCode]);
+
+  useEffect(() => {
+    if (draft.barangayCode || !draft.barangay || !barangays.length) return;
+    const match = barangays.find((item) => item.name.toLowerCase() === draft.barangay?.toLowerCase());
+    if (match) setDraft((current) => ({ ...current, barangayCode: match.code }));
+  }, [barangays, draft.barangay, draft.barangayCode]);
+
+  const setField = (field: keyof PatientProfile, value: string) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      const key = String(field);
+      if (key === "zipCode") {
+        if (/^\d{4}$/.test(value.trim())) delete next[key];
+        else next[key] = value.trim() ? "Enter a valid 4-digit ZIP code." : "This field is required.";
+      } else if (["fullName", "contactNumber", "houseNumber", "street"].includes(key) && !value.trim()) {
+        next[key] = "This field is required.";
+      } else if (value.trim()) {
+        delete next[key];
+      }
+      return next;
+    });
+    setFormError("");
+  };
+
+  function chooseProvince(value: PhilippineLocation) {
+    setDraft((current) => ({
+      ...current,
+      province: value.name,
+      provinceCode: value.code,
+      city: "",
+      cityCode: "",
+      barangay: "",
+      barangayCode: "",
+      zipCode: "",
+    }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next.province;
+      next.city = "This field is required.";
+      next.barangay = "This field is required.";
+      next.zipCode = "This field is required.";
+      return next;
+    });
+    setAutoOpenLocation("");
+    setLocationError("");
+  }
+
+  function chooseCity(value: PhilippineLocation) {
+    setDraft((current) => ({
+      ...current,
+      city: value.name,
+      cityCode: value.code,
+      barangay: "",
+      barangayCode: "",
+      zipCode: value.zipCode || "",
+    }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next.city;
+      next.barangay = "This field is required.";
+      next.zipCode = value.zipCode && /^\d{4}$/.test(value.zipCode.trim())
+        ? ""
+        : value.zipCode ? "Enter a valid 4-digit ZIP code." : "This field is required.";
+      if (!next.zipCode) delete next.zipCode;
+      return next;
+    });
+    setAutoOpenLocation("");
+    setLocationError("");
+  }
+
+  function chooseBarangay(value: PhilippineLocation) {
+    const zipCode = value.zipCode?.trim() || draft.zipCode?.trim() || "";
+    setDraft((current) => ({ ...current, barangay: value.name, barangayCode: value.code, zipCode }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next.barangay;
+      if (/^\d{4}$/.test(zipCode)) delete next.zipCode;
+      else next.zipCode = zipCode ? "Enter a valid 4-digit ZIP code." : "This field is required.";
+      return next;
+    });
+    setAutoOpenLocation("");
+  }
+
+  async function handleSave() {
+    const contact = (draft.contactNumber || draft.phone || draft.mobileNumber || "").trim();
+    const errors: Record<string, string> = {};
+    if (!draft.fullName?.trim()) errors.fullName = "This field is required.";
+    if (!email.trim()) errors.email = "This field is required.";
+    if (!contact) errors.contactNumber = "This field is required.";
+    if (!draft.houseNumber?.trim()) errors.houseNumber = "This field is required.";
+    if (!draft.street?.trim() && !(draft.address && !draft.city && !draft.province)) errors.street = "This field is required.";
+    if (!draft.province?.trim()) errors.province = "This field is required.";
+    if (!draft.city?.trim()) errors.city = "This field is required.";
+    if (!draft.barangay?.trim()) errors.barangay = "This field is required.";
+    if (!String(draft.zipCode || "").trim()) errors.zipCode = "This field is required.";
+    else if (!/^\d{4}$/.test(String(draft.zipCode).trim())) errors.zipCode = "Enter a valid 4-digit ZIP code.";
+    setFieldErrors(errors);
+    setFormError("");
+    if (Object.keys(errors).length) {
+      const firstInvalid = ["fullName", "email", "contactNumber", "houseNumber", "street", "province", "city", "barangay", "zipCode"].find((key) => errors[key]);
+      if (firstInvalid === "province" || firstInvalid === "city" || firstInvalid === "barangay") {
+        setAutoOpenLocation(firstInvalid);
+        setLocationOpenRequest((current) => current + 1);
+      } else if (firstInvalid && firstInvalid !== "email") {
+        setTimeout(() => detailInputRefs.current[firstInvalid]?.focus(), 100);
+      }
+      return;
+    }
+
+    const addressParts = [
+      draft.houseNumber?.trim(),
+      draft.street?.trim(),
+      draft.landmark?.trim() ? `Near ${draft.landmark.trim()}` : "",
+      draft.barangay?.trim(),
+      draft.city?.trim(),
+      draft.province?.trim(),
+      draft.zipCode?.trim(),
+    ].filter(Boolean);
+    const updated: Partial<PatientProfile> = {
+      ...draft,
+      address: addressParts.join(", "),
+      contactNumber: contact,
+      contactPhone: contact,
+      email,
+      fullName: String(draft.fullName || "").trim(),
+      mobileNumber: contact,
+      phone: contact,
+    };
+
+    setSaving(true);
+    setFormError("");
+    try {
+      await onSave(updated);
+      setSavedMessage("Your profile details have been saved successfully.");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Unable to save your profile right now. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+    <View onLayout={(event) => setDetailsFormLayoutY(event.nativeEvent.layout.y)} style={styles.profileDetailsScreen}>
+      <View style={[styles.notificationHeader, styles.profileDetailsHeader]}>
+        <Pressable accessibilityLabel="Back from Profile details" accessibilityRole="button" onPress={onBack} style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}>
+          <AppIcon name="chevron-left" size={24} color="#111827" />
+        </Pressable>
+        <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationTitle}>Profile details</Text>
+      </View>
+
+      <View onLayout={(event) => setDetailsCardLayoutY(event.nativeEvent.layout.y)} style={styles.profileDetailsCard}>
+        <Text allowFontScaling={false} style={styles.profileDetailsSectionTitle}>Personal details</Text>
+        <Field floatingLabel error={fieldErrors.fullName} inputRef={(input) => { detailInputRefs.current.fullName = input; }} label="Full name" onChangeText={(value) => setField("fullName", value)} autoCapitalize="words" placeholder="Enter your full name" value={draft.fullName || ""} />
+        <Field floatingLabel error={fieldErrors.email} editable={false} label="Email address" onChangeText={() => undefined} keyboardType="email-address" autoCapitalize="none" placeholder="Your sign-in email" value={email} />
+        <Field floatingLabel error={fieldErrors.contactNumber} inputRef={(input) => { detailInputRefs.current.contactNumber = input; }} label="Contact number" onChangeText={(value) => {
+          setDraft((current) => ({ ...current, contactNumber: value, contactPhone: value, mobileNumber: value, phone: value }));
+          setFieldErrors((current) => { const next = { ...current }; delete next.contactNumber; return next; });
+          setFormError("");
+        }} keyboardType="phone-pad" placeholder="09XX XXX XXXX" value={draft.contactNumber || draft.phone || draft.mobileNumber || ""} />
+
+        <Text allowFontScaling={false} style={[styles.profileDetailsSectionTitle, styles.profileDetailsAddressTitle]}>Home address</Text>
+        <Field floatingLabel error={fieldErrors.houseNumber} inputRef={(input) => { detailInputRefs.current.houseNumber = input; }} onLayout={firstInvalidAddressFieldRef.current === "houseNumber" ? captureAddressFieldLayout : undefined} label="House no. / floor / unit" onChangeText={(value) => setField("houseNumber", value)} placeholder="e.g. Unit 2, House 15" value={draft.houseNumber || ""} />
+        <Field floatingLabel error={fieldErrors.street} inputRef={(input) => { detailInputRefs.current.street = input; }} onLayout={firstInvalidAddressFieldRef.current === "street" ? captureAddressFieldLayout : undefined} label="Street" onChangeText={(value) => setField("street", value)} placeholder="Street name" value={draft.street || (!draft.city && !draft.province ? draft.address : "") || ""} />
+        <Field floatingLabel label="Landmark (optional)" onChangeText={(value) => setField("landmark", value)} placeholder="Nearby landmark" value={draft.landmark || ""} />
+        <ProfileLocationField autoOpenRequest={autoOpenLocation === "province" ? locationOpenRequest : 0} disabled={false} error={locationError} fieldError={fieldErrors.province} onLayout={firstInvalidAddressFieldRef.current === "province" ? captureAddressFieldLayout : undefined} label="Province / State" loading={loadingProvinces} onSelect={chooseProvince} options={provinces} value={draft.province || ""} />
+        <ProfileLocationField autoOpenRequest={autoOpenLocation === "city" ? locationOpenRequest : 0} disabled={!draft.province || loadingCities} error={locationError} fieldError={fieldErrors.city} onLayout={firstInvalidAddressFieldRef.current === "city" ? captureAddressFieldLayout : undefined} label="City / Municipality" loading={loadingCities} onSelect={chooseCity} options={cities} value={draft.city || ""} />
+        <ProfileLocationField autoOpenRequest={autoOpenLocation === "barangay" ? locationOpenRequest : 0} disabled={!draft.city || loadingBarangays} error={locationError} fieldError={fieldErrors.barangay} onLayout={firstInvalidAddressFieldRef.current === "barangay" ? captureAddressFieldLayout : undefined} label="Barangay" loading={loadingBarangays} onSelect={chooseBarangay} options={barangays} value={draft.barangay || ""} />
+        <Field floatingLabel error={fieldErrors.zipCode} inputRef={(input) => { detailInputRefs.current.zipCode = input; }} onLayout={firstInvalidAddressFieldRef.current === "zipCode" ? captureAddressFieldLayout : undefined} label="ZIP code" keyboardType="phone-pad" onChangeText={(value) => setField("zipCode", value)} placeholder="Auto-filled from selected city" value={draft.zipCode || ""} />
+        {locationError ? <Text allowFontScaling={false} style={styles.profileDetailsLocationError}>{locationError} You can still choose “Enter manually” in a location field.</Text> : null}
+        {formError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsError}>{formError}</Text> : null}
+        <PrimaryButton disabled={saving} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
+      </View>
+    </View>
+    <Modal
+      animationType="fade"
+      onRequestClose={() => setSavedMessage("")}
+      transparent
+      visible={Boolean(savedMessage)}
+    >
+      <View style={styles.resetSuccessBackdrop}>
+        <View style={styles.resetSuccessCard}>
+          <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Profile saved</Text>
+          <Text allowFontScaling={false} style={styles.resetSuccessText}>{savedMessage}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setSavedMessage("")} style={styles.resetSuccessButton}>
+            <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>OK</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+    </>
+  );
+}
+
+function ProfileLocationField({
+  autoOpenRequest,
+  disabled,
+  error,
+  fieldError,
+  onLayout,
+  label,
+  loading,
+  onSelect,
+  options,
+  value,
+}: {
+  autoOpenRequest: number;
+  disabled: boolean;
+  error: string;
+  fieldError?: string;
+  onLayout?: (event: LayoutChangeEvent) => void;
+  label: string;
+  loading: boolean;
+  onSelect: (value: PhilippineLocation) => void;
+  options: PhilippineLocation[];
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [manualEntry, setManualEntry] = useState(false);
+  const handledOpenRequestRef = useRef(0);
+  const shouldFloatLabel = open || loading || Boolean(value);
+  const labelProgress = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(labelProgress, {
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      toValue: shouldFloatLabel ? 1 : 0,
+      useNativeDriver: false,
+    }).start();
+  }, [labelProgress, shouldFloatLabel]);
+
+  useEffect(() => {
+    if (autoOpenRequest > 0 && handledOpenRequestRef.current !== autoOpenRequest) {
+      handledOpenRequestRef.current = autoOpenRequest;
+      setOpen(true);
+    }
+  }, [autoOpenRequest]);
+  const filteredOptions = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    return options
+      .filter((option) => !normalizedQuery || option.name.toLocaleLowerCase().includes(normalizedQuery))
+      .slice(0, normalizedQuery ? 100 : 60);
+  }, [options, query]);
+
+  function close() {
+    setOpen(false);
+    setQuery("");
+    setManualEntry(false);
+  }
+
+  function selectManual() {
+    const name = query.trim();
+    if (!name) return;
+    onSelect({ code: "", name });
+    close();
+  }
+
+  return (
+    <View onLayout={onLayout} style={[styles.profileDetailsField, styles.profileDetailsFloatingField]}>
+      <Animated.Text
+        allowFontScaling={false}
+        numberOfLines={1}
+        pointerEvents="none"
+        style={[
+          styles.profileDetailsFloatingLabel,
+          {
+            fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [15, 11] }),
+            left: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [16, 12] }),
+            top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [20, 6] }),
+          },
+          shouldFloatLabel && styles.profileDetailsFloatingLabelRaised,
+        ]}
+      >{label}</Animated.Text>
+      <Pressable
+        accessibilityLabel={`${label}: ${value || (disabled ? "Choose a previous location first" : "Choose location")}`}
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={() => setOpen(true)}
+        style={[styles.profileDetailsSelect, styles.profileDetailsSelectWhite, styles.profileDetailsFloatingSelect, disabled && styles.profileDetailsSelectDisabled, fieldError && styles.profileDetailsInputError]}
+      >
+        <Text allowFontScaling={false} numberOfLines={1} style={styles.profileDetailsSelectText}>
+          {loading ? "Loading options…" : value}
+        </Text>
+        <AppIcon name="chevron-down" size={19} color={disabled ? "#a3b8b2" : "#0f8f82"} />
+      </Pressable>
+      {fieldError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsFieldError}>{fieldError}</Text> : null}
+      <Modal animationType="fade" onRequestClose={close} transparent visible={open}>
+        <View style={styles.profileLocationBackdrop}>
+          <View style={styles.profileLocationModal}>
+            <View style={styles.profileLocationHeader}>
+              <Text allowFontScaling={false} style={styles.profileLocationTitle}>Choose {label.toLowerCase()}</Text>
+              <Pressable accessibilityLabel="Close locations" accessibilityRole="button" onPress={close} style={styles.profileLocationClose}>
+                <AppIcon name="x" size={18} color="#526c66" />
+              </Pressable>
+            </View>
+            <TextInput
+              autoCapitalize="words"
+              autoCorrect={false}
+              onChangeText={setQuery}
+              placeholder={`Search ${label.toLowerCase()}`}
+              placeholderTextColor="#80938e"
+              style={styles.profileLocationSearch}
+              value={query}
+            />
+            {manualEntry ? (
+              <View style={styles.profileLocationManualWrap}>
+                <Text allowFontScaling={false} style={styles.profileLocationManualHint}>Enter the location name as it appears in your address.</Text>
+                <PrimaryButton label={`Use “${query.trim() || "location"}”`} onPress={selectManual} buttonStyle={styles.profileLocationManualButton} />
+              </View>
+            ) : (
+              <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} style={styles.profileLocationList}>
+                {filteredOptions.map((option) => (
+                  <Pressable accessibilityRole="button" key={option.code || option.name} onPress={() => { onSelect(option); close(); }} style={({ pressed }) => [styles.profileLocationOption, pressed && styles.profileLocationOptionPressed]}>
+                    <Text allowFontScaling={false} style={styles.profileLocationOptionText}>{option.name}</Text>
+                    {option.name === value ? <AppIcon name="check" size={18} color="#0f8f82" /> : null}
+                  </Pressable>
+                ))}
+                {!filteredOptions.length && !loading ? <Text allowFontScaling={false} style={styles.profileLocationEmpty}>No matching location found.</Text> : null}
+                {error ? <Text allowFontScaling={false} style={styles.profileLocationLoadError}>{error}</Text> : null}
+                <Pressable accessibilityRole="button" onPress={() => setManualEntry(true)} style={styles.profileLocationManualLink}>
+                  <Text allowFontScaling={false} style={styles.profileLocationManualLinkText}>Can’t find it? Enter manually</Text>
+                </Pressable>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+function PrivacyPolicy() {
+  const { width } = useWindowDimensions();
+  // Keep the first title line beside the logo, including on narrow mobile web screens.
+  const titleFontSize = Math.min(24, Math.max(16, (width - 140) / 9.2));
+  const sections = [
+    {
+      title: "Privacy Policy",
+      body: "We are committed to respecting the privacy of patients who use the Alphastar app. This notice describes how personal and health information is handled when you use the app. Your medical history is intended for your account and authorized clinic personnel, not for other patients or public queue displays.",
+    },
+    {
+      title: "Collection and use of personal data",
+      body: "The Alphastar app handles information you provide or create while using clinic features. This may include:",
+      bullets: [
+        "Account and contact details, such as your name, email address, and phone number.",
+        "Appointment, schedule, destination, and queue information needed to coordinate your visit.",
+        "Medical and physical examination information that you choose to submit.",
+        "Messages or details you provide when contacting support, plus service notifications.",
+      ],
+    },
+    {
+      title: "How information is used",
+      body: "Information is used to identify your account, coordinate clinic services, let authorized clinic personnel review relevant submissions, send service notifications, respond to support requests, and maintain the operation of the app. Please enter information that is accurate and needed for your care or clinic service.",
+    },
+    {
+      title: "Who can access it",
+      body: "Your account is for your use. Authorized Alphastar Clinic staff or administrators may access information when needed to provide or manage clinic services. The app also relies on Firebase services to store or synchronize app data. Information should only be accessed or shared for a clinic or technical purpose, or when required by law.",
+    },
+    {
+      title: "Keeping information protected",
+      body: "The app uses account sign-in and service access controls to help protect patient information. Keep your password and one-time codes private, sign out on devices you do not control, and tell the clinic if you suspect someone else has accessed your account. No internet-connected service can promise zero risk, so please contact the clinic promptly about a privacy concern.",
+    },
+    {
+      title: "Your choices and privacy rights",
+      body: "You may ask the clinic about the personal information held in your account and request correction of information that is inaccurate. Depending on the circumstances and applicable law, you may also have other rights regarding your data. Contact Alphastar Clinic through its official contact channels to make a privacy request or raise a concern.",
+    },
+    {
+      title: "How long information is kept",
+      body: "Clinic and account information may be retained for as long as needed to provide services, maintain required records, resolve concerns, or meet legal obligations. Questions about a specific record or a request to update it can be directed to the clinic team.",
+    },
+    {
+      title: "Changes to this notice",
+      body: "This notice may be updated when app features or clinic practices change. The latest version will be available in the Alphastar app. If a change materially affects how your information is handled, the clinic should provide an appropriate notice.",
+    },
+  ];
+
+  return (
+    <View style={styles.privacyPolicyPage}>
+      <View style={styles.privacyBrandRow}>
+        <Image
+          accessibilityLabel="Alphastar Laboratory logo"
+          resizeMode="contain"
+          source={profileLogoImage}
+          style={styles.privacyBrandLogo}
+        />
+        <Text
+          accessibilityRole="header"
+          allowFontScaling={false}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          numberOfLines={2}
+          style={[styles.privacyPolicyTitle, { fontSize: titleFontSize, lineHeight: Math.ceil(titleFontSize * 4 / 3) }]}
+        >
+          {"Alphastar\u00a0Privacy\nPolicy"}
+        </Text>
+      </View>
+
+      <Text allowFontScaling={false} style={styles.privacyPolicyLead}>
+        The Alphastar app helps you manage clinic services. This notice explains what personal and health information it handles, why it is used, and how to contact the clinic with a privacy request.
+      </Text>
+      <View style={styles.privacyPolicyRule} />
+
+      {sections.map((section) => (
+        <View key={section.title} style={styles.privacyPolicySection}>
+          <View style={styles.privacySectionHeadingRow}>
+            <View style={styles.privacySectionBullet} />
+            <Text allowFontScaling={false} style={styles.privacySectionHeading}>{section.title}</Text>
+          </View>
+          <Text allowFontScaling={false} style={styles.privacySectionBody}>{section.body}</Text>
+          {section.bullets?.map((item) => (
+            <View key={item} style={styles.privacyListItem}>
+              <View style={styles.privacyListBullet} />
+              <Text allowFontScaling={false} style={styles.privacyListText}>{item}</Text>
+            </View>
+          ))}
+          {section.title === "Privacy Policy" && (
+            <Text allowFontScaling={false} style={styles.privacyUpdated}>Last updated: September 25, 2026</Text>
+          )}
+        </View>
+      ))}
+
+      <View style={styles.privacyPolicySection}>
+        <View style={styles.privacySectionHeadingRow}>
+          <View style={styles.privacySectionBullet} />
+          <Text allowFontScaling={false} style={styles.privacySectionHeading}>Your data protection rights</Text>
+        </View>
+        <Text allowFontScaling={false} style={styles.privacySectionBody}>
+          The Philippines' Data Privacy Act of 2012 recognizes rights for data subjects, including rights to be informed and to access or correct personal data, subject to applicable rules and exceptions. Contact Alphastar Clinic through its official channels for help with a privacy request.
+        </Text>
+      </View>
+
+    </View>
+  );
+}
+
+function Chat({
+  activeQueue,
+  appointments,
+  chatHeight,
+  compact,
+  hasSubmittedSmpe,
+  initialConversation,
+  onBack,
+  onOpenBooking,
+  onOpenAppPage,
+  onOpenMedicalRecordEditor,
+  onOpenHumanSupport,
+  onOpenPrivacyPolicy,
+  onRefreshAppointments,
+  onSubmitAppointment,
+  patientEmail,
+  patientName,
+  patientPhone,
+}: {
+  activeQueue?: QueueEntry;
+  appointments: Appointment[];
+  chatHeight: number;
+  compact?: boolean;
+  hasSubmittedSmpe: boolean;
+  initialConversation?: AssistantConversationState;
+  onBack: () => void;
+  onOpenBooking: () => void;
+  onOpenAppPage: (page: "appointments" | "records" | "queue") => void;
+  onOpenMedicalRecordEditor: (conversation: AssistantConversationState) => void;
+  onOpenHumanSupport: (handoffSummary: string) => void;
+  onOpenPrivacyPolicy: (conversation: AssistantConversationState) => void;
+  onRefreshAppointments: () => Promise<void>;
+  onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
+  patientEmail: string;
+  patientName: string;
+  patientPhone: string;
+}) {
+  const scrollRef = useRef<ScrollView | null>(null);
+  const assistantTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const pendingAssistantMessagesRef = useRef<AssistantMessage[]>([]);
+  const latestAppointmentRef = useRef(initialConversation?.latestAppointment ?? "");
+  const lastQueueSummaryRef = useRef<string | null>(initialConversation?.lastQueueSummary ?? null);
+  const lastStatusTopicRef = useRef<"appointment" | "queue">(initialConversation?.lastStatusTopic ?? "appointment");
+  const [assistantLanguage, setAssistantLanguage] = useState<AssistantLanguage>(initialConversation?.assistantLanguage ?? "english");
+  const [bookingDraft, setBookingDraft] = useState<AssistantBookingDraft>(
+    () => initialConversation?.bookingDraft ?? blankAssistantBookingDraft(),
+  );
+  const [bookingStep, setBookingStep] = useState<AssistantBookingStep>(initialConversation?.bookingStep ?? "idle");
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [pendingHandoffSummary, setPendingHandoffSummary] = useState(initialConversation?.pendingHandoffSummary ?? "");
+  const [composerText, setComposerText] = useState(initialConversation?.composerText ?? "");
+  const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(initialConversation?.welcomeTopicsReady ?? false);
+  const [messages, setMessages] = useState<AssistantMessage[]>(() => initialConversation?.messages ?? [
+    {
+      ...makeAssistantMessage(
+        "assistant",
+        `Hello, ${patientName.trim() || "there"}!\nBrowse the available topics below, ask a question, or contact clinic staff when needed.`,
+        assistantQuickActions,
+      ),
+      greetingName: patientName.trim() || "there",
+    },
+  ]);
+
+  useEffect(() => {
+    const name = patientName.trim() || "Patient";
+    setMessages((current) => current.map((message) => {
+      if (!message.greetingName || message.greetingName === name) return message;
+      const explanation = message.text.slice(message.text.indexOf("\n"));
+      return { ...message, greetingName: name, text: "Hello, " + name + "!" + explanation };
+    }));
+  }, [patientName]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setWelcomeTopicsReady(true), 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(
+    () => () => {
+      assistantTimersRef.current.forEach((timer) => clearTimeout(timer));
+    },
+    [],
+  );
+
+  useEffect(() => {
+    // Keep the welcome explanation visible until the patient starts chatting.
+    if (!messages.some((message) => message.role === "patient")) return;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [messages, isTyping]);
+
+  useEffect(() => {
+    const latestAppointment = appointments[0];
+    if (!latestAppointment) return;
+
+    const nextStatusKey = [
+      latestAppointment.id,
+      latestAppointment.status || latestAppointment.appointmentStatus || "",
+      latestAppointment.scheduledAt || "",
+      latestAppointment.decisionReason || "",
+    ].join(":");
+
+    if (!latestAppointmentRef.current) {
+      latestAppointmentRef.current = nextStatusKey;
+      return;
+    }
+
+    if (latestAppointmentRef.current !== nextStatusKey) {
+      latestAppointmentRef.current = nextStatusKey;
+      setMessages((current) => [
+        ...current,
+        makeAssistantMessage(
+          "system",
+          `Appointment update:\n${summarizeAppointmentForAssistant(latestAppointment)}`,
+        ),
+      ]);
+    }
+  }, [appointments]);
+
+  function queueSummary() {
+    if (!activeQueue) return "No active queue entry is currently available in your account. Your queue number will appear after clinic check-in.";
+    const number = activeQueue.queueNo || activeQueue.queueNumber;
+    const wait = activeQueue.estimatedWaitMinutes;
+    return [
+      "Your queue: " + (number ?? "Not assigned yet"),
+      "Status: " + (activeQueue.status || "Not provided"),
+      typeof wait === "number" && Number.isFinite(wait) && wait >= 0
+        ? "Estimated wait: " + wait + " minutes (may change)."
+        : "The clinic has not provided an estimated wait.",
+    ].join("\n");
+  }
+
+  const currentQueueSummary = queueSummary();
+  useEffect(() => {
+    const previous = lastQueueSummaryRef.current;
+    lastQueueSummaryRef.current = currentQueueSummary;
+    if (previous === null || previous === currentQueueSummary) return;
+    setMessages((current) => [...current, makeAssistantMessage("system", "Queue update:\n" + currentQueueSummary)]);
+  }, [currentQueueSummary]);
+
+  function showQueueStatus() {
+    lastStatusTopicRef.current = "queue";
+    queueAssistantMessage(currentQueueSummary, [
+      { id: "queue-status", kind: "quick", label: "My Queue" },
+      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+    ]);
+  }
+
+  function queueAssistantMessage(text: string, actions?: AssistantAction[], delay = 420) {
+    const message = makeAssistantMessage("assistant", text, actions);
+    pendingAssistantMessagesRef.current.push(message);
+    setIsTyping(true);
+    const timer = setTimeout(() => {
+      pendingAssistantMessagesRef.current = pendingAssistantMessagesRef.current.filter((pending) => pending.id !== message.id);
+      setIsTyping(pendingAssistantMessagesRef.current.length > 0);
+      setMessages((current) => [...current, message]);
+    }, delay);
+    assistantTimersRef.current.push(timer);
+  }
+
+  function appendPatientMessage(text: string) {
+    const patientMessage = makeAssistantMessage("patient", text);
+    setMessages((current) => [...current, patientMessage]);
+    return patientMessage;
+  }
+
+  function askBookingStep(
+    step: AssistantBookingStep,
+    nextDraft: AssistantBookingDraft,
+    language = assistantLanguage,
+  ) {
+    setBookingStep(step);
+    setBookingDraft(nextDraft);
+
+    if (step === "fullName") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "Sure. What full name should I use for the appointment?",
+          "Sige po. Ano ang buong pangalan para sa appointment?",
+          "Sure po. What full name should I use for the appointment?",
+        ),
+      );
+      return;
+    }
+
+    if (step === "contactNumber") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "What contact number should the clinic use?",
+          "Anong contact number ang gagamitin ng clinic?",
+          "Ano po ang contact number na gagamitin ng clinic?",
+        ),
+      );
+      return;
+    }
+
+    if (step === "email") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "What email address should receive appointment updates?",
+          "Anong email address ang tatanggap ng appointment updates?",
+          "What email address po ang tatanggap ng appointment updates?",
+        ),
+      );
+      return;
+    }
+
+    if (step === "serviceName") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "Please choose the laboratory service.",
+          "Pumili po ng laboratory service.",
+          "Please choose po ng laboratory service.",
+        ),
+        assistantServiceActions(),
+      );
+      return;
+    }
+
+    if (step === "preferredDate") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "What preferred date? Please use YYYY-MM-DD, or type tomorrow.",
+          "Anong preferred date? Gamitin po ang YYYY-MM-DD, o i-type ang bukas.",
+          "What preferred date po? Use YYYY-MM-DD, or type bukas/tomorrow.",
+        ),
+      );
+      return;
+    }
+
+    if (step === "timeSlot") {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "Please choose an available one-hour time slot.",
+          "Pumili po ng available one-hour time slot.",
+          "Please choose po ng available one-hour time slot.",
+        ),
+        assistantTimeActions(nextDraft.preferredDate),
+      );
+      return;
+    }
+
+    if (step === "summary") {
+      queueAssistantMessage(assistantBookingSummary(nextDraft), [
+        { id: "confirm-booking", kind: "confirm", label: "Confirm appointment request" },
+        { id: "edit-booking", kind: "edit", label: "Edit details" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      ]);
+    }
+  }
+
+  function startBooking(language = assistantLanguage) {
+    const nextDraft = {
+      ...blankAssistantBookingDraft(),
+      contactNumber: patientPhone.trim(),
+      email: patientEmail.trim(),
+    };
+    askBookingStep("fullName", nextDraft, language);
+  }
+
+  function showServices(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        `Services offered in the Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPlease confirm availability, prices, and preparation instructions with clinic staff.`,
+        `Mga serbisyong nakalista sa Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPakikumpirma sa clinic staff ang availability, presyo, at mga kailangang paghahanda.`,
+        `Services offered sa Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPlease confirm po ang availability, prices, at preparation instructions with clinic staff.`,
+      ),
+      [
+        { id: "book", kind: "quick", label: "Book an Appointment" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+      ],
+    );
+  }
+
+  function showRequirements(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "For appointments, please prepare your full name, contact number, email, chosen service, preferred date, and one-hour time slot. Some laboratory tests may need special preparation; Alphastar staff will confirm after booking.",
+        "Para sa appointment, ihanda po ang buong pangalan, contact number, email, service, preferred date, at one-hour time slot. May tests na may special preparation; iko-confirm po ito ng Alphastar staff.",
+        "For appointment po, prepare your full name, contact number, email, selected service, preferred date, and one-hour time slot. Some tests may need special preparation; staff will confirm.",
+      ),
+      [
+        { id: "book", kind: "quick", label: "Book an Appointment" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      ],
+    );
+  }
+
+  function showAppointmentStatus(language = assistantLanguage) {
+    lastStatusTopicRef.current = "appointment";
+    const activeAppointment =
+      appointments.find((appointment) =>
+        ["pending", "confirmed", "reschedule_requested"].includes(
+          appointment.status || appointment.appointmentStatus || "pending",
+        ),
+      ) || appointments[0];
+
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        summarizeAppointmentForAssistant(activeAppointment),
+        summarizeAppointmentForAssistant(activeAppointment),
+        summarizeAppointmentForAssistant(activeAppointment),
+      ),
+      [
+        { id: "book", kind: "quick", label: "Book an Appointment" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      ],
+    );
+  }
+
+  function showAboutAlphastar(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Alphastar Laboratory & Multi-Specialty Clinic provides laboratory and diagnostic services. The Kasiglahan branch is at Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. Alphastar Mobile is for requesting home-service appointments; staff must confirm service and area availability.\n\nWhat would you like to know? I can help with clinic hours, services, parking, home service, or licensing.",
+        "Ang Alphastar Laboratory & Multi-Specialty Clinic ay nagbibigay ng laboratory at diagnostic services. Matatagpuan ang Kasiglahan branch sa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. Para sa request ng home-service appointment ang Alphastar Mobile; kailangang kumpirmahin ng staff ang serbisyo at kung sakop ang lugar.\n\nAno ang gusto ninyong malaman? Makakatulong ako tungkol sa oras, mga serbisyo, parking, home service, o lisensya.",
+        "Ang Alphastar Laboratory & Multi-Specialty Clinic po ay nagbibigay ng laboratory at diagnostic services. Nasa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal ang Kasiglahan branch. For home-service appointment requests po ang Alphastar Mobile; staff pa rin ang magkukumpirma ng service at area availability.\n\nAno po ang gusto ninyong malaman: clinic hours, services, parking, home service, o licensing?",
+      ),
+      assistantAboutActions,
+    );
+  }
+
+  function showAboutOurApp(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Need help using the Alphastar app? Choose a guide below. Each guide lets you open the page or ask our support agent.",
+        "Kailangan ng tulong sa Alphastar app? Pumili ng gabay sa ibaba. Mula roon, maaari ninyong buksan ang page o magtanong sa support agent.",
+        "Need help po using the Alphastar app? Choose a guide below. You can open the page or ask our support agent.",
+      ),
+      assistantAppActions,
+    );
+  }
+
+  function showBookingGuide(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Alphastar Mobile is for home-service appointments only. We currently do not offer in-person or walk-in services through the app.\n\nTo request a home-service appointment:\n1. Open Book Appointment.\n2. Choose one service.\n3. Select your preferred date, then choose an available time.\n4. Add your complete home address and any helpful details in Notes.\n5. Review your request and submit it.\n\nYour appointment is subject to staff confirmation and home-service availability.",
+        "Sa Alphastar Mobile, home-service appointment requests lamang ang available. Wala kaming in-person o walk-in services sa app sa ngayon.\n\nPara humiling ng home-service appointment:\n1. Buksan ang Book Appointment.\n2. Pumili ng isang serbisyo.\n3. Piliin ang gustong petsa, pagkatapos ay pumili ng available na oras.\n4. Ilagay sa Notes ang kumpletong address ng bahay at iba pang mahalagang detalye.\n5. Suriin at i-submit ang request.\n\nKailangan pa rin itong kumpirmahin ng staff at nakadepende sa availability ng home service.",
+        "Sa Alphastar Mobile po, home-service appointment requests lang ang available. Wala kaming in-person o walk-in services sa app sa ngayon.\n\nPara mag-request ng home-service appointment:\n1. Open Book Appointment.\n2. Choose one service.\n3. Piliin ang preferred date, then choose an available time.\n4. Ilagay sa Notes ang complete home address at iba pang helpful details.\n5. Review your request and submit it.\n\nSubject pa rin po ito sa staff confirmation at home-service availability.",
+      ),
+      [
+        { id: "book", kind: "quick", label: "Go to Book Appointment" },
+        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "app", kind: "quick", label: "Back to About the App" },
+      ],
+    );
+  }
+
+  function showMedicalRecordsGuide(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Student Medical & Physical Examination is currently the only available medical record form. We recommend completing it if it is needed for your visit.\n\n1. Open Medical Records and select the form.\n2. Fill in your information, medical history, and vital signs.\n3. Review and submit.\n\nCheck its review status in Profile > Medical History. Other forms are coming soon.",
+        "Ang Student Medical & Physical Examination lang ang available na medical record form sa ngayon. Inirerekomenda naming sagutan ito kung kailangan para sa inyong pagbisita.\n\n1. Buksan ang Medical Records at piliin ang form.\n2. Sagutan ang impormasyon, medical history, at vital signs.\n3. Suriin at i-submit.\n\nMakikita ang review status sa Profile > Medical History. Darating pa ang ibang form.",
+        "Student Medical & Physical Examination lang po ang available na medical record form ngayon. We recommend completing it kung kailangan para sa visit ninyo.\n\n1. Open Medical Records at piliin ang form.\n2. Fill in your information, medical history, at vital signs.\n3. Review at i-submit.\n\nCheck its review status sa Profile > Medical History. Other forms are coming soon.",
+      ),
+      [
+        { id: "open-records", kind: "quick", label: "Go to Medical Records" },
+        ...(hasSubmittedSmpe ? [{ id: "edit-smpe", kind: "quick" as const, label: "Edit your SMPE" }] : []),
+        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "app", kind: "quick", label: "Back to About the App" },
+      ],
+    );
+  }
+
+  function showQueueGuide(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "How to use the Queue:\n1. Open Queue after clinic staff adds you. You will see your queue number, status, and, when available, how many patients are ahead of you for your service.\n2. If the queue is long, scroll to see other active tickets in Now serving, Next, and Also waiting. Patient names are shortened for privacy.\n3. Follow the staff's call when it is your turn.\n\nIf you do not see your number after check-in, ask clinic staff for help.",
+        "Paano gamitin ang Queue:\n1. Buksan ang Queue kapag naidagdag na kayo ng clinic staff. Makikita ang inyong queue number, status, at, kung available, kung ilan ang nauuna sa inyong serbisyo.\n2. Kung mahaba ang pila, mag-scroll para makita ang iba pang aktibong ticket sa Now serving, Next, at Also waiting. Pinaikli ang mga pangalan para sa privacy.\n3. Sundin ang tawag ng staff kapag turn na ninyo.\n\nKung wala pa ring number pagkatapos ng check-in, magtanong sa staff.",
+        "How to use the Queue po:\n1. Open Queue kapag in-add na kayo ng clinic staff. Makikita ang queue number, status, at, kung available, ilang patient ang nauuna sa inyong service.\n2. Kung mahaba ang queue, scroll para makita ang ibang active tickets sa Now serving, Next, at Also waiting. Shortened ang names for privacy.\n3. Follow the staff's call kapag turn na ninyo.\n\nIf wala pang number after check-in, please ask clinic staff.",
+      ),
+      [
+        { id: "open-queue", kind: "quick", label: "Go to Queue" },
+        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "app", kind: "quick", label: "Back to About the App" },
+      ],
+    );
+  }
+
+  // Kasiglahan hours/address: https://alphastarlabclinic.com/ (checked 2026-09-25).
+  function showHoursAndLocation(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nThese are the hours published on the clinic website. Holiday hours and service schedules may differ; please confirm with staff before visiting.",
+        "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–5:00 PM\nLinggo: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nIto ang nakalathalang oras sa clinic website. Maaaring mag-iba sa holiday at depende sa serbisyo; pakikumpirma muna sa staff bago pumunta.",
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nIto po ang hours published on the clinic website. Holiday hours and service schedules may differ; please confirm with staff bago pumunta.",
+      ),
+      [
+        { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+      ],
+    );
+  }
+
+  function showParking(language = assistantLanguage) {
+    // Branch capacity supplied for this app; not a live space count.
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Parking at Alphastar Kasiglahan:\n• Cars: no car parking available.\n• Motorcycles: limited parking for 1–3 motorcycles, subject to available space.\n\nParking cannot be guaranteed or reserved through this chat. Please ask clinic staff before your visit.",
+        "Paradahan sa Alphastar Kasiglahan:\n• Kotse: walang available na paradahan.\n• Motorsiklo: limitadong paradahan para sa 1–3 motorsiklo, depende sa bakanteng espasyo.\n\nHindi garantisado ang slot at hindi ito mare-reserve sa chat. Magtanong muna sa clinic staff bago pumunta.",
+        "Parking sa Alphastar Kasiglahan:\n• Cars: walang car parking available.\n• Motorcycles: may limited parking for 1–3 motorcycles, depende sa available space.\n\nHindi guaranteed ang slot at hindi ito mare-reserve through this chat. Please ask clinic staff bago pumunta.",
+      ),
+      [
+        { id: "staff", kind: "staff", label: "Ask About Parking" },
+        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+      ],
+    );
+  }
+
+  function showHomeService(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Alphastar Mobile accepts home-service appointment requests only; in-person and walk-in visits are not booked through the app. Add your complete home address in the appointment Notes. Clinic staff must confirm whether your area and chosen service are covered, along with the date and any fees. Not every service can be provided at home.",
+        "Home-service appointment request lamang ang tinatanggap sa Alphastar Mobile; hindi dito bina-book ang in-person o walk-in visit. Ilagay ang kumpletong address ng bahay sa appointment Notes. Kumpirmahin muna sa clinic staff kung sakop ang lugar at napiling serbisyo, pati ang petsa at anumang bayad. Hindi lahat ng serbisyo ay maaaring gawin sa bahay.",
+        "Home-service appointment requests lang po ang tinatanggap sa Alphastar Mobile; hindi sa app bina-book ang in-person o walk-in visits. Ilagay ang complete home address sa appointment Notes. Staff ang magkukumpirma kung covered ang area at service, pati date at fees. Hindi lahat ng services ay puwedeng gawin sa bahay.",
+      ),
+      [
+        { id: "staff", kind: "staff", label: "Ask About Home Service" },
+        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+      ],
+    );
+  }
+
+  function showClinicLicense(language = assistantLanguage) {
+    // The provided certificate and clinic article cover the X-ray facility only.
+    // Do not automatically claim renewal after the published validity period.
+    const validity = "December 18, 2021–December 17, 2026";
+    const expired = clinicDate() > "2026-12-17";
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        expired
+          ? `Alphastar's published DOH/FDA License to Operate covers its Kasiglahan X-ray facility (Level One).\n\nListed validity: ${validity}. That period has ended; please ask clinic staff for the current renewal before relying on this document.\n\nThis certificate covers the X-ray facility, not every clinic service.`
+          : `Yes—Alphastar's Kasiglahan branch publishes a DOH/FDA License to Operate an X-ray Facility (Level One).\n\nListed validity: ${validity}.\n\nThis certificate specifically covers the X-ray facility. View the published details below, or ask staff for the latest license and information about other services.`,
+        expired
+          ? `May nakalathalang DOH/FDA License to Operate ang Alphastar para sa X-ray facility ng Kasiglahan branch (Level One).\n\nNakalistang bisa: ${validity}. Tapos na ang panahong ito; hingin muna sa clinic staff ang kasalukuyang renewal bago umasa sa dokumentong ito.\n\nPara lamang sa X-ray facility ang sertipikong ito, hindi sa lahat ng serbisyo.`
+          : `Oo—may nakalathalang DOH/FDA License to Operate an X-ray Facility ang Alphastar Kasiglahan (Level One).\n\nNakalistang bisa: ${validity}.\n\nPara sa X-ray facility ang sertipikong ito. Tingnan ang detalye sa ibaba o hingin sa staff ang pinakabagong lisensya at impormasyon tungkol sa ibang serbisyo.`,
+        expired
+          ? `Alphastar's published DOH/FDA License to Operate covers the Kasiglahan X-ray facility (Level One).\n\nListed validity: ${validity}. Tapos na po ang period na ito; please ask staff for the current renewal bago umasa sa document.\n\nX-ray facility lang po ang sakop nito, hindi lahat ng clinic services.`
+          : `Yes po—Alphastar Kasiglahan publishes a DOH/FDA License to Operate an X-ray Facility (Level One).\n\nListed validity: ${validity}.\n\nX-ray facility po ang sakop ng certificate. View the published details below, or ask staff for the latest license at details ng ibang services.`,
+      ),
+      [
+        { id: "license-source", kind: "quick", label: "View Published License" },
+        { id: "staff", kind: "staff", label: "Ask About Licensing" },
+        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+      ],
+    );
+  }
+
+  function showPrivacyPolicyOverview(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "Your privacy matters. The Alphastar Privacy Policy explains how your personal and medical information is handled and who may access it.\n\nTap View Privacy Policy to read more, then use Back to return to this chat. For privacy questions, you can also talk to clinic staff.",
+        "Mahalaga ang inyong privacy. Ipinapaliwanag ng Alphastar Privacy Policy kung paano pinangangasiwaan ang inyong personal at medikal na impormasyon at kung sino ang maaaring maka-access nito.\n\nPindutin ang View Privacy Policy para magbasa, at ang Back para bumalik sa chat na ito. Maaari rin kayong magtanong sa clinic staff tungkol sa privacy.",
+        "Mahalaga po ang inyong privacy. The Alphastar Privacy Policy explains how your personal and medical information is handled and who may access it.\n\nTap View Privacy Policy para magbasa, then use Back para bumalik sa chat na ito. Pwede rin pong magtanong sa clinic staff about privacy.",
+      ),
+      [
+        { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      ],
+    );
+  }
+
+  function showFaq(language = assistantLanguage) {
+    queueAssistantMessage(
+      replyForLanguage(
+        language,
+        "I can answer questions about Alphastar, clinic hours and location, offered services, home-service requests, parking, appointment booking or status, the Queue, and the SMPE medical record. Tell me which one you need. For a diagnosis, treatment, exact price, or test-preparation advice, please contact clinic staff; I cannot provide medical advice.",
+        "Makakatulong ako sa mga tanong tungkol sa Alphastar, oras at lokasyon ng clinic, mga serbisyo, home-service request, parking, pag-book o status ng appointment, Queue, at SMPE medical record. Sabihin kung alin ang kailangan ninyo. Para sa diagnosis, gamutan, eksaktong presyo, o paghahanda sa test, makipag-ugnayan sa clinic staff; hindi ako nagbibigay ng medical advice.",
+        "Makakasagot po ako tungkol sa Alphastar, clinic hours at location, services, home-service requests, parking, appointment booking/status, Queue, at SMPE medical record. Sabihin lang kung alin. For diagnosis, treatment, exact price, or test preparation, please ask clinic staff; hindi po ako nagbibigay ng medical advice.",
+      ),
+      assistantQuickActions,
+    );
+  }
+
+  function startStaffHandoff(handoffMessages = messages) {
+    setBookingStep("idle");
+    const summary = buildTawkHistorySummary(handoffMessages);
+    setPendingHandoffSummary(summary);
+    queueAssistantMessage(
+      "Would you like me to connect you with an Alphastar Clinic staff member?",
+      [
+        { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
+        { id: "continue-ai", kind: "quick", label: "Continue with AI Assistant" },
+      ],
+    );
+  }
+
+  function handleUnknown(language: AssistantLanguage) {
+    setPendingHandoffSummary(buildTawkHistorySummary(messages));
+    queueAssistantMessage(
+      "I'm sorry, I may not have enough information to answer that accurately.\n\nWould you like me to connect you with one of our clinic staff members?",
+      [
+        { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
+        { id: "continue-ai", kind: "quick", label: "Continue with AI Assistant" },
+      ],
+    );
+  }
+
+  function handleGeneralMessage(
+    text: string,
+    language: AssistantLanguage,
+    handoffSeed?: AssistantMessage,
+  ) {
+    const lower = text.toLowerCase();
+
+    if (isUrgentMedicalConcern(text)) {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "For urgent medical concerns, please contact emergency services or visit the nearest medical facility right away.",
+          "Para sa urgent medical concern, tumawag po sa emergency services o pumunta agad sa pinakamalapit na medical facility.",
+          "For urgent medical concern po, contact emergency services or visit the nearest medical facility right away.",
+        ),
+      );
+      return;
+    }
+
+    if (isMedicalAdviceRequest(text)) {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "I cannot provide diagnoses, prescriptions, or medical conclusions. I can help with appointments or connect you with Alphastar staff.",
+          "Hindi po ako nagbibigay ng diagnosis, prescription, o medical conclusion. Pwede kitang tulungan mag-book o i-connect sa Alphastar staff.",
+          "I cannot provide diagnosis or prescription po. I can help with appointment booking or connect you with Alphastar staff.",
+        ),
+        [{ id: "staff", kind: "staff", label: "Talk to Agent Support" }],
+      );
+      return;
+    }
+
+    if (/password|otp|verification code|code|staff info|other patient|record of/i.test(lower)) {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "For privacy, I cannot display passwords, verification codes, private staff information, or another patient's records.",
+          "Para sa privacy, hindi ko pwedeng ipakita ang password, verification code, private staff information, o records ng ibang patient.",
+          "For privacy po, I cannot show passwords, verification codes, private staff info, or another patient's records.",
+        ),
+      );
+      return;
+    }
+
+
+    if (/\b(help|staff|human|agent|support|tao|kausap)\b/i.test(lower)) {
+      startStaffHandoff(handoffSeed ? [...messages, handoffSeed] : messages);
+      return;
+    }
+    if (/(how to|how do i|paano).*\b(book|appointment|mag-?book)\b/i.test(lower)) {
+      showBookingGuide(language);
+      return;
+    }
+    if (/(how to|how do i|paano).*\b(medical records?|records?)\b/i.test(lower)) {
+      showMedicalRecordsGuide(language);
+      return;
+    }
+    if (/(how to|how do i|paano).*\b(queue|pila)\b/i.test(lower)) {
+      showQueueGuide(language);
+      return;
+    }
+    if (/\b(home service|home-service|home visit|house call|at home|walk[ -]?in|in[ -]?person)\b|\b(serbisyo sa bahay|sa bahay|walk[ -]?in)\b/i.test(lower)) {
+      showHomeService(language);
+      return;
+    }
+    if (/\b(legit|legitimate|licensed|license|licence|doh|fda|lisensyado|lisensya)\b/i.test(lower)) {
+      showClinicLicense(language);
+      return;
+    }
+    if (/\b(parking|park|motorcycle|motorbike|motor|kotse|sasakyan|paradahan)\b/i.test(lower)) {
+      showParking(language);
+      return;
+    }
+    if (/\b(about|who is|what is|tell me about|sino|ano ang|tungkol sa)\b.*\b(alpha[ -]?star|clinic|klinika)\b|\b(alpha[ -]?star)\b.*\b(about|clinic|klinika|legit|licensed|services?)\b/i.test(lower)) {
+      showAboutAlphastar(language);
+      return;
+    }
+    if (/\babout (our |the )?app\b/i.test(lower)) {
+      showAboutOurApp(language);
+      return;
+    }
+    if (/\b(queue|line|waiting|wait time|turn|pila|numero)\b|how long/i.test(lower)) {
+      showQueueStatus();
+      return;
+    }
+    if (/^(and now|what about now|any update|update|latest|status)[?!. ]*$/i.test(lower)) {
+      if (lastStatusTopicRef.current === "queue") showQueueStatus();
+      else showAppointmentStatus(language);
+      return;
+    }
+    if (/\b(status|pending|confirmed|my appointment|my schedule|appointment schedule)\b/i.test(lower)) {
+      showAppointmentStatus(language);
+      return;
+    }
+    if (/requirement|prepare|preparation|bring|kailangan|fasting/i.test(lower)) {
+      showRequirements(language);
+      return;
+    }
+    if (/\b(hours?|open|close|location|address|oras|saan|clinic schedule)\b/i.test(lower)) {
+      showHoursAndLocation(language);
+      return;
+    }
+    if (/\b(prices?|cost|fees?|magkano|hm|results?|cancel|reschedule)\b/i.test(lower)) {
+      queueAssistantMessage("Clinic staff can confirm prices, result availability, and changes to existing appointments. Please share the service or appointment with them.",
+        [{ id: "staff", kind: "staff", label: "Talk to Agent Support" }]);
+      return;
+    }
+    if (
+      /service|laboratory|test|package|offer|cbc|urinalysis|x-ray|ultrasound/i.test(lower) &&
+      !/\b(book|appointment|schedule|reserve|magpa)\b/i.test(lower)
+    ) {
+      showServices(language);
+      return;
+    }
+    if (/book|appointment|schedule|pa-?schedule|magpa|reserve/i.test(lower)) {
+      onOpenBooking();
+      return;
+    }
+    if (/\b(hi|hello|hey|menu|topics)\b|good morning|good afternoon/i.test(lower)) {
+      queueAssistantMessage("Hello! Please choose a topic below.", assistantQuickActions);
+      return;
+    }
+    if (/faq|question|tanong/i.test(lower)) {
+      showFaq(language);
+      return;
+    }
+    if (/thank|thanks|salamat/i.test(lower)) {
+      queueAssistantMessage(
+        replyForLanguage(
+          language,
+          "You're welcome. I'm here if you need more help.",
+          "Walang anuman po. Nandito lang ako kung kailangan ninyo ng tulong.",
+          "You're welcome po. I'm here if you need more help.",
+        ),
+        assistantQuickActions,
+      );
+      return;
+    }
+
+    handleUnknown(language);
+  }
+
+  function matchingService(value: string) {
+    const lower = value.trim().toLowerCase();
+    return (
+      services.find((service) => service.toLowerCase() === lower) ||
+      services.find((service) => service.toLowerCase().includes(lower) || lower.includes(service.toLowerCase()))
+    );
+  }
+
+  function matchingTimeSlot(value: string) {
+    const lower = value.trim().toLowerCase();
+    return timeSlots.find(([slot, label]) => lower === slot || lower === label.toLowerCase())?.[0] || "";
+  }
+
+  async function confirmAssistantBooking(language = assistantLanguage) {
+    const scheduledAt = toIso(bookingDraft.preferredDate, bookingDraft.timeSlot);
+
+    if (!scheduledAt) {
+      queueAssistantMessage("Please choose a valid date and time before confirming.");
+      askBookingStep("preferredDate", bookingDraft, language);
+      return;
+    }
+
+    setIsSubmittingBooking(true);
+    setIsTyping(true);
+    try {
+      await onSubmitAppointment({
+        ...bookingDraft,
+        scheduledAt,
+      });
+      setBookingStep("idle");
+      setBookingDraft(blankAssistantBookingDraft());
+      setMessages((current) => [
+        ...current,
+        makeAssistantMessage(
+          "assistant",
+          "Your appointment request has been submitted successfully. Please wait for confirmation from Alphastar Laboratory.",
+          [
+            { id: "status", kind: "status", label: "Check Appointment Status" },
+            { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+          ],
+        ),
+      ]);
+    } catch (error) {
+      const message = friendlyErrorMessage(error);
+      const unavailable = /full|unavailable|passed|select another/i.test(message);
+      setBookingStep(unavailable ? "timeSlot" : bookingStep);
+      queueAssistantMessage(
+        unavailable
+          ? `${message}\nPlease try one of these next schedules.`
+          : message,
+        unavailable ? assistantTimeActions(bookingDraft.preferredDate, bookingDraft.timeSlot) : undefined,
+      );
+    } finally {
+      setIsTyping(false);
+      setIsSubmittingBooking(false);
+    }
+  }
+
+  function handleBookingInput(text: string, language: AssistantLanguage) {
+    if (bookingStep === "fullName") {
+      if (text.trim().length < 2) {
+        queueAssistantMessage("Please enter the patient's full name.");
+        return;
+      }
+      askBookingStep("contactNumber", { ...bookingDraft, fullName: text.trim() }, language);
+      return;
+    }
+
+    if (bookingStep === "contactNumber") {
+      const contactNumber =
+        /^same$/i.test(text.trim()) && patientPhone.trim() ? patientPhone.trim() : text.trim();
+      if (!isValidContactNumber(contactNumber)) {
+        queueAssistantMessage("Please enter a valid contact number.");
+        return;
+      }
+      askBookingStep("email", { ...bookingDraft, contactNumber }, language);
+      return;
+    }
+
+    if (bookingStep === "email") {
+      const email = /^same$/i.test(text.trim()) && patientEmail.trim() ? patientEmail.trim() : text.trim();
+      if (!isValidEmail(email)) {
+        queueAssistantMessage("Please enter a valid email address.");
+        return;
+      }
+      askBookingStep("serviceName", { ...bookingDraft, email }, language);
+      return;
+    }
+
+    if (bookingStep === "serviceName") {
+      const serviceName = matchingService(text);
+      if (!serviceName) {
+        queueAssistantMessage("Please choose one of the listed laboratory services.", assistantServiceActions());
+        return;
+      }
+      askBookingStep("preferredDate", { ...bookingDraft, serviceName }, language);
+      return;
+    }
+
+    if (bookingStep === "preferredDate") {
+      const preferredDate = normalizeAssistantDate(text);
+      if (!preferredDate) {
+        queueAssistantMessage("Please enter the date as YYYY-MM-DD, or type tomorrow.");
+        return;
+      }
+      if (preferredDate < isoDateOnly(new Date())) {
+        queueAssistantMessage("Please choose today or a future date.");
+        return;
+      }
+      askBookingStep("timeSlot", { ...bookingDraft, preferredDate }, language);
+      return;
+    }
+
+    if (bookingStep === "timeSlot") {
+      const timeSlot = matchingTimeSlot(text);
+      if (!timeSlot) {
+        queueAssistantMessage("Please choose one of the available one-hour time slots.", assistantTimeActions(bookingDraft.preferredDate));
+        return;
+      }
+      askBookingStep("summary", { ...bookingDraft, timeSlot }, language);
+      return;
+    }
+
+    if (bookingStep === "summary") {
+      if (/confirm|yes|oo|submit/i.test(text)) {
+        void confirmAssistantBooking(language);
+        return;
+      }
+
+      if (/edit|change|palit|ulit/i.test(text)) {
+        startBooking(language);
+        return;
+      }
+
+      queueAssistantMessage("Please confirm the request or choose Edit details.", [
+        { id: "confirm-booking", kind: "confirm", label: "Confirm appointment request" },
+        { id: "edit-booking", kind: "edit", label: "Edit details" },
+      ]);
+    }
+  }
+
+  function handleSendMessage() {
+    const text = composerText.trim();
+    if (!text || isSubmittingBooking) return;
+
+    const language = detectAssistantLanguage(text);
+    setAssistantLanguage(language);
+    const patientMessage = appendPatientMessage(text);
+    setComposerText("");
+
+    if (bookingStep !== "idle" && /^(stop|cancel|never mind|nevermind|menu)$/i.test(text)) {
+      setBookingStep("idle");
+      setBookingDraft(blankAssistantBookingDraft());
+      queueAssistantMessage("I've stopped this booking draft. Your existing appointments are unchanged.", assistantQuickActions);
+      return;
+    }
+    if (bookingStep !== "idle" && (/\b(help|human|staff|agent)\b/i.test(text) || isUrgentMedicalConcern(text) || isMedicalAdviceRequest(text))) {
+      handleGeneralMessage(text, language, patientMessage);
+      return;
+    }
+    if (bookingStep !== "idle") {
+      handleBookingInput(text, language);
+      return;
+    }
+
+    handleGeneralMessage(text, language, patientMessage);
+  }
+
+  function handleActionPress(action: AssistantAction) {
+    if (isSubmittingBooking) return;
+
+    if (action.id === "book") {
+      onOpenBooking();
+      return;
+    }
+    if (action.id === "open-records") {
+      onOpenAppPage("records");
+      return;
+    }
+    if (action.id === "open-queue") {
+      onOpenAppPage("queue");
+      return;
+    }
+
+    if (action.id === "open-privacy-policy") {
+      onOpenPrivacyPolicy({
+        assistantLanguage,
+        bookingDraft,
+        bookingStep,
+        composerText,
+        latestAppointment: latestAppointmentRef.current,
+        lastQueueSummary: lastQueueSummaryRef.current,
+        lastStatusTopic: lastStatusTopicRef.current,
+        // Replies waiting on the typing animation must not be lost on unmount.
+        messages: [...messages, ...pendingAssistantMessagesRef.current],
+        pendingHandoffSummary,
+        welcomeTopicsReady,
+      });
+      return;
+    }
+
+    const language = assistantLanguage;
+    const patientMessage = appendPatientMessage(action.label);
+
+    if (action.id === "edit-smpe") {
+      onOpenMedicalRecordEditor({
+        assistantLanguage,
+        bookingDraft,
+        bookingStep,
+        composerText,
+        latestAppointment: latestAppointmentRef.current,
+        lastQueueSummary: lastQueueSummaryRef.current,
+        lastStatusTopic: lastStatusTopicRef.current,
+        messages: [...messages, patientMessage, ...pendingAssistantMessagesRef.current],
+        pendingHandoffSummary,
+        welcomeTopicsReady,
+      });
+      return;
+    }
+
+    if (action.id === "about") {
+      showAboutAlphastar(language);
+      return;
+    }
+    if (action.id === "app") {
+      showAboutOurApp(language);
+      return;
+    }
+    if (action.id === "how-to-book") {
+      showBookingGuide(language);
+      return;
+    }
+    if (action.id === "about-records") {
+      showMedicalRecordsGuide(language);
+      return;
+    }
+    if (action.id === "about-queue") {
+      showQueueGuide(language);
+      return;
+    }
+    if (action.id === "main-menu") {
+      queueAssistantMessage("What would you like help with? Choose a topic below.", assistantQuickActions);
+      return;
+    }
+    if (action.id === "parking") {
+      showParking(language);
+      return;
+    }
+    if (action.id === "home-service") {
+      showHomeService(language);
+      return;
+    }
+    if (action.id === "license") {
+      showClinicLicense(language);
+      return;
+    }
+    if (action.id === "clinic-website" || action.id === "license-source") {
+      const url = action.id === "license-source"
+        ? "https://alphastarlabclinic.com/2025/07/23/alphastar-doh-fda-licensed-yearly-inspected-xray-rizal/"
+        : "https://alphastarlabclinic.com/";
+      void Linking.openURL(url).catch(() => {
+        queueAssistantMessage("The clinic website could not be opened. Please try again or contact clinic staff.", [
+          { id: action.id, kind: "quick", label: "Try Again" },
+          { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+          { id: "about", kind: "quick", label: "Back to About Alphastar" },
+        ]);
+      });
+      return;
+    }
+
+    if (action.id === "privacy-policy") {
+      showPrivacyPolicyOverview(language);
+      return;
+    }
+
+    if (action.id === "queue-status") {
+      showQueueStatus();
+      return;
+    }
+
+    if (action.id === "connect-human") {
+      const summary = pendingHandoffSummary || buildTawkHistorySummary([...messages, patientMessage]);
+      queueAssistantMessage(
+        "You're now in line to chat with an Alphastar Clinic Support Specialist.\n\nOur team will respond as soon as possible. Response times may be longer when we are experiencing a high volume of inquiries.\n\nPlease briefly describe your concern in Agent Support.",
+        undefined,
+        180,
+      );
+      const timer = setTimeout(() => onOpenHumanSupport(summary), 260);
+      assistantTimersRef.current.push(timer);
+      return;
+    }
+
+    if (action.id === "continue-ai") {
+      setPendingHandoffSummary("");
+      queueAssistantMessage("No problem. We can continue here. What would you like help with?", assistantQuickActions);
+      return;
+    }
+
+    if (action.kind === "staff") {
+      startStaffHandoff([...messages, patientMessage]);
+      return;
+    }
+
+    if (action.kind === "service") {
+      askBookingStep("preferredDate", { ...bookingDraft, serviceName: action.value }, language);
+      return;
+    }
+
+    if (action.kind === "time") {
+      const nextDraft = {
+        ...bookingDraft,
+        preferredDate: action.date || bookingDraft.preferredDate,
+        timeSlot: action.value,
+      };
+      askBookingStep("summary", nextDraft, language);
+      return;
+    }
+
+    if (action.kind === "confirm") {
+      void confirmAssistantBooking(language);
+      return;
+    }
+
+    if (action.kind === "edit") {
+      startBooking(language);
+      return;
+    }
+
+    if (action.kind === "status") {
+      void onRefreshAppointments().catch(() => undefined);
+      showAppointmentStatus(language);
+      return;
+    }
+
+    if (action.id === "services") {
+      showServices(language);
+      return;
+    }
+
+    if (action.id === "requirements") {
+      showRequirements(language);
+      return;
+    }
+
+    if (action.id === "status") {
+      void onRefreshAppointments().catch(() => undefined);
+      showAppointmentStatus(language);
+      return;
+    }
+
+    if (action.id === "hours") {
+      showHoursAndLocation(language);
+      return;
+    }
+
+    handleUnknown(language);
+  }
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.assistantScreen, { height: chatHeight + tawkHeaderHeight }]}
+    >
+      <View style={styles.assistantHeader}>
+        <View style={styles.assistantHeaderCopy}>
+          <Text numberOfLines={1} style={styles.assistantHeaderTitle}>CHAT WITH US</Text>
+        </View>
+        <Pressable accessibilityLabel="Close Alphastar Assistant" accessibilityRole="button"
+          onPress={onBack} style={styles.assistantBackButton}>
+          <AppIcon name="x" size={26} color="#171717" />
+        </Pressable>
+      </View>
+
+      <View style={[styles.assistantBody, { height: chatHeight }]}>
+        <ScrollView
+          ref={scrollRef}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.assistantMessages}
+          contentContainerStyle={styles.assistantMessagesContent}
+        >
+          {messages.map((message, index) => (
+            <AssistantBubble
+              key={message.id}
+              message={index === 0 && !welcomeTopicsReady ? { ...message, actions: undefined } : message}
+              onActionPress={handleActionPress}
+            />
+          ))}
+          {!welcomeTopicsReady && (
+            <View style={styles.assistantTopicsLoading} accessibilityRole="progressbar" accessibilityLabel="Loading clinic topics">
+              <ActivityIndicator size="small" color="#8a6500" />
+              <Text style={styles.assistantTimestamp}>Loading topics…</Text>
+            </View>
+          )}
+          {isTyping && <TypingIndicator />}
+        </ScrollView>
+
+        <View style={styles.assistantComposer}>
+          <TextInput
+            allowFontScaling={false}
+            editable={!isSubmittingBooking}
+            multiline
+            onChangeText={setComposerText}
+            placeholder="Type your message..."
+            placeholderTextColor="#7f9c98"
+            style={styles.assistantInput}
+            value={composerText}
+          />
+          <Pressable
+            accessibilityLabel="Send message"
+            accessibilityRole="button"
+            disabled={!composerText.trim() || isSubmittingBooking}
+            onPress={handleSendMessage}
+            style={({ pressed }) => [
+              styles.assistantSendButton,
+              (!composerText.trim() || isSubmittingBooking) && styles.assistantSendButtonDisabled,
+              pressed && styles.assistantActionPressed,
+            ]}
+          >
+            {isSubmittingBooking ? (
+              <ActivityIndicator color="#333333" size="small" />
+            ) : (
+              <AppIcon name="send" size={27} color={composerText.trim() ? "#555555" : "#999999"} style={{ transform: [{ rotate: "45deg" }] }} />
+            )}
+          </Pressable>
+        </View>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function HumanSupport({
+  chatHeight,
+  handoffSummary,
+  onBack,
+  patientEmail,
+  patientName,
+  tawkConfig,
+}: {
+  chatHeight: number;
+  handoffSummary: string;
+  onBack: () => void;
+  patientEmail: string;
+  patientName: string;
+  tawkConfig: TawkChatConfig;
+}) {
+  const [hasError, setHasError] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const tawkHtml = useMemo(
+    () => buildTawkChatHtml(tawkConfig, patientName, patientEmail, handoffSummary),
+    [handoffSummary, patientEmail, patientName, tawkConfig],
+  );
+
+  return (
+    <View style={[styles.tawkScreen, { height: chatHeight }]}>
+      <View style={[styles.humanSupportBody, { height: chatHeight }]}>
+        <View style={styles.tawkWebViewShell}>
+          {hasError ? (
+            <View style={styles.tawkError}>
+              <AppIcon name="wifi-off" size={34} color="#0f766e" />
+              <Text allowFontScaling={false} style={styles.tawkErrorTitle}>Human support unavailable</Text>
+              <Text allowFontScaling={false} style={styles.tawkErrorText}>
+                Check your connection, then try loading the Alphastar staff chat again.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setHasError(false);
+                  setIsLoading(true);
+                  setReloadKey((current) => current + 1);
+                }}
+                style={styles.tawkRetryButton}
+              >
+                <Text allowFontScaling={false} style={styles.tawkRetryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <WebView
+                key={`${tawkConfig.embedUrl}-${reloadKey}-${handoffSummary}`}
+                domStorageEnabled
+                javaScriptEnabled
+                originWhitelist={["http://*", "https://*"]}
+                setSupportMultipleWindows={false}
+                sharedCookiesEnabled
+                source={{ baseUrl: "https://tawk.to", html: tawkHtml }}
+                startInLoadingState={false}
+                style={styles.tawkWebView}
+                thirdPartyCookiesEnabled
+                onMessage={(event) => {
+                  if (event.nativeEvent.data === "tawk-close") {
+                    onBack();
+                    return;
+                  }
+                  if (event.nativeEvent.data === "tawk-ready") {
+                    setIsLoading(false);
+                  }
+
+                  if (event.nativeEvent.data === "tawk-error") {
+                    setHasError(true);
+                    setIsLoading(false);
+                  }
+                }}
+                onError={() => {
+                  setHasError(true);
+                  setIsLoading(false);
+                }}
+                onLoadEnd={() => setIsLoading(false)}
+                onLoadStart={() => {
+                  setHasError(false);
+                  setIsLoading(true);
+                }}
+              />
+              {isLoading && (
+                <View style={styles.tawkLoading}>
+                  <ActivityIndicator color="#0f766e" />
+                  <Text allowFontScaling={false} style={styles.tawkLoadingText}>Opening human support...</Text>
+                </View>
+              )}
+            </>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function AssistantBubble({
+  message,
+  onActionPress,
+}: {
+  message: AssistantMessage;
+  onActionPress: (action: AssistantAction) => void;
+}) {
+  const bubbleProgress = useRef(new Animated.Value(0)).current;
+  const isPatient = message.role === "patient";
+  const isSystem = message.role === "system";
+  const [timestampNow, setTimestampNow] = useState(Date.now);
+
+  useEffect(() => {
+    const remaining = message.createdAt + 60000 - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setTimestampNow(Date.now()), remaining + 100);
+    return () => clearTimeout(timer);
+  }, [message.createdAt]);
+
+  const sentAt = new Date(message.createdAt);
+  const timeLabel = timestampNow - message.createdAt < 60000
+    ? "Just now"
+    : sentAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  useEffect(() => {
+    Animated.timing(bubbleProgress, {
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      toValue: 1,
+      useNativeDriver: true,
+    }).start();
+  }, [bubbleProgress]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.assistantMessageWrap,
+        !isPatient && !isSystem && styles.assistantBotMessageWrap,
+        isPatient && styles.assistantPatientWrap,
+        {
+          opacity: bubbleProgress,
+          transform: [
+            {
+              translateY: bubbleProgress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [12, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {!isPatient && !isSystem && (
+        <View style={styles.assistantMessageAvatar}>
+          <Image source={profileLogoImage} style={styles.assistantProfileImage} resizeMode="contain" accessibilityLabel="Alphastar assistant logo" />
+        </View>
+      )}
+      <View
+        style={[
+          styles.assistantBubble,
+          isPatient && styles.assistantPatientBubble,
+          isSystem && styles.assistantSystemBubble,
+        ]}
+      >
+        <Text
+          allowFontScaling={false}
+          style={[
+            styles.assistantMessageText,
+            isPatient && styles.assistantPatientText,
+            isSystem && styles.assistantSystemText,
+          ]}
+        >
+          {message.greetingName ? (
+            <>
+              Hello, <Text style={styles.assistantPatientName}>{message.greetingName}</Text>!
+              {"\nBrowse the available topics below, ask a question, or contact clinic staff when needed."}
+            </>
+          ) : message.text}
+        </Text>
+      </View>
+      {!!message.actions?.length && (
+        <View style={styles.assistantActionWrap}>
+          {message.actions.map((action) => (
+            <Pressable
+              key={action.id}
+              accessibilityRole="button"
+              onPress={() => onActionPress(action)}
+              style={({ pressed }) => [
+                styles.assistantActionButton,
+                action.kind === "staff" && styles.assistantStaffButton,
+                pressed && styles.assistantActionPressed,
+              ]}
+            >
+              <Text
+                allowFontScaling={false}
+                style={[
+                  styles.assistantActionText,
+                  action.kind === "staff" && styles.assistantStaffButtonText,
+                ]}
+              >
+                {action.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Text style={styles.assistantTimestamp} accessibilityLabel={`Sent ${sentAt.toLocaleString()}`}>
+        {timeLabel}
+      </Text>
+    </Animated.View>
+  );
+}
+
+function TypingIndicator() {
+  return (
+    <View style={styles.typingRow}>
+      <View style={styles.typingBubble}>
+        <View style={styles.typingDot} />
+        <View style={styles.typingDot} />
+        <View style={styles.typingDot} />
+      </View>
+    </View>
+  );
+}
+
+function MenuRow({
+  attention,
+  divider,
+  onPress,
+  text,
+}: {
+  attention?: boolean;
+  divider?: boolean;
+  onPress: () => void;
+  text: string;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={attention ? `${text}, required home address details are missing` : text}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.menuRow,
+        divider && styles.menuRowDivider,
+        pressed && styles.menuRowPressed,
+      ]}
+    >
+      <Text allowFontScaling={false} style={styles.menuText}>{text}</Text>
+      <View style={styles.menuRowTrailing}>
+        {attention ? <View accessibilityLabel="Home address required" style={styles.menuAttentionDot} /> : null}
+        <AppIcon name="chevron-right" size={20} color="#6b8f89" />
+      </View>
+    </Pressable>
+  );
+}
+
+function BotBubble({ text }: { text: string }) {
+  return (
+    <View style={styles.botLine}>
+      <View style={styles.botAvatar}><Text style={styles.botAvatarText}>S</Text></View>
+      <View style={styles.botBubble}><Text style={styles.botText}>{text}</Text></View>
+    </View>
+  );
+}
+
+function UserBubble({ text }: { text: string }) {
+  return (
+    <View style={styles.userBubble}><Text style={styles.userText}>{text}</Text></View>
+  );
+}
+
+function AuthField(props: {
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  error?: string;
+  featherIcon?: AppIconName;
+  icon: string;
+  keyboardType?: "default" | "email-address" | "phone-pad";
+  maxLength?: number;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  secureTextEntry?: boolean;
+  value: string;
+  variant?: "login";
+}) {
+  const isLogin = props.variant === "login";
+  const featherIcon = props.featherIcon || (props.secureTextEntry ? "lock" : "mail");
+  const [passwordHidden, setPasswordHidden] = useState(Boolean(props.secureTextEntry));
+  return (
+    <Fragment>
+      <View style={[styles.authInputShell, isLogin && styles.loginInputShell, props.error && styles.authInputShellError]}>
+        {isLogin ? (
+          <View style={styles.loginInputIconBox}>
+            <AppIcon
+              name={featherIcon}
+              size={props.secureTextEntry ? sf(42) : sf(43)}
+              color="#0f8f82"
+            />
+          </View>
+        ) : <AppIcon name={featherIcon} color={colors.muted} />}
+        <TextInput
+          allowFontScaling={false}
+          autoCapitalize={props.autoCapitalize}
+          keyboardType={props.keyboardType}
+          maxLength={props.maxLength}
+          onChangeText={props.onChangeText}
+          placeholder={props.placeholder}
+          placeholderTextColor={isLogin ? "#78928d" : "#7f9c98"}
+          secureTextEntry={props.secureTextEntry ? passwordHidden : false}
+          style={[
+            styles.authInput,
+            isLogin && styles.loginInput,
+          ]}
+          value={props.value}
+        />
+        {props.secureTextEntry && (
+          <Pressable
+            accessibilityLabel={passwordHidden ? "Show password" : "Hide password"}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setPasswordHidden((current) => !current)}
+            style={isLogin ? styles.loginInputEyeBox : styles.authInputIconButton}
+          >
+            <AppIcon
+              name={passwordHidden ? "eye" : "eye-off"}
+              size={isLogin ? sf(44) : 24}
+              color={isLogin ? "#8fa5a1" : "#95aaa6"}
+            />
+          </Pressable>
+        )}
+      </View>
+      {props.error ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.googleProfileFieldError}>{props.error}</Text> : null}
+    </Fragment>
+  );
+}
+
+function Field(props: {
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  editable?: boolean;
+  error?: string;
+  floatingLabel?: boolean;
+  inputRef?: (input: TextInput | null) => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
+  keyboardType?: "default" | "email-address" | "phone-pad";
+  label: string;
+  multiline?: boolean;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  secureTextEntry?: boolean;
+  value: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const shouldFloat = focused || Boolean(props.value.trim());
+  const labelProgress = useRef(new Animated.Value(props.value.trim() ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(labelProgress, {
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      toValue: shouldFloat ? 1 : 0,
+      useNativeDriver: false,
+    }).start();
+  }, [labelProgress, shouldFloat]);
+
+  return (
+    <View onLayout={props.onLayout} style={[styles.field, props.floatingLabel && styles.profileDetailsFloatingField]}>
+      {props.floatingLabel ? <Animated.Text
+        allowFontScaling={false}
+        numberOfLines={1}
+        pointerEvents="none"
+        style={[
+          styles.profileDetailsFloatingLabel,
+          {
+            fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [15, 11] }),
+            left: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [16, 12] }),
+            top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [20, 6] }),
+          },
+          shouldFloat && styles.profileDetailsFloatingLabelRaised,
+        ]}
+      >{props.label}</Animated.Text> : <Text style={styles.label}>{props.label}</Text>}
+      <TextInput
+        autoCapitalize={props.autoCapitalize}
+        editable={props.editable !== false}
+        keyboardType={props.keyboardType}
+        multiline={props.multiline}
+        onChangeText={props.onChangeText}
+        onBlur={() => setFocused(false)}
+        onFocus={() => setFocused(true)}
+        placeholder={props.floatingLabel ? "" : props.placeholder}
+        placeholderTextColor="#94a3b8"
+        ref={props.inputRef}
+        secureTextEntry={props.secureTextEntry}
+        style={[styles.input, props.multiline && styles.textArea, props.editable === false && styles.inputDisabled, props.floatingLabel && styles.profileDetailsFloatingInput, props.error && styles.profileDetailsInputError]}
+        value={props.value}
+      />
+      {props.error ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsFieldError}>{props.error}</Text> : null}
+    </View>
+  );
+}
+
+function PrimaryButton({
+  buttonStyle,
+  disabled,
+  label,
+  onPress,
+  variant,
+}: {
+  buttonStyle?: ViewStyle;
+  disabled?: boolean;
+  label: string;
+  onPress: () => void;
+  variant?: "login";
+}) {
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={onPress}
+      style={[
+        styles.primaryButton,
+        variant === "login" && styles.loginButton,
+        buttonStyle,
+        disabled && styles.disabled,
+      ]}
+    >
+      <Text
+        allowFontScaling={false}
+        style={[
+          styles.primaryText,
+          variant === "login" && styles.loginButtonText,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Card({ children, title }: { children: React.ReactNode; title: string }) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function Badge({ text }: { text: string }) {
+  return (
+    <View style={styles.badge}>
+      <Text style={styles.badgeText}>{text}</Text>
+    </View>
+  );
+}
+
+function Empty({ text }: { text: string }) {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyText}>{text}</Text>
+    </View>
+  );
+}
+
+function SectionTitle({ text }: { text: string }) {
+  return <Text style={styles.sectionTitle}>{text}</Text>;
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function toIso(date: string, time: string) {
+  const parsed = new Date(`${date.trim()}T${time.trim()}:00+08:00`);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+}
+
+function formatDate(value?: string) {
+  if (!value) return "No date yet";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString([], {
+    day: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatNotificationTime(value?: string) {
+  if (!value) return "Now";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const diffMs = Date.now() - date.getTime();
+  const diffMinutes = Math.max(0, Math.floor(diffMs / 60000));
+
+  if (diffMinutes < 1) return "Now";
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+
+  return date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+function formatVisitDate(value?: string) {
+  if (!value) return "Not scheduled";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-US", { timeZone: "Asia/Manila", day: "numeric", month: "long", year: "numeric" });
+}
+
+function expiryTimestamp(expiresAt?: string, expiresIn?: number, requestedAt = Date.now()) {
+  const timestamp = Date.parse(expiresAt || "");
+  if (Number.isFinite(timestamp)) return timestamp;
+  return typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0
+    ? requestedAt + expiresIn * 1000
+    : 0;
+}
+
+function formatTimer(seconds: number) {
+  const safeSeconds = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(safeSeconds / 60);
+  const remainingSeconds = safeSeconds % 60;
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+function formatSyncTime(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function isPatientRescheduleAllowed(appointment: Appointment) {
+  const status = String(appointment.status || appointment.appointmentStatus || "pending").toLowerCase();
+  return ["pending", "reschedule_requested"].includes(status);
+}
+
+function hasPendingPatientAppointment(appointments: Appointment[]) {
+  return appointments.some((appointment) => {
+    const status = String(appointment.status || appointment.appointmentStatus || "pending").toLowerCase();
+    return ["pending", "reschedule_requested"].includes(status);
+  });
+}
+
+function labelStatus(value?: string) {
+  return String(value || "pending")
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function isNotificationRead(notification: NotificationItem) {
+  return Boolean(notification.isRead || notification.read || notification.readAt);
+}
+
+function friendlyErrorMessage(error: unknown) {
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : String(error || "Something went wrong.");
+  const normalized = rawMessage.toUpperCase();
+
+  if (
+    normalized.includes("EMAIL_NOT_FOUND") ||
+    normalized.includes("USER_NOT_FOUND") ||
+    normalized.includes("USER-NOT-FOUND") ||
+    normalized.includes("YOUR EMAIL IS NOT REGISTERED") ||
+    normalized.includes("THIS EMAIL IS NOT REGISTERED")
+  ) {
+    return "Your email is not registered. This account does not exist in the Alphastar mobile app.";
+  }
+
+  if (
+    normalized.includes("INVALID_PASSWORD") ||
+    normalized.includes("INVALID_LOGIN_CREDENTIALS") ||
+    normalized.includes("INVALID CREDENTIALS")
+  ) {
+    return "Incorrect email or password.";
+  }
+
+  if (
+    normalized.includes("EMAIL_EXISTS") ||
+    normalized.includes("EMAIL IS ALREADY REGISTERED")
+  ) {
+    return "Email is already registered. Please use a different email or login instead.";
+  }
+
+  if (
+    normalized.includes("GMAIL SMTP IS NOT CONFIGURED") ||
+    normalized.includes("UNABLE TO SEND THE SECURITY CODE FROM GMAIL")
+  ) {
+    return "Cannot send the OTP yet. Add the Gmail app password in backend/.env, then restart the backend.";
+  }
+
+  if (
+    normalized.includes("ALPHASTAR RESET EMAIL DESIGN IS NOT READY") ||
+    normalized.includes("FIREBASE ADMIN CREDENTIALS")
+  ) {
+    return "Cannot send the Alphastar reset email yet. Add Firebase Admin credentials in backend/.env, then restart the backend.";
+  }
+
+  if (
+    normalized.includes("PERMISSION_DENIED") ||
+    normalized.includes("PERMISSION DENIED") ||
+    normalized.includes("REQUEST FAILED (403)")
+  ) {
+    return "You can only update your own Alphastar profile. Please login again if this keeps happening.";
+  }
+
+  if (
+    normalized.includes("APPOINTMENT_STALE") ||
+    normalized.includes("APPOINTMENT NOT FOUND")
+  ) {
+    return "This appointment is no longer active in your live schedule. Please refresh Appointment Schedule.";
+  }
+
+  if (normalized.includes("CANNOT REACH THE ALPHASTAR BACKEND")) {
+    return __DEV__
+      ? "Cannot reach Alphastar. Check that the backend is running and your phone and computer are on the same Wi-Fi."
+      : "Cannot reach Alphastar. Check your internet connection and try again.";
+  }
+
+  if (
+    normalized.includes("NETWORK") ||
+    normalized.includes("FAILED TO FETCH") ||
+    normalized.includes("FETCH FAILED") ||
+    normalized.includes("LOAD FAILED") ||
+    normalized.includes("CANNOT REACH") ||
+    normalized.includes("REQUEST TIMED OUT")
+  ) {
+    return "Connection failed. Check your internet connection and try again.";
+  }
+
+  return rawMessage.replace(/security code/gi, "OTP");
+}
+
+function showError(error: unknown) {
+  Alert.alert("Alphastar Clinic", friendlyErrorMessage(error));
+}
+
+const styles = StyleSheet.create({
+  activeAppointmentNotice: {
+    backgroundColor: "#e8f7f4",
+    borderColor: "#b8ded5",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 8,
+  },
+  activeAppointmentNoticeText: { ...typography.bodySmall, color: "#214c44" },
+  activeAppointmentNoticeLink: { ...typography.buttonSmall, color: "#0f766e", textDecorationLine: "underline", marginTop: 4 },
+  bookingNextButton: {
+    alignSelf: "flex-end",
+    width: 112,
+    maxWidth: "100%",
+    minHeight: 40,
+    height: 40,
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    marginTop: 0,
+    marginBottom: 0,
+    justifyContent: "center",
+  },
+  bookingAddressPromptFieldList: {
+    alignSelf: "stretch",
+    marginBottom: 16,
+    paddingHorizontal: 4,
+  },
+  bookingAddressPromptFieldText: {
+    ...typography.bodySmall,
+    color: "#315c54",
+    flex: 1,
+    lineHeight: 21,
+  },
+  bookingAddressPromptBullet: {
+    ...typography.button,
+    color: "#169b8c",
+    lineHeight: 21,
+  },
+  bookingAddressMissingRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 6,
+  },
+  bookingAddressEditButton: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: "#e6f7f2",
+    borderColor: "#8bcfc0",
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: "center",
+    marginTop: 11,
+    minHeight: 40,
+    paddingHorizontal: 14,
+  },
+  bookingAddressEditText: {
+    ...typography.buttonSmall,
+    color: "#0f766e",
+  },
+  bookingAddressPromptCard: {
+    maxWidth: 440,
+  },
+  bookingAddressPromptActions: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+  bookingAddressLaterButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#18b6a8",
+    borderRadius: 12,
+    borderWidth: 1.5,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 7,
+  },
+  bookingAddressLaterText: {
+    ...typography.buttonSmall,
+    color: "#108979",
+    textAlign: "center",
+  },
+  bookingAddressGoButton: {
+    alignItems: "center",
+    backgroundColor: "#18b6a8",
+    borderColor: "#18b6a8",
+    borderRadius: 12,
+    borderWidth: 1.5,
+    flex: 1.2,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 7,
+  },
+  bookingAddressGoText: {
+    ...typography.buttonSmall,
+    color: "#ffffff",
+    textAlign: "center",
+  },
+  bookingSubmitButton: {
+    alignSelf: "flex-end",
+    width: 190,
+    maxWidth: "100%",
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    marginTop: 0,
+    marginBottom: 0,
+    justifyContent: "center",
+  },
+  bookingSteps: { flexDirection: "row", gap: 4, marginBottom: 8 },
+  bookingStep: { flex: 1, alignItems: "center", gap: 6 },
+  bookingStepDot: { width: 30, height: 30, borderRadius: 15, backgroundColor: "#e8eeeb", alignItems: "center", justifyContent: "center" },
+  bookingStepActive: { backgroundColor: "#0f8f82" },
+  bookingStepNumber: { ...typography.buttonSmall, color: "#365c52" },
+  bookingStepLabel: { ...typography.bodySmall, fontSize: 11, textAlign: "center", color: "#365c52" },
+  actionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+  },
+  appPage: {
+    backgroundColor: "#c9f7e9",
+    flex: 1,
+  },
+  authCard: {
+    backgroundColor: "transparent",
+    borderRadius: 0,
+    padding: 0,
+    shadowColor: "transparent",
+    shadowOpacity: 0,
+    shadowRadius: 0,
+  },
+  authContent: {
+    paddingBottom: sy(80),
+    paddingHorizontal: sx(40),
+  },
+  authContentLogin: {
+    minHeight: SCREEN.height,
+    paddingHorizontal: sx(40),
+    paddingTop: sy(423),
+  },
+  authContentSignup: {
+    minHeight: SCREEN.height,
+    paddingHorizontal: sx(40),
+    paddingTop: sy(196),
+  },
+  createAccountSpacing: {
+    paddingTop: sy(152),
+  },
+  authContentReset: {
+    minHeight: SCREEN.height,
+    paddingHorizontal: sx(40),
+    paddingTop: sy(200),
+  },
+  authContentOtp: {
+    minHeight: SCREEN.height,
+    paddingHorizontal: sx(40),
+    paddingTop: sy(340),
+  },
+  authLogoImage: {
+    alignSelf: "center",
+    height: sy(135),
+    marginBottom: sy(70),
+    width: sx(538),
+  },
+  authPage: {
+    backgroundColor: "#c3ebe2",
+    flex: 1,
+  },
+  authSubtitle: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    alignSelf: "center",
+    color: "#6f8782",
+    fontSize: sf(30),
+    lineHeight: sy(52),
+    marginBottom: sy(58),
+    textAlign: "center",
+    width: sx(790),
+  },
+  authTitle: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#ffffff",
+    fontSize: 34,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  authWelcome: {
+    ...typography.appBarFont,
+    color: "#031311",
+    fontSize: sf(40),
+    lineHeight: sy(49),
+    marginBottom: sy(-5),
+    textAlign: "center",
+    width: sx(310),
+    alignSelf: "center",
+  },
+  authInputShell: {
+    alignItems: "center",
+    backgroundColor: "rgba(246, 255, 252, 0.86)",
+    borderColor: "rgba(255,255,255,0.95)",
+    borderRadius: 20,
+    borderWidth: 1,
+    flexDirection: "row",
+    marginBottom: 16,
+    minHeight: 72,
+    paddingHorizontal: 20,
+  },
+  authInputShellError: {
+    borderColor: "#d92d20",
+    borderWidth: 1.5,
+  },
+  authInput: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#173f3c",
+    flex: 1,
+    fontSize: 21,
+    minHeight: 62,
+    paddingHorizontal: 18,
+  },
+  authInputIcon: {
+    color: "#159b89",
+    fontSize: 24,
+    fontWeight: "900",
+    textAlign: "center",
+    width: 30,
+  },
+  authInputIconButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    width: 34,
+  },
+  authInputIconMuted: {
+    color: "#95aaa6",
+    fontSize: 22,
+    fontWeight: "900",
+  },
+  authInlineError: {
+    fontFamily: "Poppins_500Medium",
+    fontWeight: "normal",
+    alignSelf: "center",
+    color: "#dc2626",
+    fontSize: sf(24),
+    lineHeight: sy(32),
+    marginBottom: sy(2),
+    marginTop: sy(14),
+    textAlign: "center",
+    width: sx(822),
+  },
+  authSwitchLine: {
+    fontFamily: "Poppins_500Medium",
+    fontWeight: "normal",
+    color: "#6f8782",
+    fontSize: 15,
+    marginTop: 24,
+    textAlign: "center",
+  },
+  authSwitchStrong: {
+    color: "#0f8f82",
+    fontWeight: "700",
+  },
+  authFormSwitchLine: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    fontSize: sf(29),
+    lineHeight: sy(36),
+    marginTop: sy(40),
+  },
+  badge: {
+    alignSelf: "center",
+    backgroundColor: "#ccfbf1",
+    borderRadius: 8,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  badgeText: {
+    ...typography.bodySmall,
+    color: "#0f766e",
+  },
+  bookingLabel: {
+    ...typography.bodySmall,
+    color: "#214c44",
+    marginBottom: 10,
+    marginTop: 2,
+  },
+  bookingPanel: {
+    backgroundColor: "#ffffff",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#d5e9e2",
+    marginTop: 0,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+    paddingTop: 24,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.03,
+    shadowRadius: 18,
+  },
+  bookingTitle: {
+    ...typography.sectionLarge,
+    color: "#173f3c",
+    marginBottom: 6,
+  },
+  bookingIntro: {
+    ...typography.bodySmall,
+    color: "#637b74",
+    display: "none",
+    marginBottom: 22,
+  },
+  bookingFooter: {
+    ...typography.bodySmall,
+    color: "#637b74",
+    textAlign: "center",
+    marginTop: 12,
+  },
+  bookingTitleSmall: {
+    ...typography.section,
+    color: "#173f3c",
+    marginBottom: 18,
+    marginTop: 4,
+  },
+  card: {
+    backgroundColor: "#ffffff",
+    borderColor: "#d9eee9",
+    borderRadius: 22,
+    borderWidth: 1,
+    marginBottom: 12,
+    padding: 16,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+  },
+  cardMain: {
+    ...typography.body,
+    color: "#0f172a",
+  },
+  cardTitle: {
+    ...typography.section,
+    color: "#0f766e",
+    letterSpacing: 3,
+    marginBottom: 8,
+    textTransform: "uppercase",
+  },
+  content: {
+    padding: 18,
+    paddingBottom: 106,
+  },
+  homeContent: {
+    paddingBottom: homeBottomPadding,
+    paddingHorizontal: homeSideMargin,
+    paddingTop: homeTopPadding,
+  },
+  tawkContent: {
+    padding: 0,
+    paddingBottom: 0,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+  },
+  createTitle: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#031311",
+    fontSize: sf(60),
+    lineHeight: sy(72),
+    marginBottom: sy(78),
+    textAlign: "center",
+  },
+  createAccountTitle: {
+    marginBottom: sy(56),
+  },
+  dangerButton: {
+    alignItems: "center",
+    backgroundColor: "#fee2e2",
+    borderRadius: 8,
+    flex: 1,
+    paddingVertical: 11,
+  },
+  dangerText: {
+    ...typography.button,
+    color: "#b91c1c",
+  },
+  dateArrow: {
+    ...typography.emphasis,
+    color: "#64748b",
+    fontSize: 20,
+  },
+  dateCard: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#dce8e5",
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    marginBottom: 18,
+    minHeight: 66,
+    paddingHorizontal: 16,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+  },
+  dateIcon: {
+    ...typography.emphasis,
+    color: "#159b89",
+    fontSize: 22,
+    marginRight: 10,
+  },
+  dateInputInline: {
+    ...typography.body,
+    color: "#173f3c",
+    flex: 1,
+    minHeight: 54,
+  },
+  disabled: {
+    opacity: 0.6,
+  },
+  empty: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#d9eee9",
+    borderRadius: 8,
+    borderWidth: 1,
+    padding: 24,
+  },
+  emptyText: {
+    ...typography.body,
+    color: "#64748b",
+    textAlign: "center",
+  },
+  eyebrow: {
+    ...typography.bodySmall,
+    color: "#0f766e",
+    textTransform: "uppercase",
+  },
+  field: {
+    flex: 1,
+    marginBottom: 10,
+  },
+  flex: {
+    flex: 1,
+  },
+  introLogoImage: {
+    height: sy(165),
+    width: sx(620),
+  },
+  introPage: {
+    backgroundColor: "#c3ebe2",
+    flex: 1,
+  },
+  introStage: {
+    alignItems: "center",
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: sx(40),
+  },
+  hero: {
+    backgroundColor: "#0f766e",
+    borderRadius: 8,
+    marginBottom: 12,
+    padding: 20,
+  },
+  heroSmall: {
+    ...typography.semibold,
+    color: "#a7f3d0",
+    textTransform: "uppercase",
+  },
+  heroText: {
+    ...typography.body,
+    color: "#e0f2f1",
+  },
+  heroTitle: {
+    ...typography.heading,
+    color: "#ffffff",
+    marginVertical: 6,
+  },
+  input: {
+    ...typography.input,
+    backgroundColor: "#f8fafc",
+    borderColor: "#cbd5e1",
+    borderRadius: 16,
+    borderWidth: 1,
+    color: "#0f172a",
+    minHeight: 46,
+    paddingHorizontal: 12,
+  },
+  inputDisabled: {
+    backgroundColor: "#edf4f2",
+    color: "#627b75",
+  },
+  label: {
+    ...typography.bodySmall,
+    color: "#155e75",
+    marginBottom: 6,
+  },
+  loadingBar: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 12,
+  },
+  logoCircle: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#ffffff",
+    borderRadius: 8,
+    height: 76,
+    justifyContent: "center",
+    marginBottom: 18,
+    width: 76,
+  },
+  logoText: {
+    ...typography.body,
+    color: "#0f766e",
+  },
+  forgotText: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#0f8f82",
+    fontSize: sf(30),
+    lineHeight: sy(38),
+  },
+  loginMeta: {
+    alignItems: "center",
+    alignSelf: "center",
+    flexDirection: "row",
+    height: sy(38),
+    justifyContent: "space-between",
+    marginBottom: sy(41),
+    marginTop: 0,
+    width: sx(822),
+  },
+  loginButton: {
+    alignSelf: "center",
+    backgroundColor: "#18b6a8",
+    borderRadius: sx(40),
+    height: sy(146),
+    marginTop: 0,
+    minHeight: sy(146),
+    paddingVertical: 0,
+    width: sx(828),
+  },
+  loginButtonText: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    fontSize: sf(40),
+    lineHeight: sy(48),
+  },
+  resetResendButton: {
+    marginBottom: sy(34),
+    marginTop: sy(28),
+  },
+  resetResendActive: {
+    backgroundColor: "#ffffff",
+    elevation: 0,
+    shadowOpacity: 0,
+  },
+  resetResendActiveText: {
+    color: "#108979",
+  },
+  resetResendCooldown: {
+    backgroundColor: "#f4f7f6",
+    elevation: 0,
+    shadowOpacity: 0,
+  },
+  resetResendCooldownText: {
+    color: "#a8b8b4",
+  },
+  loginInput: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    color: "#6f8782",
+    fontSize: sf(39),
+    height: sy(141),
+    lineHeight: sy(48),
+    minHeight: sy(141),
+    paddingHorizontal: sx(43),
+    paddingVertical: 0,
+  },
+  loginInputIcon: {
+    fontSize: sf(43),
+    width: sx(43),
+  },
+  loginInputIconBox: {
+    alignItems: "center",
+    height: sy(44),
+    justifyContent: "center",
+    width: sx(43),
+  },
+  loginInputEyeBox: {
+    alignItems: "center",
+    height: sy(62),
+    justifyContent: "center",
+    minHeight: sf(34),
+    width: sx(64),
+  },
+  loginInputIconMuted: {
+    fontSize: sf(49),
+    textAlign: "center",
+    width: sx(50),
+  },
+  loginInputShell: {
+    alignSelf: "center",
+    backgroundColor: "#e7f8f6",
+    borderRadius: sx(36),
+    borderWidth: 0,
+    height: sy(141),
+    marginBottom: sy(37),
+    minHeight: sy(141),
+    paddingLeft: sx(44),
+    paddingRight: sx(45),
+    width: sx(822),
+  },
+  loginSwitchLine: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    fontSize: sf(29),
+    lineHeight: sy(34),
+    marginTop: sy(40),
+  },
+  logoutButton: {
+    backgroundColor: "#e0f2f1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  logoutText: {
+    ...typography.button,
+    color: "#0f766e",
+  },
+  muted: {
+    ...typography.body,
+    color: "#64748b",
+    marginTop: 4,
+  },
+  nav: {
+    backgroundColor: "#ffffff",
+    borderTopColor: "rgba(16, 137, 121, 0.1)",
+    borderTopWidth: 1,
+    bottom: 0,
+    flexDirection: "row",
+    gap: 0,
+    left: 0,
+    paddingHorizontal: hsx(18),
+    paddingTop: 4,
+    position: "absolute",
+    right: 0,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: -4, width: 0 },
+    shadowOpacity: 0.07,
+    shadowRadius: hsf(14),
+    elevation: 14,
+  },
+  navIconCircle: {
+    alignItems: "center",
+    borderRadius: 16,
+    height: 32,
+    justifyContent: "center",
+    position: "relative",
+    width: 46,
+  },
+  navProfileAttentionDot: {
+    backgroundColor: "#d92d20",
+    borderColor: "#ffffff",
+    borderRadius: 5,
+    borderWidth: 1.5,
+    height: 10,
+    position: "absolute",
+    top: 2,
+    right: 7,
+    width: 10,
+  },
+  navItem: {
+    alignItems: "center",
+    borderRadius: 14,
+    flex: 1,
+    height: bottomNavBaseHeight - 5,
+    justifyContent: "center",
+    overflow: "hidden",
+    paddingBottom: 0,
+    paddingTop: 0,
+  },
+  navItemPressed: {
+    backgroundColor: "rgba(201, 247, 233, 0.56)",
+    opacity: 0.92,
+  },
+  navText: {
+    ...typography.buttonSmall,
+    color: "#6f8782",
+    marginTop: 1,
+  },
+  navTextActive: {
+    ...typography.semibold,
+    color: "#109b88",
+  },
+  note: {
+    ...typography.body,
+    backgroundColor: "#fff7ed",
+    borderRadius: 8,
+    color: "#9a3412",
+    marginTop: 12,
+    padding: 12,
+  },
+  primaryButton: {
+    alignItems: "center",
+    backgroundColor: "#15a99a",
+    borderRadius: 19,
+    marginTop: 14,
+    minHeight: 70,
+    justifyContent: "center",
+    paddingVertical: 18,
+    shadowColor: "#0f766e",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.24,
+    shadowRadius: 14,
+  },
+  primaryText: {
+    ...typography.button,
+    color: "#ffffff",
+  },
+  queueNo: {
+    ...typography.headingSmall,
+    color: "#0f766e",
+  },
+  queueEmptyCard: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderRadius: 20,
+    marginTop: 36,
+    minHeight: 300,
+    paddingHorizontal: 28,
+    paddingVertical: 70,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.13,
+    shadowRadius: 18,
+  },
+  queueEmptyIcon: {
+    alignItems: "center",
+    backgroundColor: "#e6fff7",
+    borderRadius: 20,
+    height: 70,
+    justifyContent: "center",
+    marginBottom: 26,
+    width: 70,
+  },
+  queueEmptyIconText: {
+    ...typography.emphasis,
+    color: "#159b89",
+    fontSize: 30,
+  },
+  queueEmptyText: {
+    ...typography.bodySmall,
+    color: "#7f8f8c",
+    textAlign: "center",
+  },
+  queueEmptyTitle: {
+    ...typography.section,
+    color: "#173f3c",
+    marginBottom: 12,
+  },
+  quickButton: {
+    backgroundColor: "#ecfeff",
+    borderColor: "#bae6fd",
+    borderRadius: 8,
+    borderWidth: 1,
+    flexBasis: "48%",
+    flexGrow: 1,
+    padding: 14,
+  },
+  quickGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: hsx(18),
+  },
+  quickText: {
+    ...typography.button,
+    color: "#155e75",
+  },
+  secondaryButton: {
+    alignItems: "center",
+    backgroundColor: "#e0f2f1",
+    borderRadius: 8,
+    flex: 1,
+    paddingVertical: 11,
+  },
+  secondaryText: {
+    ...typography.button,
+    color: "#0f766e",
+  },
+  sectionTitle: {
+    ...typography.section,
+    color: "#0f172a",
+    marginBottom: 10,
+    marginTop: 6,
+  },
+  segment: {
+    backgroundColor: "#f1f5f9",
+    borderRadius: 8,
+    flexDirection: "row",
+    marginBottom: 12,
+    padding: 4,
+  },
+  segmentActive: {
+    backgroundColor: "#0f766e",
+  },
+  segmentItem: {
+    alignItems: "center",
+    borderRadius: 8,
+    flex: 1,
+    paddingVertical: 10,
+  },
+  segmentText: {
+    ...typography.button,
+    color: "#64748b",
+  },
+  segmentTextActive: {
+    color: "#ffffff",
+  },
+  serviceGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 20,
+  },
+  serviceActive: {
+    backgroundColor: "#0f8f82",
+    borderColor: "#0f8f82",
+  },
+  serviceButton: {
+    backgroundColor: "transparent",
+    borderColor: "#d5e2df",
+    borderRadius: 9,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  serviceText: {
+    ...typography.buttonSmall,
+    fontSize: 14,
+    lineHeight: 20,
+    width: "100%",
+    color: "#365c52",
+    textAlign: "center",
+  },
+  serviceTextActive: {
+    color: "#ffffff",
+  },
+  stat: {
+    backgroundColor: "#ffffff",
+    borderColor: "#d9eee9",
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    padding: 13,
+  },
+  statLabel: {
+    ...typography.bodySmall,
+    color: "#64748b",
+  },
+  statsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 12,
+  },
+  statValue: {
+    ...typography.headingSmall,
+    color: "#0f766e",
+  },
+  textArea: {
+    minHeight: 88,
+    paddingTop: 11,
+    textAlignVertical: "top",
+  },
+  timeButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#dce8e5",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexBasis: "30.8%",
+    flexGrow: 1,
+    justifyContent: "center",
+    minHeight: 56,
+    paddingHorizontal: 8,
+  },
+  timeButtonActive: {
+    backgroundColor: "#e9fff8",
+    borderColor: "#18a999",
+  },
+  timeGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 9,
+    marginBottom: 16,
+  },
+  timeText: {
+    ...typography.buttonSmall,
+    color: "#7a8d89",
+  },
+  timeTextActive: {
+    color: "#0f766e",
+  },
+  topBar: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderBottomColor: "#d9eee9",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 16,
+  },
+  topTitle: {
+    ...typography.heading,
+    ...typography.appBarFont,
+    color: "#0f172a",
+  },
+  twoCols: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  authBrandSmall: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#8b1e2d",
+    fontSize: 11,
+    letterSpacing: 2,
+    marginBottom: 14,
+    textAlign: "center",
+  },
+  avatar: {
+    flexShrink: 0,
+    alignItems: "center",
+    backgroundColor: "transparent",
+    height: homeAvatarSize,
+    justifyContent: "center",
+    width: homeAvatarSize,
+  },
+  avatarImage: {
+    height: "100%",
+    width: "100%",
+  },
+  avatarText: {
+    ...typography.headingSmall,
+    fontSize: 26,
+    lineHeight: 32,
+    includeFontPadding: false,
+    textAlign: "center",
+    color: "#0f8f82",
+  },
+  blueIcon: {
+    backgroundColor: "#e8f6ff",
+  },
+  botAvatar: {
+    alignItems: "center",
+    backgroundColor: "#dcfce7",
+    borderRadius: 8,
+    height: 28,
+    justifyContent: "center",
+    marginRight: 8,
+    width: 28,
+  },
+  botAvatarText: {
+    ...typography.bodySmall,
+    color: "#16a34a",
+  },
+  botBubble: {
+    backgroundColor: "#12b76a",
+    borderRadius: 8,
+    maxWidth: "78%",
+    padding: 10,
+  },
+  botLine: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    marginBottom: 12,
+  },
+  botText: {
+    ...typography.body,
+    color: "#ffffff",
+  },
+  cameraDot: {
+    alignItems: "center",
+    backgroundColor: "#39bfa7",
+    borderColor: "#ffffff",
+    borderRadius: 8,
+    borderWidth: 2,
+    bottom: -2,
+    height: 24,
+    justifyContent: "center",
+    position: "absolute",
+    right: -2,
+    width: 24,
+  },
+  cameraDotText: {
+    ...typography.bodySmall,
+    color: "#ffffff",
+  },
+  careCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 24,
+    marginBottom: 20,
+    overflow: "hidden",
+    paddingBottom: 18,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    position: "relative",
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 10, width: 0 },
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    width: "100%",
+    elevation: 10,
+  },
+  careIcon: {
+    alignItems: "center",
+    backgroundColor: "#d9fbef",
+    borderRadius: Math.round(homeCareIconSize * 0.24),
+    height: homeCareIconSize,
+    justifyContent: "center",
+    marginBottom: 10,
+    width: homeCareIconSize,
+    shadowColor: "#0f766e",
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 9,
+    elevation: 3,
+  },
+  careIconText: {
+    ...typography.emphasis,
+    color: "#208f7d",
+    fontSize: 29,
+  },
+  careItem: {
+    alignItems: "center",
+    flex: 1,
+    justifyContent: "flex-start",
+    minHeight: Math.round(clamp(homeCardWidth * 0.27, 96, 118)),
+    minWidth: 0,
+    paddingHorizontal: 8,
+  },
+  careSplit: {
+    alignItems: "center",
+    flexDirection: "row",
+    marginTop: 16,
+  },
+  careTitle: {
+    ...typography.sectionLarge,
+    color: "#173f3c",
+    maxWidth: "100%",
+  },
+  careKicker: {
+    ...typography.bodySmall,
+    color: "#0f8f82",
+    letterSpacing: 2,
+    marginBottom: 8,
+    textTransform: "uppercase",
+  },
+  careLabel: {
+    ...typography.bodySmall,
+    color: "#7f9c98",
+    textAlign: "center",
+  },
+  careValue: {
+    ...typography.body,
+    color: "#173f3c",
+    marginTop: 4,
+    minHeight: 40,
+    textAlign: "center",
+  },
+  chatBack: {
+    ...typography.button,
+    color: "#ffffff",
+  },
+  chatBody: {
+    backgroundColor: "#ffffff",
+    flex: 1,
+    padding: 14,
+  },
+  chatInput: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderTopColor: "#e2e8f0",
+    borderTopWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 12,
+  },
+  chatMenu: {
+    ...typography.button,
+    color: "#ffffff",
+  },
+  chatName: {
+    ...typography.body,
+    color: "#ffffff",
+  },
+  chatPlaceholder: {
+    color: "#94a3b8",
+  },
+  chatSend: {
+    ...typography.button,
+    color: "#12b76a",
+  },
+  chatShell: {
+    backgroundColor: "#ffffff",
+    borderRadius: 8,
+    minHeight: 620,
+    overflow: "hidden",
+  },
+  chatSub: {
+    ...typography.bodySmall,
+    color: "#d1fae5",
+  },
+  chatTop: {
+    alignItems: "center",
+    backgroundColor: "#12b76a",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 56,
+    paddingHorizontal: 14,
+  },
+  assistantScreen: {
+    backgroundColor: "#ffffff",
+    borderRadius: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    width: "100%",
+  },
+  assistantHeader: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderBottomColor: "#dddddd",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    minHeight: tawkHeaderHeight,
+    paddingHorizontal: 16,
+    borderColor: "#dddddd",
+  },
+  assistantBackButton: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderRadius: 0,
+    height: 44,
+    justifyContent: "center",
+    marginRight: 0,
+    width: 44,
+    borderWidth: 2,
+    borderColor: "#171717",
+  },
+  assistantHeaderAvatar: {
+    alignItems: "center",
+    backgroundColor: "#18b6a8",
+    borderRadius: 17,
+    height: 34,
+    justifyContent: "center",
+    marginRight: 10,
+    width: 34,
+  },
+  assistantHeaderCopy: {
+    flex: 1,
+    flexShrink: 1,
+  },
+  assistantHeaderSubtitle: {
+    ...typography.bodySmall,
+    color: "#666666",
+    marginTop: 2,
+  },
+  assistantHeaderTitle: {
+    ...typography.section,
+    ...typography.appBarFont,
+    color: "#171717",
+  },
+  assistantBody: {
+    backgroundColor: "#ffffff",
+    flexGrow: 1,
+    minHeight: 0,
+    overflow: "hidden",
+    width: "100%",
+  },
+  humanSupportBody: {
+    backgroundColor: "#ffffff",
+    flexGrow: 1,
+    minHeight: 0,
+    overflow: "hidden",
+    width: "100%",
+  },
+  humanSupportNotice: {
+    backgroundColor: "#e8fff8",
+    borderBottomColor: "#d9eee9",
+    borderBottomWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  humanSupportNoticeText: {
+    ...typography.bodySmall,
+    color: "#607d78",
+    marginTop: 5,
+  },
+  humanSupportNoticeTitle: {
+    ...typography.section,
+    color: "#173f3c",
+  },
+  tawkBackButton: {
+    alignItems: "center",
+    backgroundColor: "#e8fff8",
+    borderRadius: 17,
+    height: 34,
+    justifyContent: "center",
+    marginRight: 10,
+    width: 34,
+  },
+  assistantActionButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#dddddd",
+    borderRadius: 0,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  assistantActionPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.98 }],
+  },
+  assistantActionText: {
+    ...typography.button,
+    color: "#202020",
+    textAlign: "center",
+  },
+  assistantActionWrap: {
+    alignItems: "stretch",
+    flexDirection: "column",
+    flexWrap: "nowrap",
+    gap: 10,
+    marginTop: 8,
+    maxWidth: "100%",
+    width: "100%",
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#e2e2e2",
+    borderRadius: 0,
+  },
+  assistantBubble: {
+    backgroundColor: "#ffffff",
+    borderColor: "#e2e2e2",
+    borderRadius: 0,
+    borderTopLeftRadius: 0,
+    borderWidth: 1,
+    maxWidth: "100%",
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+  },
+  assistantComposer: {
+    alignItems: "flex-end",
+    backgroundColor: "#ffffff",
+    borderTopColor: "#d9eee9",
+    borderTopWidth: 1,
+    flexDirection: "row",
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  assistantInput: {
+    ...typography.input,
+    backgroundColor: "#ffffff",
+    borderColor: "#d2f1eb",
+    borderRadius: 0,
+    borderWidth: 0,
+    color: "#123b37",
+    flex: 1,
+    maxHeight: 92,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    textAlignVertical: "top",
+  },
+  assistantLiveDot: {
+    backgroundColor: "#16c784",
+    borderRadius: 4,
+    height: 8,
+    marginRight: 5,
+    width: 8,
+  },
+  assistantLivePill: {
+    alignItems: "center",
+    backgroundColor: "#e8fff8",
+    borderRadius: 999,
+    flexDirection: "row",
+    marginLeft: "auto",
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  assistantLiveText: {
+    ...typography.bodySmall,
+    color: "#0f766e",
+  },
+  assistantMessageText: {
+    ...typography.body,
+    color: "#282828",
+  },
+  assistantMessageWrap: {
+    alignItems: "flex-start",
+    marginBottom: 12,
+  },
+  assistantBotMessageWrap: {
+    paddingLeft: 46,
+  },
+  assistantMessageAvatar: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+  },
+  assistantProfileImage: {
+    width: 40,
+    height: 40,
+    marginRight: 10,
+  },
+  assistantPatientName: {
+    ...typography.emphasis,
+
+  },
+  assistantTimestamp: {
+    ...typography.bodySmall,
+    color: "#737373",
+    marginTop: 6,
+    marginHorizontal: 2,
+  },
+  assistantTopicsLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingLeft: 46,
+    paddingVertical: 12,
+  },
+  assistantMessages: {
+    backgroundColor: "#ffffff",
+    flex: 1,
+  },
+  assistantMessagesContent: {
+    paddingBottom: 12,
+    paddingHorizontal: 12,
+    paddingTop: 14,
+  },
+  assistantPatientBubble: {
+    backgroundColor: "#ffffff",
+    borderColor: "#dddddd",
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    maxWidth: "88%",
+  },
+  assistantPatientText: {
+    color: "#282828",
+  },
+  assistantPatientWrap: {
+    alignItems: "flex-end",
+  },
+  assistantSendButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderRadius: 0,
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+    borderColor: "#dddddd",
+    borderWidth: 0,
+  },
+  assistantSendButtonDisabled: {
+    backgroundColor: "#ffffff",
+    borderColor: "#dddddd",
+  },
+  assistantShell: {
+    backgroundColor: "#ffffff",
+  },
+  assistantStaffButton: {
+    backgroundColor: "#ffffff",
+    borderColor: "#dddddd",
+  },
+  assistantStaffButtonText: {
+    color: "#202020",
+  },
+  assistantSystemBubble: {
+    alignSelf: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#dbeeea",
+    borderRadius: 0,
+    maxWidth: "92%",
+  },
+  assistantSystemText: {
+    ...typography.bodySmall,
+    color: "#526f6a",
+    textAlign: "center",
+  },
+  tawkError: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 28,
+  },
+  tawkErrorText: {
+    ...typography.bodySmall,
+    color: "#64748b",
+    marginTop: 8,
+    textAlign: "center",
+  },
+  tawkErrorTitle: {
+    ...typography.section,
+    color: "#173f3c",
+    marginTop: 16,
+  },
+  tawkHeader: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderBottomColor: "#d9eee9",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    minHeight: tawkHeaderHeight,
+    paddingHorizontal: 16,
+  },
+  tawkHeaderCopy: {
+    flexShrink: 1,
+  },
+  tawkLoading: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.92)",
+    bottom: 0,
+    justifyContent: "center",
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  tawkLoadingText: {
+    ...typography.bodySmall,
+    color: "#607d78",
+    marginTop: 12,
+  },
+  tawkRetryButton: {
+    alignItems: "center",
+    backgroundColor: "#18b6a8",
+    borderRadius: 18,
+    marginTop: 20,
+    minHeight: 46,
+    justifyContent: "center",
+    paddingHorizontal: 28,
+  },
+  tawkRetryText: {
+    ...typography.button,
+    color: "#ffffff",
+  },
+  tawkModalRoot: {
+    flex: 1,
+  },
+  tawkBubblePanel: {
+    backgroundColor: "#ffffff",
+    borderColor: "#cbf2e9",
+    borderRadius: 0,
+    borderWidth: 1,
+    overflow: "hidden",
+    position: "absolute",
+    right: tawkBubbleSideInset,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 12, width: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 22,
+    width: tawkBubbleWidth,
+    zIndex: 30,
+    elevation: 20,
+  },
+  tawkScreen: {
+    backgroundColor: "#ffffff",
+    borderRadius: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    shadowColor: "transparent",
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    width: "100%",
+    elevation: 0,
+  },
+  tawkSubtitle: {
+    ...typography.bodySmall,
+    color: "#6f8782",
+    marginTop: 2,
+  },
+  tawkTitle: {
+    ...typography.section,
+    ...typography.appBarFont,
+    color: "#173f3c",
+  },
+  tawkWebView: {
+    backgroundColor: "#ffffff",
+    flex: 1,
+  },
+  tawkWebViewShell: {
+    backgroundColor: "#ffffff",
+    flexGrow: 1,
+    overflow: "hidden",
+    width: "100%",
+  },
+  typingBubble: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#d9eee9",
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  typingDot: {
+    backgroundColor: "#7fb6ae",
+    borderRadius: 3,
+    height: 6,
+    width: 6,
+  },
+  typingRow: {
+    alignItems: "flex-start",
+    marginBottom: 12,
+  },
+  divider: {
+    backgroundColor: "#e2e8f0",
+    height: Math.round(clamp(homeCardWidth * 0.32, 110, 136)),
+    width: Math.max(1, hsx(2)),
+  },
+  floatingChat: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderRadius: 42,
+    bottom: 108,
+    height: 86,
+    justifyContent: "center",
+    position: "absolute",
+    right: 10,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 6, width: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    width: 86,
+  },
+  floatingChatImage: {
+    height: 86,
+    width: 86,
+  },
+  floatingChatText: {
+    ...typography.emphasis,
+    color: "#ffffff",
+    fontSize: 22,
+  },
+  greenDot: {
+    flexShrink: 0,
+    backgroundColor: "#119985",
+    borderRadius: 5,
+    height: 10,
+    marginRight: 10,
+    width: 10,
+  },
+  closedDot: { backgroundColor: "#94a3b8", borderRadius: 5, height: 10, width: 10 },
+  greetingCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  greetingMuted: {
+    ...typography.bodySmall,
+    color: "#52756f",
+  },
+  greetingName: {
+    ...typography.heading,
+    color: "#173f3c",
+    fontSize: 24,
+    lineHeight: 31,
+  },
+  greetingRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 0,
+    minHeight: Math.round(homeGreetingArtworkSize * 0.72),
+    overflow: "hidden",
+    position: "relative",
+    width: "100%",
+  },
+  greetingRowCompact: { marginBottom: 0, minHeight: 78 },
+  homeMedicalDecor: {
+    height: homeGreetingArtworkSize,
+    position: "absolute",
+    right: 0,
+    top: -4,
+    width: homeGreetingArtworkSize,
+    zIndex: 0,
+  },
+  homeMedicalDecorCompact: { height: 116, width: 116 },
+  homeMedicalDecorImage: { height: "100%", opacity: 0.55, width: "100%" },
+  homeAvatarCompact: { height: 54, width: 54 },
+  headerActions: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 9,
+    marginLeft: "auto",
+  },
+  headerActionButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#bde5db",
+    borderRadius: 14,
+    borderWidth: 1,
+    height: homeHeaderButtonSize,
+    justifyContent: "center",
+    position: "relative",
+    width: homeHeaderButtonSize,
+  },
+  headerIcon: {
+    ...typography.emphasis,
+    backgroundColor: "#ffffff",
+    borderColor: "#dcefeb",
+    borderRadius: 20,
+    borderWidth: 1,
+    color: "#0f766e",
+    fontSize: 26,
+    minHeight: 62,
+    minWidth: 62,
+    overflow: "hidden",
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    textAlign: "center",
+  },
+  headerLogoImage: {
+    height: homeHeaderLogoHeight,
+    maxWidth: "58%",
+    width: homeHeaderLogoWidth,
+  },
+  headerHelpButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#bde5db",
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    height: homeHeaderButtonSize,
+    justifyContent: "center",
+    minWidth: homeHeaderHelpWidth,
+    paddingHorizontal: 14,
+  },
+  headerHelpText: {
+    ...typography.button,
+    color: "#0f8f82",
+  },
+  helpCard: {
+    backgroundColor: "#ffffff",
+    borderColor: "#d5e9e2",
+    borderWidth: 1,
+    borderRadius: 22,
+    minHeight: homeHelpCardHeight,
+    marginRight: helpCardGap,
+    overflow: "hidden",
+    padding: 18,
+    position: "relative",
+    width: helpCardWidth,
+  },
+  helpCardLast: {
+    marginRight: 0,
+  },
+  helpCardGhostIcon: {
+    bottom: -18,
+    opacity: 1,
+    position: "absolute",
+    right: -18,
+  },
+  helpCardIcon: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.68)",
+    borderRadius: 17,
+    height: homeHelpCardIconSize,
+    justifyContent: "center",
+    marginBottom: 18,
+    width: homeHelpCardIconSize,
+  },
+  helpCardIconText: {
+    ...typography.emphasis,
+    color: "#168675",
+    fontSize: 22,
+  },
+  helpCardText: {
+    ...typography.bodySmall,
+    color: "#33504b",
+    marginTop: 4,
+  },
+  helpCardTitle: {
+    ...typography.section,
+    color: "#173f3c",
+  },
+  helpCarousel: {
+    width: "100%",
+  },
+  helpSectionRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
+  helpSectionText: {
+    flex: 1,
+    paddingRight: 14,
+  },
+  viewAllPill: {
+    alignItems: "center",
+    flexDirection: "row",
+    paddingTop: 5,
+  },
+  viewAllText: {
+    ...typography.button,
+    color: "#168675",
+  },
+  helpPill: {
+    ...typography.body,
+    backgroundColor: "#ffffff",
+    borderColor: "#dcefeb",
+    borderRadius: 20,
+    borderWidth: 1,
+    color: "#0f766e",
+    minHeight: 62,
+    overflow: "hidden",
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+  },
+  homeHeader: {
+    alignItems: "center",
+    borderBottomColor: "#a9dfd3",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    marginBottom: 14,
+    marginTop: 4,
+    paddingBottom: 10,
+    width: "100%",
+  },
+  homeHeaderCompact: { marginBottom: 10, paddingBottom: 8 },
+  homeScreen: {
+    alignSelf: "center",
+    maxWidth: 560,
+    width: homeCardWidth,
+  },
+  notificationDot: {
+    backgroundColor: "#ef4444",
+    borderColor: "#ffffff",
+    borderRadius: 11,
+    borderWidth: 2,
+    height: 22,
+    minWidth: 22,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "absolute",
+    right: -4,
+    top: -4,
+  },
+  notificationBadgeText: {
+    ...typography.semibold,
+    color: "#ffffff",
+    fontSize: 10,
+    lineHeight: 14,
+    includeFontPadding: false,
+    textAlign: "center",
+  },
+  notificationActionButton: {
+    alignItems: "center",
+    backgroundColor: "#ecfdf5",
+    borderColor: "#bceee5",
+    borderRadius: 17,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 14,
+  },
+  notificationActionDisabled: {
+    opacity: 0.45,
+  },
+  notificationActionPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.985 }],
+  },
+  notificationActionText: {
+    ...typography.button,
+    color: "#0f766e",
+  },
+  notificationAppPage: {
+    backgroundColor: "#ffffff",
+  },
+  notificationActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 14,
+  },
+  notificationBackButton: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderRadius: 16,
+    height: 38,
+    justifyContent: "center",
+    marginRight: 8,
+    width: 38,
+  },
+  notificationBackButtonPressed: {
+    opacity: 0.55,
+  },
+  notificationCard: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#d7f0e9",
+    borderRadius: 22,
+    borderWidth: 1,
+    flexDirection: "row",
+    marginBottom: 13,
+    minHeight: 102,
+    overflow: "hidden",
+    paddingHorizontal: 16,
+    paddingLeft: 18,
+    paddingVertical: 15,
+    position: "relative",
+    shadowColor: "#0f766e",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 3,
+  },
+  notificationCardAccent: {
+    bottom: 16,
+    borderRadius: 999,
+    left: 0,
+    position: "absolute",
+    top: 16,
+    width: 5,
+  },
+  notificationCardPressed: {
+    opacity: 0.74,
+    transform: [{ scale: 0.995 }],
+  },
+  notificationCardTitle: {
+    ...typography.section,
+    color: "#082f2c",
+    flex: 1,
+  },
+  notificationCategoryChip: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.68)",
+    borderColor: "rgba(15,143,130,0.12)",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    minHeight: 46,
+    paddingHorizontal: 10,
+    paddingRight: 12,
+  },
+  notificationCategoryChipSelected: {
+    backgroundColor: "#ffffff",
+    borderColor: "#96e8dc",
+    shadowColor: "#0f766e",
+    shadowOffset: { height: 5, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  notificationCategoryCount: {
+    alignItems: "center",
+    backgroundColor: "#dff7ef",
+    borderRadius: 999,
+    justifyContent: "center",
+    marginLeft: 8,
+    minWidth: 24,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  notificationCategoryCountSelected: {
+    backgroundColor: "#0f8f82",
+  },
+  notificationCategoryCountText: {
+    ...typography.bodySmall,
+    color: "#0f766e",
+  },
+  notificationCategoryCountTextSelected: {
+    color: "#ffffff",
+  },
+  notificationCategoryIcon: {
+    alignItems: "center",
+    borderRadius: 15,
+    height: 30,
+    justifyContent: "center",
+    marginRight: 8,
+    width: 30,
+  },
+  notificationCategoryList: {
+    gap: 10,
+    paddingRight: 8,
+    paddingVertical: 18,
+  },
+  notificationCategoryText: {
+    ...typography.buttonSmall,
+    color: "#476660",
+    textAlign: "center",
+  },
+  notificationCategoryTextSelected: {
+    ...typography.semibold,
+    color: "#082f2c",
+  },
+  notificationCategoryTag: {
+    ...typography.bodySmall,
+
+  },
+  notificationChevron: {
+    marginLeft: 10,
+  },
+  notificationCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  notificationContent: {
+    backgroundColor: "#ffffff",
+    paddingHorizontal: 0,
+    paddingTop: Math.round(clamp(SCREEN.height * 0.01, 8, 14)),
+  },
+  privacyPolicyContent: {
+    backgroundColor: "#ffffff",
+    flexGrow: 1,
+    padding: 0,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+  },
+  notificationDangerAction: {
+    backgroundColor: "#fff7f7",
+    borderColor: "#fed7d7",
+  },
+  notificationDangerText: {
+    ...typography.button,
+    color: "#dc2626",
+  },
+  notificationEmptyCopy: {
+    ...typography.body,
+    color: "#8c949b",
+    textAlign: "center",
+  },
+  notificationEmptyIcon: {
+    alignItems: "center",
+    backgroundColor: "#f2f5f6",
+    borderRadius: 24,
+    height: 56,
+    justifyContent: "center",
+    marginBottom: 18,
+    width: 56,
+  },
+  notificationEmptyPanel: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 32,
+    shadowColor: "#000000",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.07,
+    shadowRadius: 16,
+    width: "100%",
+    elevation: 3,
+  },
+  notificationEmptyState: {
+    alignItems: "center",
+    paddingHorizontal: 28,
+    paddingTop: Math.round(clamp(SCREEN.height * 0.1, 72, 120)),
+  },
+  notificationEmptyTitle: {
+    ...typography.section,
+    color: "#2f3439",
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  notificationHero: {
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    marginBottom: 0,
+    paddingTop: 10,
+    shadowColor: "transparent",
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  notificationHeroTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "flex-start",
+    marginBottom: 34,
+    minHeight: 44,
+  },
+  patientSectionHeader: {
+    backgroundColor: "#ffffff",
+    borderBottomColor: "#d9e5e1",
+    borderBottomWidth: 1,
+  },
+  mintSectionHeader: {
+    backgroundColor: "#c9f7e9",
+    borderBottomColor: "transparent",
+    borderBottomWidth: 0,
+  },
+  notificationHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    minHeight: 54,
+    paddingHorizontal: Math.round(clamp(SCREEN.width * 0.043, 16, 20)),
+    paddingTop: 2,
+  },
+  recordLandingHeader: { alignItems: "flex-start", minHeight: 108, paddingRight: 80, paddingTop: 8, position: "relative" },
+  recordLandingHeaderTitle: { flex: 1, fontSize: 24, lineHeight: 32, marginTop: 3, minWidth: 0 },
+  recordHeaderArt: { height: 96, position: "absolute", right: 4, top: 12, width: 96 },
+  recordHeaderArtImage: { height: "100%", opacity: 0.65, width: "100%" },
+  notificationMailboxCard: {
+    backgroundColor: "#ffffff",
+    borderColor: "#f1f2f4",
+    borderRadius: 10,
+    borderWidth: 1,
+    minHeight: 154,
+    overflow: "hidden",
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    position: "relative",
+    shadowColor: "#000000",
+    shadowOffset: { height: 7, width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    width: "47%",
+    elevation: 4,
+  },
+  notificationMailboxCardSelected: {
+    borderColor: "#aeece4",
+    shadowColor: "#0f8f82",
+    shadowOpacity: 0.12,
+  },
+  notificationMailboxCount: {
+    alignItems: "center",
+    backgroundColor: "#f2f5f5",
+    borderRadius: 999,
+    justifyContent: "center",
+    minWidth: 25,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    position: "absolute",
+    right: 12,
+    top: 12,
+  },
+  notificationMailboxCountSelected: {
+    backgroundColor: "#0f8f82",
+  },
+  notificationMailboxCountText: {
+    ...typography.bodySmall,
+    color: "#7d8588",
+  },
+  notificationMailboxCountTextSelected: {
+    color: "#ffffff",
+  },
+  notificationMailboxDescription: {
+    ...typography.bodySmall,
+    color: "#8a8f95",
+    marginTop: 7,
+  },
+  notificationMailboxGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 16,
+    justifyContent: "space-between",
+  },
+  notificationMailboxIcon: {
+    alignItems: "center",
+    borderRadius: 9,
+    height: 38,
+    justifyContent: "center",
+    marginBottom: 18,
+    width: 38,
+  },
+  notificationMailboxTitle: {
+    ...typography.section,
+    color: "#54575d",
+  },
+  notificationMailboxTitleSelected: {
+    color: "#123b38",
+  },
+  notificationIconCircle: {
+    alignItems: "center",
+    borderRadius: 18,
+    height: 48,
+    justifyContent: "center",
+    marginRight: 13,
+    width: 48,
+  },
+  notificationMessage: {
+    ...typography.bodySmall,
+    color: "#476660",
+    marginTop: 5,
+  },
+  notificationMetaDot: {
+    backgroundColor: "#a6c7c1",
+    borderRadius: 2,
+    height: 4,
+    width: 4,
+  },
+  notificationMetaRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 7,
+    marginTop: 9,
+  },
+  notificationClearIconButton: {
+    alignItems: "center",
+    borderRadius: 18,
+    height: 34,
+    justifyContent: "center",
+    marginLeft: 6,
+    width: 34,
+  },
+  notificationMarkButton: {
+    borderRadius: 12,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  notificationRecentList: {
+    backgroundColor: "#ffffff",
+    borderRadius: 0,
+    borderWidth: 0,
+    overflow: "hidden",
+    shadowColor: "transparent",
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  notificationRowTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  notificationScreen: {
+    alignSelf: "center",
+    backgroundColor: "#ffffff",
+    maxWidth: 560,
+    minHeight: SCREEN.height * 0.8,
+    paddingBottom: 18,
+    width: "100%",
+  },
+  notificationSectionMeta: {
+    ...typography.body,
+    color: "#2563eb",
+  },
+  notificationSectionMetaDisabled: {
+    color: "#a8b0b7",
+  },
+  notificationSectionRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 46,
+    paddingHorizontal: Math.round(clamp(SCREEN.width * 0.043, 16, 20)),
+    paddingTop: Math.round(clamp(SCREEN.height * 0.018, 14, 22)),
+  },
+  notificationSectionDivider: {
+    backgroundColor: "#eef0f2",
+    height: StyleSheet.hairlineWidth,
+    marginTop: 10,
+    width: "100%",
+  },
+  notificationSectionTitle: {
+    ...typography.section,
+    color: "#2f3439",
+    flex: 1,
+    paddingRight: 12,
+  },
+  notificationSectionActions: {
+    alignItems: "center",
+    flexDirection: "row",
+  },
+  notificationTime: {
+    ...typography.bodySmall,
+    color: "#809f99",
+  },
+  notificationTitle: {
+    ...typography.heading,
+    ...typography.appBarFont,
+    color: "#111827",
+    flexShrink: 1,
+  },
+  privacyPolicyHeaderTitle: {
+    color: "#111827",
+  },
+  smpeHeaderTitle: { fontSize: 18, lineHeight: 24 },
+  appointmentScheduleHeaderTitle: { fontSize: 22, lineHeight: 30, minWidth: 0 },
+  notificationUnreadCard: {
+    borderColor: "#99f6e4",
+    shadowOpacity: 0.12,
+  },
+  notificationUnreadPill: {
+    alignItems: "center",
+    backgroundColor: "#14b8a6",
+    borderRadius: 999,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  notificationUnreadPillText: {
+    ...typography.bodySmall,
+    color: "#ffffff",
+  },
+  notificationUpdateCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  notificationUpdateIcon: {
+    alignItems: "center",
+    borderRadius: 13,
+    height: Math.round(clamp(SCREEN.width * 0.102, 38, 42)),
+    justifyContent: "center",
+    marginRight: Math.round(clamp(SCREEN.width * 0.033, 12, 14)),
+    position: "relative",
+    width: Math.round(clamp(SCREEN.width * 0.102, 38, 42)),
+  },
+  notificationUpdateMessage: {
+    ...typography.body,
+    color: "#8c949b",
+    marginTop: 4,
+  },
+  notificationUpdateRow: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderBottomColor: "#eef0f2",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    minHeight: Math.round(clamp(SCREEN.height * 0.055, 80, 90)),
+    paddingHorizontal: Math.round(clamp(SCREEN.width * 0.043, 16, 20)),
+    paddingVertical: 14,
+  },
+  notificationUpdateRowPressed: {
+    backgroundColor: "#f7fbff",
+  },
+  notificationUpdateRowUnread: {
+    backgroundColor: "#ffffff",
+  },
+  notificationUpdateTime: {
+    ...typography.body,
+    color: "#a3a9af",
+    marginLeft: 8,
+    minWidth: 58,
+    textAlign: "right",
+  },
+  notificationUpdateTitle: {
+    ...typography.section,
+    color: "#40464d",
+    flex: 1,
+  },
+  notificationUpdateTitleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    minWidth: 0,
+  },
+  notificationUpdateTitleUnread: {
+    ...typography.semibold,
+    color: "#252a31",
+  },
+  notificationUpdateUnreadDot: {
+    backgroundColor: "#ef4444",
+    borderColor: "#ffffff",
+    borderRadius: 5,
+    borderWidth: 1,
+    height: 10,
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+  },
+  menuRow: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.96)",
+    flexDirection: "row",
+    minHeight: 60,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+  },
+  menuRowTrailing: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 9,
+  },
+  menuAttentionDot: {
+    backgroundColor: "#d92d20",
+    borderRadius: 5,
+    height: 10,
+    width: 10,
+  },
+  menuRowDivider: {
+    borderBottomColor: "#e7f3ef",
+    borderBottomWidth: 1,
+  },
+  menuRowPressed: {
+    opacity: 0.68,
+  },
+  menuText: {
+    ...typography.button,
+    color: "#082f2c",
+    flex: 1,
+  },
+  miniLogo: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#dcefeb",
+    borderRadius: 18,
+    borderWidth: 1,
+    height: 62,
+    justifyContent: "center",
+    marginRight: 14,
+    overflow: "hidden",
+    width: 62,
+  },
+  miniLogoImage: {
+    height: 54,
+    width: 54,
+  },
+  miniLogoText: {
+    ...typography.semibold,
+    color: "#0f766e",
+  },
+  openPill: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#e9f8f3",
+    borderColor: "#a9ded2",
+    borderRadius: 22,
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    marginBottom: 18,
+    minHeight: 42,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    width: "100%",
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 4, width: 0 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  openPillCompact: { marginBottom: 10, paddingVertical: 8 },
+  openPillClosed: {
+    backgroundColor: "#f1f5f9",
+    borderColor: "#cbd5e1",
+  },
+  openText: {
+    ...typography.bodySmall,
+    color: "#0d695d",
+    flexShrink: 1,
+    minWidth: 0,
+    textAlign: "center",
+  },
+  openTextClosed: {
+    color: "#64748b",
+  },
+  otpInput: {
+    ...typography.headingSmall,
+    backgroundColor: "#ffffff",
+    borderColor: "#99f6e4",
+    borderRadius: 8,
+    borderWidth: 1,
+    color: "#0f766e",
+    letterSpacing: 10,
+    marginVertical: 16,
+    minHeight: 58,
+    textAlign: "center",
+  },
+  otpBox: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#d3e9e5",
+    borderRadius: sx(26),
+    borderWidth: Math.max(1, sx(2)),
+    height: sy(146),
+    justifyContent: "center",
+    shadowColor: "#0f172a",
+    shadowOffset: { height: sy(6), width: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: sf(10),
+    width: sx(96),
+  },
+  otpBoxActive: {
+    borderColor: "#159b89",
+    borderWidth: Math.max(2, sx(4)),
+  },
+  otpBoxRow: {
+    flexDirection: "row",
+    gap: sx(15),
+    justifyContent: "center",
+    marginBottom: sy(60),
+    marginTop: sy(48),
+  },
+  otpBoxText: {
+    color: "#173f3c",
+    fontSize: sf(44),
+    fontWeight: "600",
+    lineHeight: sy(56),
+  },
+  otpButton: {
+    marginTop: 0,
+    width: sx(704),
+  },
+  otpCard: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "rgba(246,255,252,0.9)",
+    borderColor: "rgba(255,255,255,0.95)",
+    borderRadius: sx(40),
+    borderWidth: Math.max(1, sx(1)),
+    minHeight: sy(1415),
+    paddingBottom: sy(48),
+    paddingHorizontal: sx(52),
+    paddingTop: sy(58),
+    shadowColor: "#0f172a",
+    shadowOffset: { height: sy(16), width: 0 },
+    shadowOpacity: 0.13,
+    shadowRadius: sf(24),
+    width: sx(812),
+  },
+  otpEmail: {
+    color: "#0c302d",
+    fontSize: sf(33),
+    fontWeight: "600",
+    lineHeight: sy(46),
+    marginTop: sy(18),
+    textAlign: "center",
+  },
+  otpExpires: {
+    color: "#0c302d",
+    fontSize: sf(33),
+    lineHeight: sy(48),
+    marginBottom: sy(46),
+    marginTop: 0,
+    textAlign: "center",
+  },
+  otpFooter: {
+    color: "#6e8782",
+    fontSize: sf(22),
+    fontWeight: "400",
+    lineHeight: sy(30),
+    marginTop: sy(48),
+    textAlign: "center",
+  },
+  otpHiddenInput: {
+    height: 1,
+    opacity: 0,
+    width: 1,
+  },
+  otpInstruction: {
+    color: "#0c302d",
+    fontSize: sf(31),
+    fontWeight: "400",
+    lineHeight: sy(46),
+    marginTop: sy(34),
+    textAlign: "center",
+  },
+  otpLogoImage: {
+    height: sy(135),
+    width: sx(538),
+  },
+  otpSender: {
+    color: "#6e8782",
+    fontSize: sf(27),
+    lineHeight: sy(42),
+    marginTop: sy(42),
+    textAlign: "center",
+  },
+  otpSuccess: {
+    color: "#159b89",
+    fontSize: sf(27),
+    lineHeight: sy(42),
+    marginBottom: sy(52),
+    textAlign: "center",
+  },
+  profileAppPage: {
+    backgroundColor: "#c9f7e9",
+  },
+  privacyPolicyAppPage: {
+    backgroundColor: "#ffffff",
+  },
+  privacyPolicyPage: {
+    backgroundColor: "#ffffff",
+    paddingBottom: 30,
+    paddingTop: 12,
+  },
+  privacyBrandRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 88,
+    marginBottom: 8,
+  },
+  privacyBrandLogo: {
+    flexShrink: 0,
+    height: 88,
+    width: 88,
+  },
+  privacyPolicyTitle: {
+    color: "#0f766e",
+    flex: 1,
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 24,
+    lineHeight: 32,
+    minWidth: 0,
+    textAlign: "left",
+  },
+  privacyPolicyLead: {
+    color: "#44516a",
+    fontFamily: "Inter_400Regular",
+    fontSize: 15,
+    lineHeight: 24,
+    marginTop: 7,
+  },
+  privacyPolicyRule: {
+    backgroundColor: "#d9dde5",
+    height: 1,
+    marginBottom: 28,
+    marginTop: 28,
+    width: "100%",
+  },
+  privacyPolicySection: {
+    marginBottom: 26,
+  },
+  privacySectionHeadingRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 10,
+  },
+  privacySectionBullet: {
+    backgroundColor: "#0f8f82",
+    borderRadius: 4,
+    height: 7,
+    marginTop: 8,
+    width: 7,
+  },
+  privacySectionHeading: {
+    color: "#0f766e",
+    flex: 1,
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: 16,
+    lineHeight: 24,
+    textTransform: "uppercase",
+  },
+  privacySectionBody: {
+    color: "#3f4b63",
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 23,
+    marginTop: 10,
+    paddingLeft: 17,
+  },
+  privacyListItem: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 9,
+    paddingLeft: 18,
+  },
+  privacyListBullet: {
+    backgroundColor: "#0f8f82",
+    borderRadius: 3,
+    height: 5,
+    marginTop: 8,
+    width: 5,
+  },
+  privacyListText: {
+    color: "#3f4b63",
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    flex: 1,
+    lineHeight: 22,
+  },
+  privacyUpdated: {
+    color: "#64748b",
+    fontFamily: "Inter_400Regular",
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 14,
+    paddingLeft: 17,
+  },
+  profileAvatar: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderRadius: profileAvatarSize / 2,
+    borderWidth: 0,
+    height: profileAvatarSize,
+    justifyContent: "center",
+    marginBottom: 18,
+    position: "relative",
+    shadowOpacity: 0,
+    width: profileAvatarSize,
+    elevation: 0,
+  },
+  profileAvatarImage: {
+    borderRadius: profileAvatarSize / 2,
+    height: "100%",
+    width: "100%",
+  },
+  profileAvatarText: {
+    ...typography.headingSmall,
+    color: "#082f2c",
+    fontSize: 34,
+    lineHeight: 42,
+  },
+  profilePhotoPressed: {
+    opacity: 0.82,
+  },
+  profilePhotoActions: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    justifyContent: "center",
+    marginTop: 16,
+  },
+  profilePhotoButton: {
+    alignItems: "center",
+    borderRadius: 18,
+    minHeight: 42,
+    minWidth: 116,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  profilePhotoButtonPressed: {
+    opacity: 0.72,
+  },
+  profilePhotoDangerButton: {
+    backgroundColor: "#fff1f2",
+    borderColor: "#fecdd3",
+    borderWidth: 1,
+  },
+  profilePhotoDangerText: {
+    ...typography.button,
+    color: "#dc2626",
+  },
+  profilePhotoLoading: {
+    alignItems: "center",
+    backgroundColor: "rgba(8, 47, 44, 0.42)",
+    borderRadius: profileAvatarSize / 2,
+    bottom: 0,
+    justifyContent: "center",
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  profilePhotoPrimaryButton: {
+    backgroundColor: "#18b6a8",
+  },
+  profilePhotoPrimaryText: {
+    ...typography.button,
+    color: "#ffffff",
+  },
+  profilePhotoSoftButton: {
+    backgroundColor: "#e8fff8",
+    borderColor: "#c8f3e8",
+    borderWidth: 1,
+  },
+  profilePhotoSavingButton: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  profilePhotoSoftText: {
+    ...typography.button,
+    color: "#0f8f82",
+  },
+  profileCameraBadge: {
+    alignItems: "center",
+    backgroundColor: "#0f8f82",
+    borderColor: "#ffffff",
+    borderRadius: profileCameraSize / 2,
+    borderWidth: 4,
+    bottom: 8,
+    height: profileCameraSize,
+    justifyContent: "center",
+    position: "absolute",
+    right: 4,
+    width: profileCameraSize,
+  },
+  profileHero: {
+    alignItems: "center",
+    paddingBottom: 32,
+    paddingHorizontal: 20,
+    paddingTop: 48,
+  },
+  profileMenuGroup: {
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderColor: "rgba(255,255,255,0.84)",
+    borderRadius: 24,
+    borderWidth: 1,
+    marginBottom: 26,
+    overflow: "hidden",
+    paddingHorizontal: 0,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 10, width: 0 },
+    shadowOpacity: 0.07,
+    shadowRadius: 20,
+    elevation: 4,
+  },
+  profileMobile: {
+    ...typography.body,
+    color: "#6b8f89",
+    marginTop: 10,
+    maxWidth: "100%",
+  },
+  profileName: {
+    ...typography.heading,
+    color: "#082f2c",
+    maxWidth: "100%",
+  },
+  profilePanel: {
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderColor: "rgba(255,255,255,0.84)",
+    borderRadius: 24,
+    borderWidth: 1,
+    marginBottom: 26,
+    padding: 20,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 10, width: 0 },
+    shadowOpacity: 0.07,
+    shadowRadius: 20,
+    elevation: 4,
+  },
+  profilePanelText: {
+    ...typography.body,
+    color: "#6b8f89",
+    marginTop: 8,
+  },
+  profilePanelTitle: {
+    ...typography.section,
+    color: "#082f2c",
+    marginBottom: 12,
+  },
+  profileContent: {
+    paddingHorizontal: Math.max(18, homeSideMargin),
+    paddingTop: 0,
+  },
+  profileDetailsAddressTitle: {
+    marginTop: 22,
+  },
+  profileDetailsHeader: {
+    marginBottom: 14,
+    paddingHorizontal: 0,
+  },
+  profileDetailsCard: {
+    backgroundColor: "transparent",
+    borderColor: "transparent",
+    borderRadius: 24,
+    borderWidth: 0,
+    marginBottom: 24,
+    padding: 0,
+    shadowColor: "transparent",
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  profileDetailsError: {
+    ...typography.bodySmall,
+    color: "#b42318",
+    marginTop: 12,
+  },
+  profileDetailsFieldError: {
+    ...typography.bodySmall,
+    color: "#b42318",
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
+  },
+  profileDetailsField: {
+    marginBottom: 14,
+  },
+  profileDetailsFloatingField: {
+    marginBottom: 14,
+    position: "relative",
+  },
+  profileDetailsFloatingInput: {
+    backgroundColor: "#ffffff",
+    borderColor: "#badfd6",
+    borderRadius: 12,
+    height: 60,
+    minHeight: 60,
+    paddingBottom: 4,
+    paddingTop: 24,
+    textAlignVertical: "top",
+  },
+  profileDetailsFloatingSelect: {
+    borderRadius: 12,
+    height: 60,
+    minHeight: 60,
+    paddingTop: 14,
+  },
+  profileDetailsFloatingLabel: {
+    color: "#5c7771",
+    lineHeight: 18,
+    paddingHorizontal: 1,
+    position: "absolute",
+    zIndex: 1,
+  },
+  profileDetailsFloatingLabelRaised: {
+    backgroundColor: "#ffffff",
+    color: "#0f766e",
+    paddingHorizontal: 3,
+  },
+  profileDetailsInputError: {
+    borderColor: "#d92d20",
+    borderWidth: 1.5,
+  },
+  profileDetailsLocationError: {
+    ...typography.bodySmall,
+    color: "#8a5a10",
+    lineHeight: 19,
+    marginTop: 8,
+  },
+  profileDetailsSaveButton: {
+    borderRadius: 12,
+    marginTop: 22,
+    minHeight: 56,
+    paddingVertical: 13,
+  },
+  profileDetailsModalPage: {
+    backgroundColor: "#c9f7e9",
+    flex: 1,
+  },
+  profileDetailsModalContent: {
+    paddingBottom: 36,
+    paddingTop: 14,
+  },
+  profileDetailsScreen: {
+    alignSelf: "center",
+    maxWidth: 560,
+    paddingBottom: 18,
+    width: "100%",
+  },
+  profileDetailsSectionTitle: {
+    ...typography.section,
+    color: "#082f2c",
+    marginBottom: 16,
+  },
+  profileDetailsSelect: {
+    alignItems: "center",
+    backgroundColor: "#f8fafc",
+    borderColor: "#cbd5e1",
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 52,
+    paddingHorizontal: 14,
+  },
+  profileDetailsSelectDisabled: {
+    backgroundColor: "#edf4f2",
+  },
+  profileDetailsSelectWhite: {
+    backgroundColor: "#ffffff",
+  },
+  profileDetailsSelectText: {
+    ...typography.input,
+    color: "#173f3c",
+    flex: 1,
+    marginRight: 8,
+  },
+  profileScreen: {
+    alignSelf: "center",
+    maxWidth: 560,
+    minHeight: SCREEN.height * 0.78,
+    width: "100%",
+  },
+  profileSection: {
+    ...typography.sectionLarge,
+    color: "#082f2c",
+    marginBottom: 13,
+    marginTop: 2,
+  },
+  profileLocationBackdrop: {
+    alignItems: "center",
+    backgroundColor: "rgba(8, 47, 44, 0.42)",
+    flex: 1,
+    justifyContent: "center",
+    padding: 20,
+  },
+  profileLocationClose: {
+    alignItems: "center",
+    backgroundColor: "#eef7f4",
+    borderRadius: 18,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
+  },
+  profileLocationEmpty: {
+    ...typography.bodySmall,
+    color: "#6b8f89",
+    paddingHorizontal: 12,
+    paddingVertical: 18,
+    textAlign: "center",
+  },
+  profileLocationHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  profileLocationList: {
+    marginTop: 12,
+    maxHeight: 400,
+  },
+  profileLocationLoadError: {
+    ...typography.bodySmall,
+    color: "#8a5a10",
+    padding: 10,
+  },
+  profileLocationManualButton: {
+    borderRadius: 12,
+    marginTop: 16,
+    minHeight: 50,
+    paddingVertical: 12,
+  },
+  profileLocationManualHint: {
+    ...typography.bodySmall,
+    color: "#6b8f89",
+    lineHeight: 20,
+  },
+  profileLocationManualLink: {
+    alignItems: "center",
+    borderColor: "#b7dcd3",
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 12,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 10,
+  },
+  profileLocationManualLinkText: {
+    ...typography.buttonSmall,
+    color: "#0f766e",
+  },
+  profileLocationManualWrap: {
+    paddingTop: 14,
+  },
+  profileLocationModal: {
+    backgroundColor: "#ffffff",
+    borderRadius: 22,
+    elevation: 10,
+    maxHeight: "84%",
+    maxWidth: 460,
+    padding: 18,
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 10, width: 0 },
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
+    width: "100%",
+  },
+  profileLocationOption: {
+    alignItems: "center",
+    borderBottomColor: "#e8f0ed",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 48,
+    paddingHorizontal: 8,
+  },
+  profileLocationOptionPressed: {
+    backgroundColor: "#effaf6",
+  },
+  profileLocationOptionText: {
+    ...typography.body,
+    color: "#173f3c",
+    flex: 1,
+  },
+  profileLocationSearch: {
+    ...typography.body,
+    backgroundColor: "#f8fafc",
+    borderColor: "#cbd5e1",
+    borderRadius: 12,
+    borderWidth: 1,
+    color: "#173f3c",
+    minHeight: 48,
+    paddingHorizontal: 12,
+  },
+  profileLocationTitle: {
+    ...typography.section,
+    color: "#082f2c",
+    flex: 1,
+    marginRight: 10,
+  },
+  themeDot: {
+    borderRadius: 11,
+    height: 22,
+    marginRight: 12,
+    width: 22,
+  },
+  themeDotBlue: {
+    backgroundColor: "#2563eb",
+  },
+  themeDotTeal: {
+    backgroundColor: "#18b6a8",
+  },
+  themePreviewRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    minHeight: 42,
+  },
+  rememberText: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    color: "#6f8782",
+    fontSize: sf(30),
+    lineHeight: sy(38),
+  },
+  rememberRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: sx(26),
+  },
+  rememberBox: {
+    alignItems: "center",
+    borderColor: "#63847f",
+    borderRadius: sx(2),
+    borderWidth: Math.max(1, sx(3)),
+    height: sx(38),
+    justifyContent: "center",
+    width: sx(38),
+  },
+  rememberBoxActive: {
+    backgroundColor: "#0f8f82",
+    borderColor: "#0f8f82",
+  },
+  resetIntro: {
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  recoveryKicker: {
+    fontFamily: "Poppins_500Medium",
+    fontWeight: "normal",
+    color: "#0f8f82",
+    fontSize: sf(27),
+    letterSpacing: sx(5),
+    lineHeight: sy(36),
+    marginBottom: sy(24),
+    textAlign: "center",
+  },
+  resetInfoCard: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#e7f8f6",
+    borderColor: "rgba(15, 143, 130, 0.08)",
+    borderRadius: sx(36),
+    borderWidth: Math.max(1, sx(1)),
+    flexDirection: "row",
+    gap: sx(30),
+    marginBottom: sy(48),
+    minHeight: sy(188),
+    paddingHorizontal: sx(32),
+    paddingVertical: sy(28),
+    width: sx(822),
+  },
+  resetInfoCopy: {
+    flex: 1,
+  },
+  resetInfoIcon: {
+    alignItems: "center",
+    backgroundColor: "#d8f5ef",
+    borderRadius: sx(24),
+    height: sf(92),
+    justifyContent: "center",
+    width: sf(92),
+  },
+  resetInfoIconText: {
+    color: "#159b89",
+    fontSize: 32,
+    fontWeight: "900",
+  },
+  resetInfoText: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    color: "#6f8782",
+    fontSize: sf(25),
+    lineHeight: sy(38),
+    marginTop: sy(6),
+  },
+  resetInfoTitle: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#031311",
+    fontSize: sf(32),
+    lineHeight: sy(42),
+  },
+  resetExpiryNotice: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#e7f8f6",
+    borderColor: "#bde5db",
+    borderRadius: sx(24),
+    borderWidth: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: sy(24),
+    minHeight: sy(76),
+    paddingHorizontal: sx(28),
+    width: sx(822),
+  },
+  resetExpiryNoticeExpired: {
+    backgroundColor: "#fff1f2",
+    borderColor: "#fecdd3",
+  },
+  resetExpiryLabel: {
+    color: "#176b60",
+    flexShrink: 1,
+    fontFamily: "Poppins_500Medium",
+    fontSize: sf(28),
+    lineHeight: sy(40),
+  },
+  resetExpiryTime: {
+    color: "#0f766e",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: sf(33),
+    lineHeight: sy(42),
+    marginLeft: sx(16),
+  },
+  resetExpiryTextExpired: {
+    color: "#be123c",
+  },
+  resetChangeEmail: {
+    color: "#0f8f82",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: sf(24),
+    lineHeight: sy(36),
+    textAlign: "center",
+    textDecorationLine: "underline",
+  },
+  resetChangeEmailButton: {
+    alignSelf: "center",
+    marginTop: sy(24),
+    paddingHorizontal: sx(12),
+    paddingVertical: sy(6),
+  },
+  resetChangeEmailPressed: {
+    opacity: 0.65,
+  },
+  resetLogoImage: {
+    alignSelf: "center",
+    height: sf(230),
+    marginBottom: sy(0),
+    width: sf(230),
+  },
+  recordConnection: {
+    alignSelf: "stretch",
+    backgroundColor: "#e7f8f6",
+    borderColor: "#bde7df",
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 16,
+    padding: 12,
+  },
+  recordConnectionText: { ...typography.bodySmall, color: "#176b60", textAlign: "center" },
+  recordSearchBox: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#dcefe9", borderRadius: 20, borderWidth: 1, elevation: 1, flexDirection: "row", marginBottom: 24, minHeight: 58, paddingHorizontal: 16, shadowColor: "#0b5f56", shadowOffset: { height: 2, width: 0 }, shadowOpacity: 0.05, shadowRadius: 5 },
+  recordLandingHero: { alignItems: "center", flexDirection: "row", minHeight: 44, paddingRight: 86, position: "relative" },
+  recordLandingBack: { alignItems: "center", borderRadius: 22, height: 42, justifyContent: "center", marginRight: 10, width: 42 },
+  recordLandingBackPressed: { backgroundColor: "rgba(15, 143, 130, 0.10)" },
+  recordLandingTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 24, lineHeight: 32, minWidth: 0 },
+  recordLandingArt: { height: 92, position: "absolute", right: -2, top: -6, width: 92 },
+  recordLandingArtImage: { height: "100%", opacity: 0.58, width: "100%" },
+  recordLandingSubtitle: { ...typography.body, color: "#687f7a", fontSize: 16, lineHeight: 20, marginBottom: 12, marginLeft: 4, marginTop: 0, maxWidth: "73%" },
+  recordFormInlineHeader: { alignItems: "center", backgroundColor: "transparent", flexDirection: "row", marginBottom: 6, minHeight: 46, paddingHorizontal: 0 },
+  recordFormInlineTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
+  recordSearchInput: { color: "#173f3c", flex: 1, fontSize: 15, lineHeight: 21, minWidth: 0, paddingHorizontal: 12, paddingVertical: 0 },
+  recordSearchClear: { alignItems: "center", height: 32, justifyContent: "center", width: 32 },
+  recordSearchEmpty: { alignItems: "center", backgroundColor: "#effaf7", borderColor: "#bde4da", borderRadius: 14, borderWidth: 1, marginBottom: 14, paddingHorizontal: 16, paddingVertical: 18 },
+  recordSearchEmptyText: { ...typography.bodySmall, color: "#5d7e75", textAlign: "center" },
+  recordSafetyImageCard: {
+    alignSelf: "stretch",
+    aspectRatio: 1807 / 596,
+    borderRadius: 18,
+    marginTop: 10,
+    overflow: "hidden",
+    position: "relative",
+    width: "100%",
+  },
+  // Show the inner artwork (x: 96, y: 100, w: 1807, h: 596), hiding the JPEG's baked-in frame.
+  // Explicit dimensions also override the bundled image's intrinsic pixel size.
+  recordSafetyBannerImage: {
+    height: "131.8792%",
+    left: "-5.3127%",
+    position: "absolute",
+    top: "-16.7785%",
+    width: "110.6253%",
+  },
+  recordSafetyLearnMoreHitbox: {
+    height: "29%",
+    left: "41%",
+    position: "absolute",
+    top: "65%",
+    width: "34%",
+  },
+  recordSafetyLearnMorePressed: { backgroundColor: "rgba(15, 143, 130, 0.10)", borderRadius: 14 },
+  recordAvailableLabel: { ...typography.bodySmall, alignSelf: "center", color: "#0f8f82", letterSpacing: 1.4, marginBottom: 8 },
+  recordCatalogCard: { backgroundColor: "#ffffff", borderColor: "#9bd8cc", borderRadius: 20, borderWidth: 1.5, elevation: 3, marginBottom: 18, padding: 18, shadowColor: "#0b5f56", shadowOffset: { height: 5, width: 0 }, shadowOpacity: 0.1, shadowRadius: 10 },
+  recordCatalogCardPressed: { backgroundColor: "#f1fcf8", transform: [{ scale: 0.99 }] },
+  recordCatalogCode: { alignItems: "center", backgroundColor: "#effaf7", borderColor: "#0f8f82", borderRadius: 16, borderWidth: 1.5, height: 82, justifyContent: "center", marginLeft: 14, width: 116 },
+  recordCatalogCodeArrow: { ...typography.sectionLarge, color: "#0f766e", fontSize: 32, lineHeight: 32, marginLeft: 8, marginTop: -1 },
+  recordCatalogCodeContent: { alignItems: "center", flexDirection: "row", justifyContent: "center", width: "100%" },
+  recordCatalogCodeForm: { ...typography.button, color: "#0f766e", fontSize: 11, letterSpacing: 0.5, lineHeight: 16, textAlign: "left" },
+  recordCatalogCodeKicker: { ...typography.button, color: "#0f766e", fontSize: 10, letterSpacing: 0.55, lineHeight: 14, textAlign: "left" },
+  recordCatalogCodeOpen: { ...typography.section, color: "#0f766e", fontSize: 14, letterSpacing: 0.25, lineHeight: 18, textAlign: "left" },
+  recordCatalogCodeTextStack: { alignItems: "flex-start", justifyContent: "center" },
+  recordCatalogCopy: { flex: 1, justifyContent: "center", minWidth: 0 },
+  recordCatalogAvailableOutside: { ...typography.body, color: "#0f766e", marginBottom: 8, marginLeft: 4 },
+  recordCatalogTitle: { ...typography.sectionLarge, color: "#0f766e", fontSize: 22, lineHeight: 29 },
+  recordCatalogTop: { alignItems: "center", flexDirection: "row" },
+  recordField: { marginBottom: 12 },
+  recordAvailableRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
+  recordListArrow: { alignItems: "center", backgroundColor: "#0f8f82", borderRadius: 10, height: 40, justifyContent: "center", marginLeft: 10, width: 40 },
+  recordListArrowPressed: { backgroundColor: "#0b766b", transform: [{ scale: 0.97 }] },
+  recordListCompletedActions: { alignItems: "center", gap: 6, marginLeft: 8 },
+  recordListCompleteBadge: { alignItems: "center", backgroundColor: "#e4f7ee", borderRadius: 8, justifyContent: "center", minHeight: 28, paddingHorizontal: 8 },
+  recordListCompleteText: { ...typography.buttonSmall, color: "#086b53", fontSize: 11 },
+  recordListCopy: { flex: 1, minWidth: 0, paddingRight: 4 },
+  recordListIcon: { alignItems: "center", backgroundColor: "#e7f8f6", borderRadius: 12, height: 42, justifyContent: "center", marginRight: 13, width: 42 },
+  recordListLogo: { height: 60, marginRight: 14, width: 60 },
+  recordListItem: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#bde4da", borderRadius: 18, borderWidth: 1, elevation: 2, flexDirection: "row", marginBottom: 16, minHeight: 112, paddingHorizontal: 15, paddingVertical: 14, shadowColor: "#0b5f56", shadowOffset: { height: 3, width: 0 }, shadowOpacity: 0.07, shadowRadius: 8 },
+  recordListEditCue: { alignItems: "center", borderColor: "#9bd8cc", borderRadius: 7, borderWidth: 1, justifyContent: "center", minHeight: 40, minWidth: 76, paddingHorizontal: 7 },
+  recordListEditCuePressed: { backgroundColor: "#effaf7", transform: [{ scale: 0.97 }] },
+  recordListEditCueText: { ...typography.buttonSmall, color: "#0f766e", fontSize: 10 },
+  recordListSectionTitle: { ...typography.section, color: "#173f3c", fontSize: 18, lineHeight: 24 },
+  recordListText: { ...typography.bodySmall, color: "#5d7e75", lineHeight: 18, marginTop: 4 },
+  recordListTitle: { ...typography.section, color: "#173f3c", fontSize: 15, lineHeight: 20 },
+  recordFlow: { flex: 1, minHeight: 0, width: "100%" },
+  recordFlowActions: { alignItems: "center", backgroundColor: "transparent", flexDirection: "row", flexShrink: 0, gap: 10, justifyContent: "flex-end", paddingBottom: 8, paddingHorizontal: 16, paddingTop: 6 },
+  recordFlowActionsSingle: { justifyContent: "flex-end" },
+  recordFlowBackButton: { alignItems: "center", borderColor: "#0f8f82", borderRadius: 8, borderWidth: 1.5, height: 40, justifyContent: "center", paddingHorizontal: 14, width: 78 },
+  recordFlowBackText: { ...typography.button, color: "#0f766e" },
+  recordFlowBody: { backgroundColor: "#c9f7e9", paddingBottom: 0, paddingHorizontal: 16, paddingTop: 14 },
+  recordFlowPrimaryButton: { borderRadius: 8, marginTop: 0, minHeight: 40, paddingHorizontal: 14, paddingVertical: 7, shadowOpacity: 0.1, shadowRadius: 6 },
+  recordFlowPrimaryButtonSingle: { borderRadius: 8, marginTop: 0, minHeight: 40, paddingHorizontal: 14, paddingVertical: 7, shadowOpacity: 0.1, shadowRadius: 6 },
+  recordFlowPrimaryWrap: { flex: 0, width: 92 },
+  recordFlowPrimaryWrapSingle: { flex: 0, width: 92 },
+  recordFlowPrimaryWrapSubmit: { width: 124 },
+  recordFlowPrimaryWrapResubmit: { width: 160 },
+  recordFlowScrollContent: { flexGrow: 1 },
+  recordFlowIntro: {
+    backgroundColor: "#ffffff",
+    borderColor: "#cce9e4",
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 16,
+    padding: 22,
+  },
+  recordIntroIcon: { alignItems: "center", alignSelf: "center", backgroundColor: "#dff7f0", borderRadius: 22, height: 44, justifyContent: "center", marginBottom: 14, width: 44 },
+  recordIntroTag: { backgroundColor: "#edf8f5", borderRadius: 12, paddingHorizontal: 9, paddingVertical: 6 },
+  recordIntroTagText: { ...typography.bodySmall, color: "#397267", fontSize: 10 },
+  recordIntroTags: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "center", marginTop: 13 },
+  recordFlowText: { ...typography.body, color: "#58746e", lineHeight: 22, marginTop: 8 },
+  recordFlowTitle: { ...typography.sectionLarge, color: "#173f3c", fontSize: 23, lineHeight: 30, marginTop: 0, textAlign: "center" },
+  recordHelper: { ...typography.bodySmall, color: "#5c7771", lineHeight: 19, marginBottom: 14 },
+  recordFormCard: { backgroundColor: "#ffffff", borderRadius: 28, paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24 },
+  recordFormCardSubtitle: { ...typography.body, color: "#597971", fontSize: 19, lineHeight: 26, marginBottom: 22 },
+  recordFormCardTitle: { ...typography.section, color: "#087d70", fontSize: 22, letterSpacing: 3.2, lineHeight: 31, marginBottom: 15, textTransform: "uppercase" },
+  recordCompactFieldLabel: { color: "#115f6a", fontSize: 12, lineHeight: 16, marginBottom: 5 },
+  recordCompactInput: { backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, fontSize: 13, minHeight: 46, paddingHorizontal: 11 },
+  recordDetailsInput: { marginTop: 12, minHeight: 76, paddingTop: 12, textAlignVertical: "top" },
+  recordExamBadge: { alignSelf: "flex-start", backgroundColor: "#e5faf5", borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 },
+  recordExamBadgeText: { ...typography.buttonSmall, color: "#0f766e", fontSize: 11 },
+  recordFieldInput: { ...typography.input, backgroundColor: "#f8fafc", borderColor: "#cbd5e1", borderRadius: 22, borderWidth: 1, color: "#1f2937", minHeight: 56, paddingHorizontal: 16 },
+  recordFieldLabel: { ...typography.body, color: "#115f6a", fontSize: 17, lineHeight: 23, marginBottom: 8 },
+  recordDateCalendarGrid: { flexDirection: "row", flexWrap: "wrap" },
+  recordChoiceField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, borderWidth: 1, flexDirection: "row", height: 64, justifyContent: "center", paddingHorizontal: 12 },
+  recordChoiceFieldWrap: { minHeight: 64 },
+  recordChoiceModal: { backgroundColor: "#ffffff", borderRadius: 18, elevation: 9, maxWidth: 380, padding: 16, shadowColor: "#0f172a", shadowOffset: { height: 8, width: 0 }, shadowOpacity: 0.2, shadowRadius: 16, width: "100%" },
+  recordChoiceOption: { alignItems: "center", borderColor: "#e2efeb", borderRadius: 10, borderWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 8, minHeight: 46, paddingHorizontal: 13 },
+  recordChoiceOptionSelected: { backgroundColor: "#e9fbf5", borderColor: "#8ed8c7" },
+  recordChoiceOptionText: { ...typography.bodySmall, color: "#234b45" },
+  recordChoiceOptionTextSelected: { color: "#0f766e", fontFamily: "Inter_600SemiBold" },
+  recordDateDay: { alignItems: "center", borderRadius: 8, height: 42, justifyContent: "center" },
+  recordDateDayCell: { padding: 2, width: "14.285714%" },
+  recordDateDayDisabled: { color: "#acc2bc" },
+  recordDateDaySelected: { backgroundColor: "#0f8f82" },
+  recordDateDayText: { ...typography.bodySmall, color: "#1e4d46", fontSize: 12, lineHeight: 16 },
+  recordDateDayTextSelected: { color: "#ffffff", fontFamily: "Inter_600SemiBold" },
+  recordDateField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, borderWidth: 1, flexDirection: "row", height: 64, justifyContent: "center", paddingHorizontal: 12 },
+  recordDateFieldActive: { borderColor: "#0f8f82", borderWidth: 1.5 },
+  recordDateFieldCopy: { flex: 1, minWidth: 0, paddingRight: 5 },
+  recordDateFieldLabel: { ...typography.bodySmall, color: "#0f766e", fontSize: 10, lineHeight: 14, marginBottom: 1 },
+  recordDateFieldPlaceholder: { color: "#5c7771", fontSize: 13 },
+  recordDateFieldValue: { ...typography.body, color: "#173f3c", fontSize: 13, lineHeight: 18 },
+  recordDateFieldWrap: { minHeight: 64 },
+  recordDateModal: { backgroundColor: "#ffffff", borderRadius: 18, elevation: 9, maxWidth: 380, padding: 16, shadowColor: "#0f172a", shadowOffset: { height: 8, width: 0 }, shadowOpacity: 0.2, shadowRadius: 16, width: "100%" },
+  recordDateModalBackdrop: { alignItems: "center", backgroundColor: "rgba(15, 41, 38, 0.44)", flex: 1, justifyContent: "center", padding: 20 },
+  recordDateModalClose: { alignItems: "center", backgroundColor: "#e8f8f3", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
+  recordDateModalHeading: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 14 },
+  recordDateMonthArrow: { alignItems: "center", height: 44, justifyContent: "center", width: 36 },
+  recordDateMonthControls: { alignItems: "center", flex: 1, flexDirection: "row", gap: 2, justifyContent: "center", minWidth: 0 },
+  recordDateModalTitle: { ...typography.section, color: "#0f766e", fontSize: 16 },
+  recordDateModalTopRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 14 },
+  recordDatePickerToggle: { alignItems: "center", borderRadius: 8, flexDirection: "row", gap: 2, justifyContent: "center", minHeight: 40, paddingHorizontal: 3 },
+  recordDatePickerToggleActive: { backgroundColor: "#e5f8f2" },
+  recordDatePickerToggleText: { ...typography.buttonSmall, color: "#173f3c", fontSize: 13 },
+  recordDateOptionGrid: { flexDirection: "row", flexWrap: "wrap" },
+  recordDateMonthOptionCell: { padding: 3, width: "33.333333%" },
+  recordDateYearOptionCell: { padding: 3, width: "25%" },
+  recordDateOption: { alignItems: "center", borderColor: "#d5e9e2", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 38 },
+  recordDateOptionSelected: { backgroundColor: "#0f8f82", borderColor: "#0f8f82" },
+  recordDateOptionDisabled: { backgroundColor: "#f4f8f6", borderColor: "#e7efeb" },
+  recordDateOptionText: { ...typography.bodySmall, color: "#1e4d46", fontSize: 12 },
+  recordDateOptionTextSelected: { color: "#ffffff", fontFamily: "Inter_600SemiBold" },
+  recordDateOptionTextDisabled: { color: "#acc2bc" },
+  recordDateYearScroll: { maxHeight: 264 },
+  recordDateWeekday: { ...typography.buttonSmall, color: "#607c75", fontSize: 11, paddingVertical: 5, textAlign: "center", width: "14.285714%" },
+  recordFloatingField: { minHeight: 64, position: "relative" },
+  recordFloatingInput: { fontSize: 14, height: 64, lineHeight: 20, minHeight: 64, paddingBottom: 5, paddingTop: 28, textAlignVertical: "top" },
+  recordFloatingInputActive: { borderColor: "#0f8f82", borderWidth: 1.5 },
+  recordFloatingInputError: { borderColor: "#d92d20", borderWidth: 1.5 },
+  recordFloatingLabel: { ...typography.body, color: "#5c7771", left: 12, lineHeight: 18, paddingHorizontal: 1, position: "absolute", zIndex: 1 },
+  recordFloatingErrorText: { ...typography.bodySmall, color: "#b42318", fontSize: 10, lineHeight: 14, marginTop: 3 },
+  recordFloatingLabelRaised: { backgroundColor: "#ffffff", color: "#0f766e", paddingHorizontal: 3 },
+  recordPersonalForm: { backgroundColor: "transparent", borderRadius: 0, paddingBottom: 0, paddingHorizontal: 0, paddingTop: 0 },
+  recordPersonalSectionHeader: { marginBottom: 6 },
+  recordPersonalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  recordPersonalGridItem: { marginBottom: 12, width: "47.5%" },
+  recordGuardianSectionHeader: { marginBottom: 6, width: "100%" },
+  recordPhysicalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  recordPhysicalGridItem: { marginBottom: 12, width: "47.5%" },
+  recordPhysicalInput: { borderRadius: 10, height: 46, minHeight: 46, paddingHorizontal: 11 },
+  recordProgress: { flexDirection: "row", gap: 4, justifyContent: "space-between" },
+  recordProgressDot: { alignItems: "center", backgroundColor: "#e4eeeb", borderRadius: 17, height: 34, justifyContent: "center", width: 34 },
+  recordProgressDotActive: { backgroundColor: "#0f8f82" },
+  recordProgressItem: { alignItems: "center", flex: 1, minWidth: 0 },
+  recordProgressLabel: { ...typography.bodySmall, color: "#6b837d", fontSize: 11, lineHeight: 15, marginTop: 7, textAlign: "center" },
+  recordProgressLabelActive: { color: "#0f766e", fontFamily: "Inter_600SemiBold", fontWeight: "normal" },
+  recordProgressNumber: { ...typography.buttonSmall, color: "#57736c" },
+  recordProgressNumberActive: { color: "#ffffff" },
+  recordScrollView: { backgroundColor: "#c9f7e9", flex: 1, minHeight: 0 },
+  recordBodySectionTitle: { ...typography.section, color: "#173f3c", marginBottom: 6 },
+  recordSectionCopy: { flex: 1, minWidth: 0 },
+  recordSectionHeader: { alignItems: "center", flexDirection: "row", marginBottom: 18 },
+  recordSectionIcon: { alignItems: "center", backgroundColor: "#e6f8f3", borderRadius: 16, height: 32, justifyContent: "center", marginRight: 10, width: 32 },
+  recordSectionKicker: { ...typography.bodySmall, color: "#5c7771", fontSize: 11, lineHeight: 15 },
+  recordSectionSubtitle: { ...typography.bodySmall, color: "#5c7771", fontSize: 12, lineHeight: 17, marginTop: 2 },
+  recordSectionTitle: { ...typography.section, color: "#0f766e", fontSize: 17, letterSpacing: 0.35, lineHeight: 22, marginTop: 1, textTransform: "uppercase" },
+  medicalHistoryPrompt: { ...typography.buttonSmall, color: "#175d53", fontSize: 12, lineHeight: 19, marginBottom: 14 },
+  recordStartContent: { backgroundColor: "#c9f7e9", flexGrow: 1, padding: 16, paddingBottom: 32 },
+  recordStatusContent: { backgroundColor: "#c9f7e9", flexGrow: 1, padding: 16, paddingBottom: 32 },
+  smpePrintButton: { alignItems: "center", alignSelf: "stretch", backgroundColor: "#15a99a", borderColor: "#15a99a", borderRadius: 8, borderWidth: 1, flexDirection: "row", gap: 8, justifyContent: "center", marginTop: 8, minHeight: 40, paddingHorizontal: 14, paddingVertical: 7, shadowColor: "#0f766e", shadowOffset: { height: 3, width: 0 }, shadowOpacity: 0.12, shadowRadius: 6, elevation: 2 },
+  smpePrintButtonPressed: { backgroundColor: "#0f8f82", borderColor: "#0f8f82" },
+  smpePrintButtonText: { ...typography.buttonSmall, color: "#ffffff" },
+  smpePreviewScroll: { marginTop: 8, width: "100%" },
+  smpePreviewScrollContent: { paddingVertical: 4 },
+  smpePreviewPage: { aspectRatio: 2159 / 2768, alignSelf: "flex-start", backgroundColor: "#ffffff", overflow: "hidden", position: "relative" },
+  smpePreviewText: { color: "#151515", fontWeight: "500", includeFontPadding: false, textAlignVertical: "center" },
+  smpePreviewVital: { textAlign: "center" },
+  smpePreviewRemarks: { lineHeight: 9, textAlignVertical: "top" },
+  smpePreviewMark: { color: "#111111", fontWeight: "700", includeFontPadding: false, textAlign: "center", textAlignVertical: "center" },
+  recordStatusCard: { backgroundColor: "#ffffff", borderColor: "#bde4da", borderRadius: 20, borderWidth: 1, gap: 14, padding: 18 },
+  recordStatusHeader: { alignItems: "center", flexDirection: "row", gap: 12 },
+  recordStatusLogo: { alignItems: "center", backgroundColor: "transparent", height: 68, justifyContent: "center", width: 68 },
+  recordStatusLogoImage: { height: 64, width: 64 },
+  recordStatusHeaderCopy: { flex: 1, minWidth: 0 },
+  recordStatusCardTitle: { ...typography.section, color: "#173f3c", flexShrink: 1, fontSize: 16, lineHeight: 22 },
+  recordStatusReviewPanel: { backgroundColor: "#f3fbf7", borderColor: "#c7e9df", borderRadius: 14, borderWidth: 1, padding: 14 },
+  recordStatusReviewTop: { alignItems: "flex-start", flexDirection: "row", flexWrap: "wrap" },
+  recordStatusMetaRow: { borderTopColor: "#d7eee6", borderTopWidth: 1, flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 12, paddingTop: 10 },
+  recordStatusMetaItem: { flex: 1, minWidth: 120 },
+  recordStatusMetaLabel: { ...typography.buttonSmall, color: "#5d7770", fontSize: 10, letterSpacing: 0.45, textTransform: "uppercase" },
+  recordStatusRemarksPanel: { backgroundColor: "#fffaf0", borderColor: "#f0e1b9", borderRadius: 12, borderWidth: 1, padding: 12 },
+  recordStatusRemarksLabel: { ...typography.buttonSmall, color: "#7a5a1a", marginBottom: 4 },
+  recordStatusEmpty: { ...typography.body, color: "#5c7771" },
+  recordStatusRemarks: { ...typography.bodySmall, color: "#5d4037", lineHeight: 19 },
+  recordStickyHeader: { backgroundColor: "#c9f7e9", paddingHorizontal: 16, paddingTop: 20, paddingBottom: 22 },
+  recordStickySection: { ...typography.section, color: "#214c44", marginTop: 8 },
+  recordStickyStep: { ...typography.bodySmall, color: "#637b74", marginTop: 8 },
+  recordsAppPage: { backgroundColor: "#c9f7e9" },
+  recordsHost: { backgroundColor: "#c9f7e9", flex: 1, minHeight: 0 },
+  recordReviewHeading: { ...typography.section, color: "#174f47", marginTop: 18, marginBottom: 7 },
+  recordReviewHeadingFirst: { marginTop: 0 },
+  recordReviewCard: { paddingTop: 18 },
+  recordReviewLabel: { ...typography.bodySmall, color: "#66807a", flex: 1, paddingRight: 12 },
+  recordReviewRow: { borderBottomColor: "#e4eeeb", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 8 },
+  recordReviewValue: { ...typography.bodySmall, color: "#173f3c", flex: 1, textAlign: "right" },
+  recordDetailSummary: { backgroundColor: "#effbf6", borderColor: "#c7e9df", borderRadius: 12, borderWidth: 1, marginBottom: 16, padding: 14 },
+  recordDetailStatusRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  recordDetailStatusBadge: { alignSelf: "flex-start", backgroundColor: "#ffffff", borderColor: "#c7e9df", borderRadius: 8, borderWidth: 1, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 6 },
+  recordDetailStatus: { ...typography.buttonSmall, color: "#0f766e", flexShrink: 1, textAlign: "center" },
+  recordStatusBadgeApproved: { backgroundColor: "#eaf8ef", borderColor: "#a8d9b9" },
+  recordStatusTextApproved: { color: "#187245" },
+  recordStatusBadgeRejected: { backgroundColor: "#fff0f0", borderColor: "#f2b4b4" },
+  recordStatusTextRejected: { color: "#b42318" },
+  recordStatusBadgeCorrection: { backgroundColor: "#fff7e6", borderColor: "#f3d28a" },
+  recordStatusTextCorrection: { color: "#995c00" },
+  recordDetailMetadata: { borderTopColor: "#d7eee6", borderTopWidth: 1, marginTop: 12, paddingTop: 10 },
+  recordDetailMeta: { ...typography.bodySmall, color: "#5d7770", flexShrink: 1, marginTop: 3 },
+  recordSuccessCancelButton: { alignItems: "center", justifyContent: "center", marginTop: sy(12), minHeight: sy(70), width: "100%" },
+  historyAnswer: { alignItems: "center", borderColor: "#c7dfd9", borderRadius: 9, borderWidth: 1, minWidth: 56, paddingHorizontal: 10, paddingVertical: 7 },
+  historyAnswerActive: { backgroundColor: "#0f8f82", borderColor: "#0f8f82" },
+  historyAnswerText: { ...typography.buttonSmall, color: "#42655d" },
+  historyAnswerTextActive: { color: "#ffffff" },
+  historyAnswers: { flexDirection: "row", gap: 8, marginTop: 9 },
+  historyQuestion: { backgroundColor: "#ffffff", borderColor: "#bde4da", borderRadius: 12, borderWidth: 1, marginBottom: 12, paddingHorizontal: 13, paddingVertical: 12 },
+  historyQuestionError: { borderColor: "#d92d20", borderWidth: 1.5 },
+  historyQuestionText: { ...typography.body, color: "#193f39" },
+  resetSuccessBackdrop: {
+    alignItems: "center",
+    backgroundColor: "rgba(3, 19, 17, 0.56)",
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: sx(40),
+  },
+  resetSuccessButton: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#18b6a8",
+    borderRadius: sx(40),
+    height: sy(118),
+    justifyContent: "center",
+    marginTop: sy(16),
+    width: "100%",
+  },
+  resetSuccessButtonText: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#ffffff",
+    fontSize: sf(36),
+    lineHeight: sy(44),
+  },
+  logoutConfirmActions: {
+    flexDirection: "row",
+    gap: sx(14),
+    marginTop: sy(16),
+    width: "100%",
+  },
+  logoutConfirmNoButton: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#18b6a8",
+    borderRadius: sx(18),
+    borderWidth: 1.5,
+    flex: 1,
+    height: sy(100),
+    justifyContent: "center",
+  },
+  logoutConfirmYesButton: {
+    alignItems: "center",
+    backgroundColor: "#18b6a8",
+    borderColor: "#18b6a8",
+    borderRadius: sx(18),
+    borderWidth: 1.5,
+    flex: 1,
+    height: sy(100),
+    justifyContent: "center",
+  },
+  logoutConfirmButtonPressed: {
+    opacity: 0.78,
+  },
+  logoutConfirmNoText: {
+    color: "#108979",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: sf(30),
+  },
+  logoutConfirmYesText: {
+    color: "#ffffff",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: sf(30),
+  },
+  resetSuccessCard: {
+    alignItems: "center",
+    backgroundColor: "rgba(246,255,252,0.97)",
+    borderColor: "rgba(255,255,255,0.98)",
+    borderRadius: sx(40),
+    borderWidth: Math.max(1, sx(1)),
+    paddingBottom: sy(44),
+    paddingHorizontal: sx(42),
+    paddingTop: sy(48),
+    shadowColor: "#0f172a",
+    shadowOffset: { height: sy(16), width: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: sf(24),
+    width: sx(812),
+  },
+  resetSuccessText: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    color: "#173f3c",
+    fontSize: sf(30),
+    lineHeight: sy(48),
+    marginBottom: sy(32),
+    textAlign: "center",
+  },
+  resetSuccessTitle: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#031311",
+    fontSize: sf(48),
+    lineHeight: sy(58),
+    marginBottom: sy(24),
+    textAlign: "center",
+  },
+  resetSubtitle: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    alignSelf: "center",
+    color: "#6f8782",
+    fontSize: sf(30),
+    lineHeight: sy(52),
+    marginBottom: sy(48),
+    textAlign: "center",
+    width: sx(790),
+  },
+  resetStepCount: {
+    alignSelf: "center",
+    color: "#0f8f82",
+    fontFamily: "Poppins_600SemiBold",
+    fontSize: sf(24),
+    letterSpacing: sx(3),
+    lineHeight: sy(38),
+    marginBottom: sy(15),
+  },
+  resetSteps: {
+    alignSelf: "center",
+    flexDirection: "row",
+    gap: sx(12),
+    marginBottom: sy(32),
+    width: sx(440),
+  },
+  resetStepBar: {
+    backgroundColor: "#c5e3dc",
+    borderRadius: sy(6),
+    flex: 1,
+    height: sy(9),
+  },
+  resetStepBarActive: {
+    backgroundColor: "#0f8f82",
+  },
+  resetTitle: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#173f3c",
+    fontSize: 24,
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  resetTitleLarge: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#031311",
+    fontSize: sf(58),
+    lineHeight: sy(70),
+    marginBottom: sy(22),
+    textAlign: "center",
+  },
+  resendDisabled: {
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.72)",
+    borderRadius: sx(34),
+    marginBottom: sy(58),
+    marginTop: sy(36),
+    minHeight: sy(116),
+    justifyContent: "center",
+    width: sx(704),
+  },
+  resendDisabledText: {
+    fontFamily: "Poppins_600SemiBold",
+    fontWeight: "normal",
+    color: "#a8b8b4",
+    fontSize: sf(31),
+    lineHeight: sy(42),
+  },
+  resendReady: {
+    backgroundColor: "#ffffff",
+    borderColor: "#108979",
+    borderWidth: 1.5,
+    shadowColor: "#108979",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  resendReadyText: {
+    color: "#108979",
+  },
+  resendReadyPressed: {
+    backgroundColor: "#edf9f5",
+  },
+  returnLogin: {
+    ...typography.button,
+    color: "#108979",
+    textAlign: "center",
+  },
+  signupLogoImage: {
+    alignSelf: "center",
+    height: sf(258),
+    marginBottom: sy(0),
+    width: sf(258),
+  },
+  passwordRuleList: {
+    alignSelf: "center",
+    gap: sy(16),
+    marginBottom: sy(44),
+    marginTop: sy(2),
+    width: sx(822),
+  },
+  passwordRuleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: sx(24),
+  },
+  passwordRuleDot: {
+    alignItems: "center",
+    backgroundColor: "rgba(127, 156, 152, 0.28)",
+    borderRadius: sf(11),
+    height: sf(22),
+    justifyContent: "center",
+    width: sf(22),
+  },
+  passwordRuleDotMet: {
+    backgroundColor: "#20c66b",
+    shadowColor: "#20c66b",
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: sf(9),
+  },
+  passwordRuleText: {
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    color: "#6f8782",
+    fontSize: sf(29),
+    lineHeight: sy(38),
+  },
+  passwordRuleTextMet: {
+    color: "#108979",
+  },
+  promoImage: {
+    backgroundColor: "#ffffff",
+    borderRadius: hsx(32),
+    height: "100%",
+    width: "100%",
+  },
+  offerCaption: {
+    backgroundColor: "rgba(3, 19, 17, 0.72)",
+    borderBottomLeftRadius: hsx(32),
+    borderBottomRightRadius: hsx(32),
+    bottom: 0,
+    left: 0,
+    paddingHorizontal: hsx(30),
+    paddingVertical: hsy(22),
+    position: "absolute",
+    right: 0,
+  },
+  offerCaptionText: {
+    ...typography.body,
+    color: "rgba(255,255,255,0.82)",
+    marginTop: hsy(4),
+  },
+  offerCaptionTitle: {
+    ...typography.section,
+    color: "#ffffff",
+  },
+  offerCard: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "#bde5db",
+    borderRadius: 18,
+    borderWidth: 1,
+    height: offerCardHeight,
+    justifyContent: "center",
+    marginRight: offerCardGap,
+    overflow: "hidden",
+    position: "relative",
+    width: offerCardWidth,
+  },
+  offerCardLast: {
+    marginRight: 0,
+  },
+  offerCarousel: {
+    height: offerCardHeight,
+    marginBottom: 0,
+    width: "100%",
+  },
+  offerDot: {
+    backgroundColor: "rgba(20, 184, 166, 0.16)",
+    borderRadius: 4,
+    height: 8,
+    width: 8,
+  },
+  offerDotActive: {
+    backgroundColor: "#14b8a6",
+    width: 30,
+  },
+  offerDots: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+    marginBottom: 36,
+    marginTop: 14,
+  },
+  offersHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  homeOffersTitle: { marginBottom: 0 },
+  homeOfferPages: { alignItems: "center", flexDirection: "row", gap: 2 },
+  homeOfferPageButton: { alignItems: "center", height: 28, justifyContent: "center", width: 24 },
+  homeOfferPageDot: { backgroundColor: "#a3cfc5", borderRadius: 5, height: 7, width: 7 },
+  homeOfferPageDotActive: { backgroundColor: "#0f8f82", width: 16 },
+  sectionBig: {
+    ...typography.sectionLarge,
+    color: "#173f3c",
+    marginBottom: 3,
+  },
+  sectionSub: {
+    ...typography.bodySmall,
+    color: "#7f9c98",
+    marginBottom: 0,
+  },
+  screenIntro: {
+    marginBottom: 16,
+  },
+  screenSubtitle: {
+    ...typography.bodySmall,
+    color: "#6d8782",
+    marginTop: 8,
+  },
+  screenTitle: {
+    ...typography.heading,
+    ...typography.appBarFont,
+    color: "#173f3c",
+  },
+  screenTitleIcon: {
+    ...typography.emphasis,
+    color: "#168675",
+    fontSize: 28,
+  },
+  screenTitleRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  googleSignInButton: {
+    alignItems: "center",
+    alignSelf: "center",
+    backgroundColor: "#e7f8f6",
+    borderRadius: Math.max(9, sf(28)),
+    justifyContent: "center",
+    marginTop: Math.max(8, sy(20)),
+    maxWidth: "100%",
+    minHeight: 48,
+    paddingHorizontal: Math.max(44, sx(96)),
+    paddingVertical: 10,
+    position: "relative",
+    width: sx(780),
+  },
+  googleSignInPressed: {
+    backgroundColor: "#d8f1ed",
+    opacity: 0.92,
+  },
+  googleSignInDivider: {
+    alignItems: "center",
+    alignSelf: "center",
+    flexDirection: "row",
+    gap: 12,
+    marginTop: Math.max(12, sy(28)),
+    maxWidth: "100%",
+    width: sx(780),
+  },
+  googleSignInDividerLine: {
+    backgroundColor: "rgba(91, 131, 123, 0.18)",
+    flex: 1,
+    height: 1,
+  },
+  googleSignInDividerText: {
+    color: "#7f9c98",
+    fontFamily: "Poppins_400Regular",
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  googleSignInIcon: {
+    height: 20,
+    left: Math.max(12, sx(32)),
+    position: "absolute",
+    width: 20,
+  },
+  googleSignInText: {
+    color: "#173f3c",
+    fontFamily: "Poppins_400Regular",
+    fontWeight: "normal",
+    fontSize: Math.round(clamp(SCREEN.width * 0.039, 14, 16)),
+    lineHeight: 22,
+    textAlign: "center",
+  },
+  googleProfileTitle: {
+    fontSize: sf(42),
+    lineHeight: sy(56),
+    marginBottom: sy(28),
+  },
+  googleProfileEmailLabel: {
+    ...typography.bodySmall,
+    color: "#526d68",
+    marginBottom: 4,
+    textAlign: "center",
+  },
+  googleProfileEmail: {
+    ...typography.emphasis,
+    color: "#173f3c",
+    marginBottom: sy(18),
+    textAlign: "center",
+  },
+  googleProfileHint: {
+    ...typography.bodySmall,
+    color: "#526d68",
+    lineHeight: 21,
+    marginBottom: 18,
+    textAlign: "center",
+  },
+  googleProfileFieldError: {
+    alignSelf: "center",
+    color: "#b42318",
+    fontFamily: "Poppins_500Medium",
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 4,
+    marginTop: -10,
+    width: sx(822),
+  },
+  googleProfileCancel: {
+    marginBottom: 22,
+    marginTop: 18,
+  },
+  switchText: {
+    ...typography.button,
+    color: "#0f766e",
+    marginTop: 14,
+    textAlign: "center",
+  },
+  tawkNavButton: {
+    alignItems: "center",
+    backgroundColor: "#4ea557",
+    borderRadius: tawkNavSize / 2,
+    height: tawkNavSize,
+    justifyContent: "center",
+    overflow: "hidden",
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 8, width: 0 },
+    shadowOpacity: 0.2,
+    shadowRadius: 15,
+    width: tawkNavSize,
+    elevation: 12,
+  },
+  tawkNavDock: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    position: "absolute",
+    zIndex: 30,
+    elevation: 14,
+  },
+  tawkPrompt: {
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderColor: "rgba(13, 132, 123, 0.24)",
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 46,
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+    position: "relative",
+    shadowColor: "#0f172a",
+    shadowOffset: { height: 5, width: 0 },
+    shadowOpacity: 0.13,
+    shadowRadius: 12,
+    width: tawkPromptWidth,
+    elevation: 5,
+  },
+  tawkPromptPressed: {
+    opacity: 0.82,
+  },
+  tawkPromptText: {
+    color: "#14554e",
+    flexShrink: 1,
+    fontFamily: "Poppins_500Medium",
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+    width: tawkPromptWidth - 8,
+  },
+  tawkPromptPointer: {
+    backgroundColor: "#ffffff",
+    borderColor: "rgba(13, 132, 123, 0.24)",
+    borderRightWidth: 1,
+    borderTopWidth: 1,
+    height: 9,
+    marginTop: -5,
+    position: "absolute",
+    right: -6,
+    top: "50%",
+    transform: [{ rotate: "45deg" }],
+    width: 9,
+  },
+  tawkNavPressable: {
+    alignItems: "center",
+    height: "100%",
+    justifyContent: "center",
+    width: "100%",
+  },
+  tawkNavPressed: {
+    opacity: 0.78,
+  },
+  tawkNavImage: {
+    height: "100%",
+    width: "100%",
+  },
+  userBubble: {
+    alignSelf: "flex-end",
+    backgroundColor: "#f1f5f9",
+    borderRadius: 8,
+    marginBottom: 12,
+    maxWidth: "72%",
+    padding: 10,
+  },
+  userText: {
+    ...typography.body,
+    color: "#334155",
+  },
+  wordmark: {
+    ...typography.body,
+    color: "#173f3c",
+  },
+});

@@ -1,0 +1,10 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "/firebase.json"
+      ],
+      "url": "./schemas/firebase-config.schema.json"
+    }
+  ]
+}

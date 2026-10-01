@@ -1,0 +1,38 @@
+{
+  "title": "Firebase project configuration",
+  "description": "Local editor schema for firebase.json. It prevents the editor from relying on the remote Firebase schema while allowing all Firebase CLI configuration fields.",
+  "type": "object",
+  "properties": {
+    "database": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "firestore": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "string"
+        },
+        "indexes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

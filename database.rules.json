@@ -1,0 +1,138 @@
+{
+  "rules": {
+    ".read": "auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (auth.token.admin === true || auth.token.role === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || (auth.uid === $uid && newData.exists() && ((!data.exists() && newData.child('role').val() === 'patient' && !newData.child('accountRole').exists()) || (data.exists() && newData.child('role').val() === data.child('role').val() && newData.child('accountRole').val() === data.child('accountRole').val()))))"
+      }
+    },
+    "patientProfiles": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    },
+    "appointments": {
+      ".read": "auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid",
+      ".indexOn": [
+        "userId",
+        "status",
+        "scheduledAt"
+      ],
+      "$id": {
+        ".read": "auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        "requestedScheduledAt": {
+          ".write": "auth != null && data.parent().child('userId').val() === auth.uid && newData.isString() && (data.parent().child('status').val() === 'pending' || data.parent().child('status').val() === 'scheduled' || data.parent().child('status').val() === 'approved' || data.parent().child('status').val() === 'confirmed' || data.parent().child('status').val() === 'reschedule_requested')"
+        },
+        "status": {
+          ".write": "auth != null && data.parent().child('userId').val() === auth.uid && newData.val() === 'reschedule_requested' && (data.val() === 'pending' || data.val() === 'scheduled' || data.val() === 'approved' || data.val() === 'confirmed' || data.val() === 'reschedule_requested')"
+        },
+        "updatedAt": {
+          ".write": "auth != null && data.parent().child('userId').val() === auth.uid && newData.isString()"
+        },
+        "updatedBy": {
+          ".write": "auth != null && data.parent().child('userId').val() === auth.uid && newData.val() === auth.uid"
+        }
+      }
+    },
+    "queueEntries": {
+      ".read": "auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid",
+      ".indexOn": [
+        "userId",
+        "appointmentId",
+        "status"
+      ],
+      "$id": {
+        ".read": "auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    },
+    "medicalRecords": {
+      ".read": "auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid",
+      ".indexOn": [
+        "userId",
+        "recordedAt"
+      ],
+      "$id": {
+        ".read": "auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    },
+    "notifications": {
+      ".read": "auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid",
+      ".indexOn": [
+        "userId",
+        "createdAt"
+      ],
+      "$id": {
+        ".read": "auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (newData.child('userId').val() === auth.uid || data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    },
+    "payments": {
+      ".read": "auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid",
+      ".indexOn": [
+        "userId",
+        "appointmentId",
+        "status"
+      ],
+      "$id": {
+        ".read": "auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    },
+    "staff": {
+      ".read": "auth != null",
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+    },
+    "services": {
+      ".read": true,
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+    },
+    "schedules": {
+      ".read": true,
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+    },
+    "clinicSettings": {
+      ".read": true,
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+    },
+    "emailRegistry": {
+      "$emailHash": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".validate": "newData.hasChildren(['uid', 'emailHash', 'maskedEmail', 'createdAt', 'updatedAt']) && newData.child('uid').isString() && newData.child('emailHash').isString() && newData.child('maskedEmail').isString()"
+      }
+    },
+    "inventory": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+    },
+    "stockTransactions": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+    },
+    "auditLogs": {
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      ".write": "auth != null"
+    },
+    "serviceSlotSchedules": {
+      ".read": false,
+      ".write": false
+    },
+    "appointmentServices": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "appointment_id",
+        "service_id"
+      ],
+      "$id": {
+        ".read": "auth != null && (root.child('appointments').child(data.child('appointment_id').val()).child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')"
+      }
+    }
+  }
+}
