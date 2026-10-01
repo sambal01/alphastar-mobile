@@ -37,6 +37,7 @@
     "dev:realtime": "node scripts/start-realtime.js",
     "android": "expo run:android",
     "android:build": "expo run:android",
+    "android:icons": "node scripts/sync-android-icons.js",
     "android:usb": "adb reverse tcp:8081 tcp:8081 && expo start --android --clear",
     "ios": "expo run:ios",
     "web": "expo start --web",

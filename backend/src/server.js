@@ -8,10 +8,12 @@ const express = require("express");
 const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
 const { registerSyncRoutes } = require("./sync-routes");
+const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { applicationDefault, cert, getApp, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
 const nodemailer = require("nodemailer");
+const { emailProvider, brevoConfig, brevoReady, emailUnavailableError, sendMailViaBrevo } = require("./email-delivery");
 
 dotenv.config({ path: path.resolve(__dirname, "../.env"), quiet: true });
 dotenv.config({ override: false, quiet: true });
@@ -237,6 +239,15 @@ function smtpConfig() {
 function smtpReady() {
   const config = smtpConfig();
   return Boolean(config.user && config.pass && config.fromEmail);
+}
+
+function emailReady() {
+  const provider = emailProvider();
+  return provider === "brevo" ? brevoReady() : provider === "smtp" && smtpReady();
+}
+
+function emailSender() {
+  return emailProvider() === "brevo" ? brevoConfig().fromEmail : smtpConfig().fromEmail;
 }
 
 function mailTransporter() {
@@ -580,6 +591,17 @@ function shouldUseDirectGmailSmtp(config) {
 }
 
 async function sendMail({ attachments = [], fromEmail, fromName, html, subject, text, to }) {
+  if (!emailReady()) throw emailUnavailableError();
+  if (emailProvider() === "brevo") {
+    // Brevo uses the verified sender configured on the server, including for resets.
+    return sendMailViaBrevo({
+      attachments,
+      html: String(html || "").replaceAll("cid:alphastar-logo", securityCodeEmailLogoUrl()),
+      subject,
+      text,
+      to,
+    });
+  }
   const config = smtpConfig();
   const senderEmail = fromEmail || config.fromEmail;
   const senderName = fromName || config.fromName;
@@ -607,16 +629,8 @@ async function sendMail({ attachments = [], fromEmail, fromName, html, subject, 
       to,
     });
   } catch (error) {
-    const message = String(error?.message || "");
-    const friendlyError = new Error(
-      message.includes("Username and Password not accepted") ||
-      message.includes("Invalid login") ||
-      message.includes("EAUTH")
-        ? "Unable to send email from Gmail. Check alphastar-mobile/backend/.env Gmail app password and Gmail 2-Step Verification."
-        : "Unable to send email from Gmail. Check alphastar-mobile/backend/.env SMTP settings and internet connection.",
-    );
-    friendlyError.status = 503;
-    throw friendlyError;
+    console.warn("SMTP delivery failed. Check server mail configuration. Free Render services require an HTTPS email provider.");
+    throw emailUnavailableError();
   }
 }
 
@@ -1062,6 +1076,7 @@ function saveLocalPatientAccount({ email, fullName = "", phone = "", uid, authPr
   const store = readStore();
   const previousUser = store.users?.[userId] || {};
   const previousProfile = store.patientProfiles?.[userId] || {};
+  if (findStaffAccount(store, normalizedEmail, userId)) throw staffAccountError();
   const cleanFullName =
     sanitizePlainText(fullName, 120) ||
     sanitizePlainText(previousUser.fullName || previousProfile.fullName, 120);
@@ -2495,7 +2510,6 @@ function databaseAccountFromCollections(
   const includePatientRegistry = options.includePatientRegistry !== false;
 
   const usersMatch = collectionEmailMatch(collections.users, normalized, "", "users");
-  const staffMatch = collectionEmailMatch(collections.staff, normalized, "", "staff");
   const patientProfileMatch = collectionEmailMatch(
     collections.patientProfiles,
     normalized,
@@ -2505,11 +2519,7 @@ function databaseAccountFromCollections(
   const profileMatch = collectionEmailMatch(collections.profiles, normalized, "", "profiles");
 
   if (audience === "staff") {
-    const account = [staffMatch, usersMatch].find((candidate) => {
-      if (!candidate) return false;
-      const role = candidate.role || (candidate.collection === "staff" ? "staff" : "");
-      return isStaffRole(role);
-    });
+    const account = findStaffAccount(collections, normalized);
     if (!account) return null;
 
     return {
@@ -2799,6 +2809,20 @@ async function registeredDatabaseAccount(email, audience = "patient", options = 
   return (await adminDatabaseAccount(email, audience, options)) || localAccount;
 }
 
+function verifyPatientLogin(result) {
+  return verifyPatientSignInAccess({
+    email: normalizeEmail(result.email),
+    idToken: result.idToken,
+    uid: String(result.localId || ""),
+  }, {
+    databaseConfigured: Boolean(firebaseDatabaseUrl),
+    getAuth,
+    getDatabase,
+    getFirebaseApp: firebaseAdminApp,
+    readStore,
+  });
+}
+
 async function createFirebaseAuthUser(email, password) {
   return firebaseRequest("accounts:signUp", {
     email: normalizeEmail(email),
@@ -2898,7 +2922,7 @@ async function sendPasswordReset(email, audience = "patient", req = null) {
     text: `${recipientName ? `Hi, ${recipientName}!` : "Hello!"}\n\nUse this secure Alphastar password reset link: ${link}\n\nThis link is valid for ${passwordResetDurationLabel}. If you did not request this, ignore this email.`,
     to: normalizedEmail,
   });
-  return { delivery: "smtp", ok: true };
+  return { delivery: emailProvider(), ok: true };
 }
 
 async function registeredPatientAuthUser(email) {
@@ -3170,22 +3194,12 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
       throw error;
     }
 
-    const [staffAccount, patientAccount, remoteUser, remoteProfile] = await Promise.all([
-      registeredDatabaseAccount(email, "staff"),
+    const access = await verifyPatientLogin(result);
+    const [patientAccount, remoteProfile] = await Promise.all([
       registeredDatabaseAccount(email, "patient"),
-      realtimeGet(`users/${uid}`, result.idToken).catch(() => null),
       realtimeGet(`patientProfiles/${uid}`, result.idToken).catch(() => null),
     ]);
-    if (staffAccount) {
-      const error = new Error("This Google account is registered for clinic staff, not a patient account.");
-      error.status = 403;
-      throw error;
-    }
-    if (isStaffRole(accountRole(remoteUser || {}))) {
-      const error = new Error("This Google account is registered for clinic staff, not a patient account.");
-      error.status = 403;
-      throw error;
-    }
+    const remoteUser = access.user;
     if (patientAccount?.uid && String(patientAccount.uid) !== uid) {
       throw duplicateEmailError();
     }
@@ -3288,16 +3302,9 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
     const user = await firebaseGoogleUserFromIdToken(idToken);
     const email = normalizeEmail(user.email);
     const uid = String(user.localId);
-    const [staffAccount, patientAccount, remoteUser] = await Promise.all([
-      registeredDatabaseAccount(email, "staff"),
-      registeredDatabaseAccount(email, "patient"),
-      realtimeGet(`users/${uid}`, idToken).catch(() => null),
-    ]);
-    if (staffAccount || isStaffRole(accountRole(remoteUser || {}))) {
-      const error = new Error("This Google account is registered for clinic staff, not a patient account.");
-      error.status = 403;
-      throw error;
-    }
+    const access = await verifyPatientLogin({ email, localId: uid, idToken });
+    const patientAccount = await registeredDatabaseAccount(email, "patient");
+    const remoteUser = access.user;
     if (patientAccount?.uid && String(patientAccount.uid) !== uid) {
       throw duplicateEmailError();
     }
@@ -3356,17 +3363,7 @@ app.post("/api/auth/login", async (req, res) => {
 
     const result = await firebaseSignInWithPassword(email, password);
     if (audience === "patient") {
-      const [staffAccount, userRecord] = await Promise.all([
-        registeredDatabaseAccount(email, "staff"),
-        realtimeGet(`users/${result.localId}`, result.idToken).catch(() => null),
-      ]);
-      if (staffAccount || isStaffRole(accountRole(userRecord || {}))) {
-        const error = new Error(
-          "This app is for patients only. Clinic staff must use the clinic desktop sign-in.",
-        );
-        error.status = 403;
-        throw error;
-      }
+      await verifyPatientLogin({ ...result, email: result.email || email });
     }
 
     clearLoginFailures(email, audience);
@@ -3411,10 +3408,7 @@ app.post("/api/password-reset/send", async (req, res) => {
     const result = await sendPasswordReset(email, audience, req);
     res.json({
       ...result,
-      message:
-        result.delivery === "smtp"
-          ? `Password reset link sent from ${smtpConfig().fromEmail}.`
-          : "Password reset link sent to your email.",
+      message: "Password reset link sent to your email.",
     });
   } catch (error) {
     sendError(res, error);
@@ -3432,7 +3426,7 @@ app.post("/api/patient-auth/password-reset/otp/send", async (req, res) => {
   let challenge;
   try {
     const { account, user } = await registeredPatientAuthUser(email);
-    if (!smtpReady()) {
+    if (!emailReady()) {
       const error = new Error("Password reset email is unavailable. Please contact the clinic.");
       error.status = 503;
       throw error;
@@ -3618,13 +3612,7 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
   }
 
   try {
-    if (!smtpReady()) {
-      return res.status(503).json({
-        error:
-          "Gmail SMTP is not configured. Add SMTP_USER and SMTP_PASS/GMAIL_APP_PASSWORD to alphastar-mobile/backend/.env.",
-        ok: false,
-      });
-    }
+    if (!emailReady()) throw emailUnavailableError();
 
     const existingAccount = await registeredDatabaseAccount(email, "patient", {
       includePatientRegistry: false,
@@ -3663,7 +3651,7 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
       delivery: "email",
       expiresAt: challenge.expiresAt,
       maskedEmail: maskEmail(email),
-      message: `OTP sent from ${smtpConfig().fromEmail}.`,
+      message: `OTP sent from ${emailSender()}.`,
       ok: true,
       resendAfterSeconds: resendDelaySeconds,
     });
@@ -3736,6 +3724,7 @@ app.post("/api/patient-auth/signup", async (req, res) => {
     }
 
     const result = await createOrRecoverPatientAuthSession(email, password);
+    await verifyPatientLogin({ ...result, email: result.email || email });
 
     try {
       const existingDatabaseUid = await databaseEmailOwner(email, result.idToken, result.localId);
@@ -3853,7 +3842,7 @@ app.post("/api/staff-auth/start", async (req, res) => {
       expiresAt: challenge.expiresAt,
       expiresIn: challengeDurationSeconds,
       maskedEmail: maskEmail(recipient),
-      message: `Verification code sent from ${smtpConfig().fromEmail}.`,
+      message: `Verification code sent from ${emailSender()}.`,
       ok: true,
       resendAfterSeconds: resendDelaySeconds,
     });
@@ -3931,7 +3920,7 @@ app.post("/api/staff-auth/email-change/start", async (req, res) => {
       delivery: "email",
       expiresAt: challenge.expiresAt,
       expiresIn: challengeDurationSeconds,
-      message: `Verification code sent from ${smtpConfig().fromEmail}.`,
+      message: `Verification code sent from ${emailSender()}.`,
       ok: true,
     });
   } catch (error) {

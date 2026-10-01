@@ -2589,9 +2589,12 @@ export default function App() {
           <ScrollView
             key={authMode === "reset" ? `${authMode}-${resetStep}` : authMode}
             bounces={false}
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.authContent,
+              authMode === "login" && styles.authContentLogin,
               authMode === "otp" && styles.authContentOtp,
             ]}
           >
@@ -2608,7 +2611,7 @@ export default function App() {
                   allowFontScaling={false}
                   style={[styles.authSubtitle]}
                 >
-                  Patient sign-in only. Clinic staff should use the desktop system.
+                  Sign in to manage your appointments, queue updates, and medical records.
                 </Text>
                 <AuthField
                   autoCapitalize="none"
@@ -7993,17 +7996,28 @@ function friendlyErrorMessage(error: unknown) {
   }
 
   if (
-    normalized.includes("GMAIL SMTP IS NOT CONFIGURED") ||
-    normalized.includes("UNABLE TO SEND THE SECURITY CODE FROM GMAIL")
+    normalized.includes("REGISTERED FOR CLINIC STAFF") ||
+    normalized.includes("CLINIC STAFF MUST USE") ||
+    normalized.includes("THIS ACCOUNT HAS CLINIC STAFF ACCESS")
   ) {
-    return "Cannot send the OTP yet. Add the Gmail app password in backend/.env, then restart the backend.";
+    return "Please use a patient account. If this is your patient email, contact the clinic to correct its account role.";
+  }
+
+  if (
+    normalized.includes("GMAIL SMTP IS NOT CONFIGURED") ||
+    normalized.includes("UNABLE TO SEND THE SECURITY CODE FROM GMAIL") ||
+    normalized.includes("UNABLE TO SEND EMAIL FROM GMAIL") ||
+    normalized.includes("EMAIL_DELIVERY_UNAVAILABLE") ||
+    normalized.includes("EMAIL VERIFICATION IS TEMPORARILY UNAVAILABLE")
+  ) {
+    return "We couldn't send your verification code. Please try again later or contact the clinic.";
   }
 
   if (
     normalized.includes("ALPHASTAR RESET EMAIL DESIGN IS NOT READY") ||
     normalized.includes("FIREBASE ADMIN CREDENTIALS")
   ) {
-    return "Cannot send the Alphastar reset email yet. Add Firebase Admin credentials in backend/.env, then restart the backend.";
+    return "Password reset is temporarily unavailable. Please try again later or contact the clinic.";
   }
 
   if (
@@ -8183,10 +8197,15 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
   },
   authContent: {
-    minHeight: SCREEN.height,
+    // Fill the safe-area viewport without forcing extra off-screen scroll space.
+    flexGrow: 1,
     paddingBottom: sy(80),
     paddingHorizontal: sx(40),
     paddingTop: sy(152),
+  },
+  authContentLogin: {
+    // Preserve the original position; don't re-center when the keyboard opens.
+    paddingTop: sy(423),
   },
   authContentOtp: {
     paddingTop: sy(340),

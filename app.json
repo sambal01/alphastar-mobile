@@ -5,7 +5,7 @@
     "scheme": "com.alphastar.mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/logo2.jpg",
+    "icon": "./assets/alphastarlogo.png",
     "userInterfaceStyle": "light",
     "splash": {
       "image": "./assets/logo2.jpg",
@@ -23,7 +23,7 @@
       ],
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/logo2.jpg",
+        "foregroundImage": "./assets/alphastarlogo.png",
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false
@@ -32,6 +32,7 @@
       "favicon": "./assets/logo2.jpg"
     },
     "plugins": [
+      "./plugins/withAlphastarLauncherIcon",
       "expo-font",
       [
         "expo-image-picker",

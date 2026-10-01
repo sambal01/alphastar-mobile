@@ -1,13 +1,13 @@
 import { registerRootComponent } from 'expo';
 import React from 'react';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 
 import App from './src/App';
 
 function Root() {
   return React.createElement(
     SafeAreaProvider,
-    null,
+    { initialMetrics: initialWindowMetrics },
     React.createElement(App),
   );
 }

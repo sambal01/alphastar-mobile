@@ -138,7 +138,8 @@ test("patient password reset supports registered Auth users and uses one-time OT
   assert.match(sentMail[0].html, /#0f8f82/);
   assert.doesNotMatch(sentMail[0].html, /#2f8ee8/);
   assert.match(sentMail[0].html, /width="86" height="86"/);
-  assert.equal((sentMail[0].html.match(/font-size:16px/g) || []).length, 3);
+  // The greeting and instructions are the two body paragraphs; the footer is 14px.
+  assert.equal((sentMail[0].html.match(/font-size:16px/g) || []).length, 2);
   assert.doesNotMatch(sentMail[0].html, />ALPHASTAR<\/td>/);
   assert.doesNotMatch(sentMail[0].html, /text-align:justify/);
   assert.match(sentMail[0].html, /border:3px solid #3a3a3a/);

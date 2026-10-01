@@ -1236,10 +1236,22 @@ async function saveFirestoreAppointment(
   }
 }
 
+function hasPatientAccountStaffAccess(user: Record<string, unknown> | null) {
+  const staffRoles = new Set(["admin", "staff", "doctor", "nurse", "receptionist"]);
+  return Boolean(user?.admin === true || user?.staff === true ||
+    [user?.role, user?.accountRole, user?.userRole].some((role) =>
+      staffRoles.has(String(role || "").trim().toLowerCase())));
+}
+
 async function finishPatientSignIn(session: Session): Promise<Session> {
   const user = await get<Record<string, unknown>>(`users/${session.uid}`, session.idToken).catch(
     () => null,
   );
+  if (hasPatientAccountStaffAccess(user)) {
+    throw Object.assign(new Error("This account has clinic staff access. Please use a patient account."), {
+      status: 403, code: "SESSION_INACTIVE",
+    });
+  }
   const displayName =
     typeof user?.fullName === "string" && user.fullName.trim()
       ? user.fullName.trim()
@@ -1250,7 +1262,7 @@ async function finishPatientSignIn(session: Session): Promise<Session> {
     patch(`users/${session.uid}`, session.idToken, {
       lastLoginAt: now,
       normalizedEmail: normalizeEmail(session.email),
-      role: "patient",
+      // Roles belong to the backend. Logging in must never overwrite staff access.
       updatedAt: now,
     }),
     post("auditLogs", session.idToken, {
@@ -1630,7 +1642,7 @@ export async function loadPatientData(
       queryByUserId<NotificationItem>("notifications", session.idToken, session.uid),
       queryByUserId<Payment>("payments", session.idToken, session.uid),
     ]);
-  if (!user || String(user.role || "").toLowerCase() !== "patient" || user.active === false || user.disabled || user.deletedAt || [user.status, user.accountStatus].some((status) => ["inactive", "disabled", "blocked", "suspended"].includes(String(status || "").toLowerCase()))) {
+  if (!user || hasPatientAccountStaffAccess(user) || String(user.role || "").toLowerCase() !== "patient" || user.active === false || user.disabled || user.deletedAt || [user.status, user.accountStatus].some((status) => ["inactive", "disabled", "blocked", "suspended"].includes(String(status || "").toLowerCase()))) {
     throw Object.assign(new Error("This patient account is inactive or no longer registered."), { status: 403, code: "SESSION_INACTIVE" });
   }
   const savedProfile = mergePatientProfiles(session, databaseProfile);
