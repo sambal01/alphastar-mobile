@@ -329,6 +329,9 @@ type FirebaseStorageObject = {
 
 const FIRESTORE_DATABASE = "(default)";
 const PUBLIC_API_TIMEOUT_MS = 15000;
+// Render's free web service can take about a minute to wake after idling.
+// Keep clinic-backend requests alive long enough for that cold start.
+const RENDER_COLD_START_TIMEOUT_MS = 75000;
 const LEGACY_FIRESTORE_TIMEOUT_MS = 3000;
 const LEGACY_RETRY_BASE_MS = 30000;
 const LEGACY_RETRY_MAX_MS = 300000;
@@ -562,6 +565,12 @@ function isPermissionDeniedError(error: unknown) {
   );
 }
 
+function clinicApiTimeout(baseUrl: string) {
+  return /^https:\/\/[^/]+\.onrender\.com(?:\/|$)/i.test(baseUrl)
+    ? RENDER_COLD_START_TIMEOUT_MS
+    : PUBLIC_API_TIMEOUT_MS;
+}
+
 async function publicApiRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
   const candidateUrls = alphastarApiBaseUrlCandidates;
   if (!candidateUrls.length) {
@@ -574,7 +583,7 @@ async function publicApiRequest<T>(path: string, body: Record<string, unknown>):
       return await jsonRequest<T>(apiUrl(path, baseUrl), {
         body: JSON.stringify(body),
         method: "POST",
-      }, PUBLIC_API_TIMEOUT_MS);
+      }, clinicApiTimeout(baseUrl));
     } catch (error) {
       lastError = error;
       if (!isNetworkRequestError(error)) throw error;
@@ -605,7 +614,7 @@ async function authenticatedApiRequest<T>(
         body: JSON.stringify(body),
         headers: { Authorization: `Bearer ${session.idToken}` },
         method: "POST",
-      }, PUBLIC_API_TIMEOUT_MS);
+      }, clinicApiTimeout(baseUrl));
     } catch (error) {
       lastError = error;
       if (!isNetworkRequestError(error)) throw error;

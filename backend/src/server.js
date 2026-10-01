@@ -3355,6 +3355,20 @@ app.post("/api/auth/login", async (req, res) => {
     assertLoginAllowed(store, email, audience);
 
     const result = await firebaseSignInWithPassword(email, password);
+    if (audience === "patient") {
+      const [staffAccount, userRecord] = await Promise.all([
+        registeredDatabaseAccount(email, "staff"),
+        realtimeGet(`users/${result.localId}`, result.idToken).catch(() => null),
+      ]);
+      if (staffAccount || isStaffRole(accountRole(userRecord || {}))) {
+        const error = new Error(
+          "This app is for patients only. Clinic staff must use the clinic desktop sign-in.",
+        );
+        error.status = 403;
+        throw error;
+      }
+    }
+
     clearLoginFailures(email, audience);
     if (audience === "patient") {
       saveLocalPatientAccount({

@@ -1866,6 +1866,7 @@ export default function App() {
   }
 
   function switchAuthMode(nextMode: "login" | "signup" | "reset", loginEmail = "") {
+    Keyboard.dismiss();
     const emailToPrefill = loginEmail.trim().toLowerCase() ||
       (rememberMe ? rememberedEmail || loginForm.email.trim().toLowerCase() : "");
     const nextLoginForm = nextMode === "login"
@@ -2586,12 +2587,11 @@ export default function App() {
           style={styles.flex}
         >
           <ScrollView
+            key={authMode === "reset" ? `${authMode}-${resetStep}` : authMode}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.authContent,
-              authMode === "login" && styles.authContentLogin,
-              (authMode === "signup" || authMode === "googleProfile") && styles.authContentSignup,
-              authMode === "signup" && styles.createAccountSpacing,
-              authMode === "reset" && styles.authContentReset,
               authMode === "otp" && styles.authContentOtp,
             ]}
           >
@@ -2608,7 +2608,7 @@ export default function App() {
                   allowFontScaling={false}
                   style={[styles.authSubtitle]}
                 >
-                  Sign in to manage appointments, queue updates, and medical records.
+                  Patient sign-in only. Clinic staff should use the desktop system.
                 </Text>
                 <AuthField
                   autoCapitalize="none"
@@ -8024,7 +8024,7 @@ function friendlyErrorMessage(error: unknown) {
   if (normalized.includes("CANNOT REACH THE ALPHASTAR BACKEND")) {
     return __DEV__
       ? "Cannot reach Alphastar. Check that the backend is running and your phone and computer are on the same Wi-Fi."
-      : "Cannot reach Alphastar. Check your internet connection and try again.";
+      : "Cannot reach Alphastar right now. Check your internet, wait up to a minute for the server to wake, then try again.";
   }
 
   if (
@@ -8183,30 +8183,12 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
   },
   authContent: {
+    minHeight: SCREEN.height,
     paddingBottom: sy(80),
     paddingHorizontal: sx(40),
-  },
-  authContentLogin: {
-    minHeight: SCREEN.height,
-    paddingHorizontal: sx(40),
-    paddingTop: sy(423),
-  },
-  authContentSignup: {
-    minHeight: SCREEN.height,
-    paddingHorizontal: sx(40),
-    paddingTop: sy(196),
-  },
-  createAccountSpacing: {
     paddingTop: sy(152),
   },
-  authContentReset: {
-    minHeight: SCREEN.height,
-    paddingHorizontal: sx(40),
-    paddingTop: sy(200),
-  },
   authContentOtp: {
-    minHeight: SCREEN.height,
-    paddingHorizontal: sx(40),
     paddingTop: sy(340),
   },
   authLogoImage: {
