@@ -33,6 +33,7 @@ const firebaseDatabaseUrl =
   process.env.FIREBASE_DATABASE_URL ||
   process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL ||
   "";
+const tawkApiKey = String(process.env.TAWK_API_KEY || "").trim();
 const configuredChallengeDurationSeconds = Number(process.env.AUTH_CODE_EXPIRES_SECONDS || 300);
 const maxChallengeDurationSeconds = 5 * 60;
 const challengeDurationSeconds = Number.isFinite(configuredChallengeDurationSeconds)
@@ -3146,6 +3147,25 @@ app.get("/api/ready", (_req, res) => {
     queue: ready,
     service: "alphastar-mobile-backend",
   });
+});
+
+app.get("/api/patient-support/tawk-identity", async (req, res) => {
+  if (!tawkApiKey) {
+    return res.status(503).json({
+      code: "TAWK_SECURE_MODE_NOT_CONFIGURED",
+      error: "Private patient support is not configured yet. Please contact the clinic.",
+      ok: false,
+    });
+  }
+
+  try {
+    const actor = await patientActorFromRequest(req);
+    const hash = crypto.createHmac("sha256", tawkApiKey).update(actor.uid).digest("hex");
+    res.set("Cache-Control", "no-store");
+    return res.json({ hash, userId: actor.uid });
+  } catch (error) {
+    return sendError(res, error);
+  }
 });
 
 app.post("/api/auth/account-status", async (req, res) => {
