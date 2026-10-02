@@ -1,3 +1,5 @@
+import { PHLPOST_POSTAL_CODES } from "./phlpostPostalCodes";
+
 const PSGC_API = "https://psgc.cloud/api";
 
 export type PhilippineLocation = {
@@ -5,6 +7,7 @@ export type PhilippineLocation = {
   name: string;
   zipCode?: string;
   provinceCode?: string;
+  cityCode?: string;
 };
 
 type ApiLocation = {
@@ -14,6 +17,10 @@ type ApiLocation = {
   zipCode?: string | number | null;
   province_code?: string | number;
   provinceCode?: string | number;
+  city_code?: string | number;
+  municipality_code?: string | number;
+  city_municipality_code?: string | number;
+  cityCode?: string | number;
 };
 
 const locationCache = new Map<string, Promise<PhilippineLocation[]>>();
@@ -30,17 +37,20 @@ function parseRows(payload: unknown): ApiLocation[] {
 
 function normalizeRows(rows: ApiLocation[]): PhilippineLocation[] {
   return rows
-    .filter((row) => row && row.code != null && typeof row.name === "string" && row.name.trim())
+    .filter((row) => row && /^\d{10}$/.test(String(row.code ?? "")) && typeof row.name === "string" && row.name.trim())
     .map((row) => ({
       code: String(row.code),
       name: row.name!.trim(),
-      zipCode: String(row.zip_code ?? row.zipCode ?? "").trim(),
+      // PSGC codes identify administrative locations, not postal delivery areas.
+      // Provider ZIP values have known errors (e.g. Baras and Cardona, Rizal).
+      zipCode: "",
       provinceCode: String(row.province_code ?? row.provinceCode ?? "").trim(),
+      cityCode: String(row.city_municipality_code ?? row.city_code ?? row.municipality_code ?? row.cityCode ?? "").trim(),
     }))
     .sort((first, second) => first.name.localeCompare(second.name));
 }
 
-function getCachedCollection(cacheKey: string, path: string) {
+function getCachedCollection(cacheKey: string, path: string, scope?: { provinceCode?: string; cityCode?: string }) {
   const cached = locationCache.get(cacheKey);
   if (cached) return cached;
 
@@ -52,7 +62,22 @@ function getCachedCollection(cacheKey: string, path: string) {
   })
     .then(async (response) => {
       if (!response.ok) throw new Error("Location options could not be loaded. Check your connection and try again.");
-      const rows = normalizeRows(parseRows(await response.json()));
+      const rows = normalizeRows(parseRows(await response.json()))
+        .filter((row) => {
+          // Scoped endpoints are the source of the hierarchy. Do not fall back
+          // to the nationwide collection when an endpoint fails. HUC city codes
+          // can have a different prefix from their geographical province.
+          if (scope?.provinceCode && row.provinceCode && row.provinceCode !== scope.provinceCode) return false;
+          if (scope?.provinceCode && !row.provinceCode) {
+            const provincialCity = row.code.startsWith(scope.provinceCode.slice(0, 5));
+            const regionalHuc = row.code.slice(0, 2) === scope.provinceCode.slice(0, 2) && row.code[2] === "3";
+            if (!provincialCity && !regionalHuc) return false;
+          }
+          if (scope?.cityCode && row.cityCode && row.cityCode !== scope.cityCode) return false;
+          if (scope?.cityCode && !row.code.startsWith(scope.cityCode.slice(0, -3))) return false;
+          return true;
+        })
+        .map((row) => ({ ...row, ...scope }));
       if (!rows.length) throw new Error("No location options were returned. Please try again.");
       return rows;
     })
@@ -73,14 +98,90 @@ export function getPhilippineProvinces() {
 }
 
 export function getCitiesAndMunicipalities(provinceCode: string) {
-  const code = encodeURIComponent(provinceCode);
+  const parentCode = provinceCode.trim();
+  if (!/^\d{10}$/.test(parentCode)) return Promise.reject(new Error("Choose a province before choosing a city or municipality."));
+  const code = encodeURIComponent(parentCode);
   return getCachedCollection(
-    `cities:${provinceCode}`,
-    `cities-municipalities?province_code=${code}&per_page=2500&page=1`,
+    `cities:${parentCode}`,
+    `provinces/${code}/cities-municipalities`,
+    { provinceCode: parentCode },
   );
 }
 
 export function getBarangays(cityCode: string) {
-  const code = encodeURIComponent(cityCode);
-  return getCachedCollection(`barangays:${cityCode}`, `cities-municipalities/${code}/barangays`);
+  const parentCode = cityCode.trim();
+  if (!/^\d{10}$/.test(parentCode)) return Promise.reject(new Error("Choose a city or municipality before choosing a barangay."));
+  const code = encodeURIComponent(parentCode);
+  return getCachedCollection(`barangays:${parentCode}`, `cities-municipalities/${code}/barangays`, { cityCode: parentCode });
+}
+
+/** Conservative matching for saved names and official city-name variants. */
+export function normalizeLocationName(value: string | undefined) {
+  return String(value || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/\([^)]*\)/g, " ").trim()
+    .replace(/^(?:city|municipality|province)\s+of\s+/, "")
+    .replace(/\s+city$/, "")
+    .replace(/\bsta\.?\b/g, "santa").replace(/\bsto\.?\b/g, "santo")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+type PostalAddress = {
+  province?: string;
+  city?: string;
+  provinceCode?: string;
+  cityCode?: string;
+  barangay?: string;
+  village?: string;
+  street?: string;
+  houseNumber?: string;
+};
+
+export type PhilippinePostalCode = {
+  zipCode: string;
+  source: "phlpost" | null;
+  scope: "municipality" | "locality" | "unknown" | "ambiguous";
+};
+
+const postalIndex = new Map<string, Set<string>>();
+for (const [province, locality, zipCode] of PHLPOST_POSTAL_CODES) {
+  const key = `${normalizeLocationName(province)}:${normalizeLocationName(locality)}`;
+  const codes = postalIndex.get(key) || new Set<string>();
+  codes.add(zipCode);
+  postalIndex.set(key, codes);
+}
+
+const ANTIPOLO_POSTAL_LOCALITIES: Record<string, string> = {
+  mayamot: "1871",
+  bagongnayon: "1872",
+  cogeo: "1872",
+  langhaya: "1874",
+  mambagat: "1875",
+};
+
+/**
+ * PHLPost publishes postal delivery areas, not house/street geocoding.
+ * Municipal results are general suggestions; a patient can enter a known
+ * subarea ZIP. Only verified Antipolo localities have finer matching here.
+ * Unlisted/ambiguous areas deliberately have no automatic ZIP.
+ */
+export function resolvePhilippinePostalCode(address: PostalAddress): PhilippinePostalCode {
+  const province = normalizeLocationName(address.province);
+  let city = normalizeLocationName(address.city);
+  if (!province || !city) return { zipCode: "", source: null, scope: "unknown" };
+  if (province === "rizal" && city === "montalban") city = "rodriguez";
+
+  if (province === "rizal" && city === "antipolo") {
+    const areaNames = [address.barangay, address.village]
+      .filter((value): value is string => Boolean(value?.trim()))
+      .map((value) => normalizeLocationName(value.replace(/^(?:barangay|brgy\.?)\s+/i, "")));
+    const areaCodes = new Set(areaNames.map((name) => ANTIPOLO_POSTAL_LOCALITIES[name]).filter(Boolean));
+    if (areaCodes.size === 1) return { zipCode: [...areaCodes][0], source: "phlpost", scope: "locality" };
+    return { zipCode: "", source: "phlpost", scope: "ambiguous" };
+  }
+
+  const codes = postalIndex.get(`${province}:${city}`);
+  if (!codes?.size) return { zipCode: "", source: null, scope: "unknown" };
+  if (codes.size !== 1) return { zipCode: "", source: "phlpost", scope: "ambiguous" };
+  return { zipCode: [...codes][0], source: "phlpost", scope: "municipality" };
 }

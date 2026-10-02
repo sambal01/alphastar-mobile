@@ -106,3 +106,7 @@ You can also set the IDs separately:
 EXPO_PUBLIC_TAWK_PROPERTY_ID=YOUR_PROPERTY_ID
 EXPO_PUBLIC_TAWK_WIDGET_ID=YOUR_WIDGET_ID
 ```
+
+To keep Agent Support conversations separate for each patient account, also
+configure Tawk Secure Mode and the backend-only `TAWK_API_KEY` as described in
+[the patient-session setup guide](docs/TAWK_PATIENT_SESSIONS.md).

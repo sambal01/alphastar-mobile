@@ -33,7 +33,7 @@ test('clinic date uses Philippine midnight independently of device timezone', ()
   assert.equal(booking.clinicDate(new Date('2026-09-09T15:59:59Z')), '2026-09-09');
   assert.equal(booking.clinicDate(new Date('2026-09-09T16:00:00Z')), '2026-09-10');
 });
-test('picker blocks past days, selects a future day and closes', () => {
+function pickerRuntime(value = '2026-09-10', initiallyExpanded) {
   const state = []; let cursor = 0; let chosen = '';
   const hooks = { ...React, useEffect() {}, useState(initial) { const id = cursor++; if (!(id in state)) state[id] = typeof initial === 'function' ? initial() : initial; return [state[id], value => { state[id] = value; }]; } };
   const Picker = load('components/BookingDatePicker.tsx', {
@@ -43,15 +43,61 @@ test('picker blocks past days, selects a future day and closes', () => {
     '../lib/booking': { clinicDate: () => '2026-09-10' },
     '../lib/bookingDate': dates,
   }).default;
-  const render = () => { cursor = 0; return Picker({ value: '2026-09-10', onChange: date => { chosen = date; } }); };
+  const props = { value, initiallyExpanded, onChange: date => { chosen = date; props.value = date; } };
   const nodes = element => !element || typeof element !== 'object' ? [] : [element, ...React.Children.toArray(element.props?.children).flatMap(nodes)];
-  let tree = nodes(render());
+  return {
+    props, chosen: () => chosen,
+    render() { cursor = 0; return nodes(Picker(props)); },
+  };
+}
+
+test('picker blocks past days, selects a future day and closes', () => {
+  const r = pickerRuntime();
+  let tree = r.render();
   assert.equal(tree.find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, true);
   assert.equal(tree.find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2026-09-09')).props.disabled, true);
   assert.equal(tree.find(node => node.props?.accessibilityLabel === 'Previous month').props.disabled, true);
   const future = tree.find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2026-09-12'));
   assert.equal(future.props.disabled, false);
   future.props.onPress();
-  assert.equal(chosen, '2026-09-12');
-  assert.equal(nodes(render()).find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, false);
+  assert.equal(r.chosen(), '2026-09-12');
+  assert.equal(r.render().find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, false);
+});
+
+test('picker initially shows the future selected month and returns to it when reopened', () => {
+  const r = pickerRuntime('2026-12-15');
+  const field = tree => tree.find(node => node.props?.accessibilityLabel?.startsWith('Preferred date'));
+  const selectedDay = tree => tree.find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2026-12-15'));
+  let tree = r.render();
+  assert.equal(field(tree).props.accessibilityState.expanded, true);
+  assert.equal(selectedDay(tree).props.accessibilityState.selected, true);
+  assert.equal(tree.find(node => node.props?.accessibilityLabel === 'Previous month').props.disabled, false);
+  tree.find(node => node.props?.accessibilityLabel === 'Next month').props.onPress();
+  tree = r.render();
+  assert.equal(selectedDay(tree), undefined);
+  field(tree).props.onPress();
+  tree = r.render();
+  assert.equal(field(tree).props.accessibilityState.expanded, false);
+  field(tree).props.onPress();
+  assert.equal(selectedDay(r.render()).props.accessibilityState.selected, true);
+});
+
+test('picker can start collapsed and opens on its current selected date', () => {
+  const r = pickerRuntime('2026-12-15', false);
+  const field = tree => tree.find(node => node.props?.accessibilityLabel?.startsWith('Preferred date'));
+  let tree = r.render();
+  assert.equal(field(tree).props.accessibilityState.expanded, false);
+  assert.equal(tree.find(node => node.props?.accessibilityLabel === 'Next month'), undefined);
+  r.props.value = '2027-01-10';
+  tree = r.render();
+  field(tree).props.onPress();
+  tree = r.render();
+  const nextDay = tree.find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2027-01-11'));
+  assert.equal(nextDay.props.disabled, false);
+  nextDay.props.onPress();
+  tree = r.render();
+  assert.equal(r.chosen(), '2027-01-11');
+  assert.equal(field(tree).props.accessibilityState.expanded, false);
+  field(tree).props.onPress();
+  assert.equal(r.render().find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2027-01-11')).props.accessibilityState.selected, true);
 });

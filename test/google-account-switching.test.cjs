@@ -1,0 +1,202 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+
+const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const names = ['startGoogleSignIn', 'clearGoogleSignInSession', 'logoutPatient', 'finishPatientSignIn'];
+const functions = new Map();
+function visit(node) {
+  if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
+    functions.set(node.name.text, node.getText(ast));
+  }
+  ts.forEachChild(node, visit);
+}
+visit(ast);
+for (const name of names) assert.ok(functions.has(name), `${name} must exist in App.tsx`);
+const compiled = ts.transpileModule(`${[...functions.values()].join('\n')}\n({${names.join(',')}})`, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+
+function runtime(options = {}) {
+  const events = [];
+  const state = { error: '', session: null, loading: false, googleAuthLoading: false };
+  const storage = new Map();
+  const mock = { cachedAccount: 'previous-account', choices: ['patient-a', 'patient-b'], ...options };
+  const googleModule = {
+    GoogleSignin: {
+      configure: () => events.push('configure'),
+      hasPlayServices: async () => true,
+      signOut: async () => {
+        events.push('google-sign-out');
+        if (mock.signOutError) throw mock.signOutError;
+        mock.cachedAccount = null;
+      },
+      signIn: async () => {
+        events.push('google-sign-in');
+        if (mock.signInError) throw mock.signInError;
+        if (mock.cancelled) return { type: 'cancelled' };
+        if (!mock.cachedAccount) {
+          events.push('choose-account');
+          mock.cachedAccount = mock.choices.shift();
+        }
+        return { type: 'success', data: { idToken: mock.cachedAccount } };
+      },
+      getTokens: async () => ({ idToken: mock.cachedAccount }),
+    },
+    isErrorWithCode: error => Boolean(error?.code),
+    statusCodes: { SIGN_IN_CANCELLED: 'cancelled', PLAY_SERVICES_NOT_AVAILABLE: 'no-play-services' },
+  };
+  const context = {
+    Error,
+    Platform: { OS: 'android' },
+    loading: false,
+    googleAuthLoading: false,
+    googleSignInPendingRef: { current: false },
+    logoutPendingRef: { current: false },
+    sessionRef: { current: null },
+    googleSignInConfig: { webClientId: 'web-client-id' },
+    googleSignInBuildRequiredMessage: 'Native Google sign-in is unavailable',
+    getNativeGoogleSignIn: () => {
+      if (mock.nativeError) throw mock.nativeError;
+      return mock.missingNative ? null : googleModule;
+    },
+    signInPatientWithGoogleCredential: async token => {
+      events.push(`backend:${token}`);
+      return { session: { uid: token, email: `${token}@example.test` } };
+    },
+    saveAuthSession: async session => storage.set('session', session),
+    clearAuthSession: async () => { events.push('clear-session'); storage.delete('session'); },
+    loadCachedPatientData: async () => null,
+    patientDataCacheKey: uid => `patient:${uid}`,
+    removeCache: async key => { events.push(`clear-cache:${key}`); storage.delete(key); },
+    setAuthError: value => { state.error = value; },
+    setSession: value => { state.session = value; },
+    setLoading: value => { state.loading = value; },
+    setGoogleAuthLoading: value => { state.googleAuthLoading = value; },
+    friendlyErrorMessage: error => error.message,
+    refreshCoordinator: { invalidate: () => events.push('invalidate-refresh') },
+    Keyboard: { dismiss() {} },
+    tawkBubbleProgress: { stopAnimation() {}, setValue() {} },
+    clinicDate: () => '2026-10-02',
+    switchAuthMode() {},
+  };
+  for (const name of [
+    'setData', 'setScreen', 'setRefreshing', 'setShowIntro', 'setTawkBubbleOpen',
+    'setHumanSupportBubbleOpen', 'setHumanSupportSummary', 'setCancelTarget',
+    'setRescheduleTarget', 'setAppointmentForm', 'setProfileForm', 'setSignupSuccessMessage',
+    'setResetSuccessMessage', 'setOtpSentMessage', 'setOpenLatestRecordForEdit',
+    'setScheduleHistoryOpen', 'setLastSyncedAt', 'setSyncMessage', 'setSyncStatus',
+    'setPendingGoogleSession', 'setGoogleProfileForm', 'setGoogleProfileErrors', 'setAuthMode',
+  ]) context[name] = () => {};
+  for (const name of [
+    'previousScreenRef', 'medicalHistoryReturnRef', 'medicalHistoryNotificationsReturnRef',
+    'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef',
+  ]) context[name] = { current: null };
+  const actions = vm.runInNewContext(compiled, context, { filename: 'App.auth.test.js' });
+  return { ...actions, context, state, events, storage, mock, googleModule };
+}
+
+test('logout and the next Google button press let the patient select a different account', async () => {
+  const r = runtime();
+  await r.startGoogleSignIn();
+  assert.equal(r.state.session.uid, 'patient-a');
+  r.storage.set('patient:patient-a', { privateRecord: true });
+
+  await r.logoutPatient();
+  assert.equal(r.state.session, null);
+  assert.equal(r.mock.cachedAccount, null);
+  assert.equal(r.storage.has('session'), false);
+  assert.equal(r.storage.has('patient:patient-a'), false);
+
+  await r.startGoogleSignIn();
+  assert.equal(r.state.session.uid, 'patient-b');
+  assert.deepEqual(r.events.filter(event => event.startsWith('backend:')), ['backend:patient-a', 'backend:patient-b']);
+  assert.equal(r.events.filter(event => event === 'choose-account').length, 2);
+});
+
+test('both native cancellation formats leave the patient logged out and allow another attempt', async () => {
+  for (const options of [{ cancelled: true }, { signInError: Object.assign(new Error('Cancelled'), { code: 'cancelled' }) }]) {
+    const r = runtime(options);
+    await r.startGoogleSignIn();
+    assert.equal(r.state.session, null);
+    assert.equal(r.storage.has('session'), false);
+    assert.equal(r.events.some(event => event.startsWith('backend:')), false);
+    assert.equal(r.state.error, '');
+    assert.equal(r.state.loading, false);
+    assert.equal(r.state.googleAuthLoading, false);
+    assert.equal(r.context.googleSignInPendingRef.current, false);
+    r.mock.cancelled = false;
+    r.mock.signInError = null;
+    await r.startGoogleSignIn();
+    assert.equal(r.state.session.uid, 'patient-a');
+  }
+});
+
+test('a failed Google session reset does not silently sign in the previous account', async () => {
+  const r = runtime({ signOutError: new Error('Could not clear Google session') });
+  await r.startGoogleSignIn();
+  assert.equal(r.events.includes('google-sign-in'), false);
+  assert.equal(r.state.session, null);
+  assert.equal(r.storage.has('session'), false);
+  assert.equal(r.state.error, 'Could not clear Google session');
+  assert.equal(r.context.googleSignInPendingRef.current, false);
+  r.mock.signOutError = null;
+  await r.startGoogleSignIn();
+  assert.equal(r.state.session.uid, 'patient-a');
+});
+
+test('rapid taps before React updates its loading state open only one account picker', async () => {
+  const r = runtime();
+  const first = r.startGoogleSignIn();
+  const second = r.startGoogleSignIn();
+  await Promise.all([first, second]);
+  assert.equal(r.events.filter(event => event === 'google-sign-in').length, 1);
+  assert.equal(r.events.filter(event => event === 'choose-account').length, 1);
+  assert.equal(r.events.filter(event => event.startsWith('backend:')).length, 1);
+});
+
+test('Google login waits for logout cleanup to finish before allowing a new attempt', async () => {
+  const r = runtime();
+  await r.startGoogleSignIn();
+  const signOut = r.googleModule.GoogleSignin.signOut;
+  let release;
+  r.googleModule.GoogleSignin.signOut = async () => {
+    await new Promise(resolve => { release = resolve; });
+    return signOut();
+  };
+  const logout = r.logoutPatient();
+  await new Promise(setImmediate);
+  await r.startGoogleSignIn();
+  assert.equal(r.events.filter(event => event === 'google-sign-in').length, 1);
+  assert.equal(r.state.session, null);
+  release();
+  await logout;
+  r.googleModule.GoogleSignin.signOut = signOut;
+  await r.startGoogleSignIn();
+  assert.equal(r.state.session.uid, 'patient-b');
+});
+
+test('missing native support or a Google cleanup error still clears the local patient session and records', async () => {
+  for (const options of [
+    { missingNative: true },
+    { nativeError: new Error('Native module unavailable') },
+    { signOutError: new Error('Google service unavailable') },
+  ]) {
+    const r = runtime(options);
+    const session = { uid: 'patient-a' };
+    r.context.sessionRef.current = session;
+    r.state.session = session;
+    r.storage.set('session', session);
+    r.storage.set('patient:patient-a', { privateRecord: true });
+    await r.logoutPatient();
+    assert.equal(r.state.session, null);
+    assert.equal(r.context.sessionRef.current, null);
+    assert.equal(r.storage.size, 0);
+    assert.equal(r.state.error, '');
+    assert.equal(r.context.logoutPendingRef.current, false);
+  }
+});

@@ -4,11 +4,13 @@ import BookingDatePicker from "./components/BookingDatePicker";
 import { bookingCalendarDays, isBookingDate, shiftBookingMonth } from "./lib/bookingDate";
 import LiveQueue from "./components/LiveQueue";
 import ScheduleHistory from "./components/ScheduleHistory";
+import RescheduleAppointment from "./components/RescheduleAppointment";
 import CancelAppointmentDialog from "./components/CancelAppointmentDialog";
 import { typography } from "./theme/typography";
 import { cardSurface, colors, layout } from "./theme/layout";
 import AppIcon, { type AppIconName } from "./components/AppIcon";
 import WorkspaceIcon from "./components/WorkspaceIcon";
+import { useKeyboardFormScroll } from "./lib/useKeyboardFormScroll";
 import { clinicDate } from "./lib/booking";
 import { StatusBar } from "expo-status-bar";
 import { Asset } from "expo-asset";
@@ -60,6 +62,7 @@ import {
   Payment,
   QueueEntry,
   Session,
+  type TawkPatientIdentity,
   cancelAppointment,
   completeGooglePatientProfile,
   confirmPatientPasswordReset,
@@ -68,6 +71,7 @@ import {
   isAuthSessionError,
   isStaleAppointmentError,
   loadCachedPatientData,
+  loadTawkPatientIdentity,
   loadPatientData,
   markPatientNotificationsRead,
   refreshFirebaseSession,
@@ -94,6 +98,8 @@ import {
   getBarangays,
   getCitiesAndMunicipalities,
   getPhilippineProvinces,
+  normalizeLocationName,
+  resolvePhilippinePostalCode,
   type PhilippineLocation,
 } from "./lib/philippineAddress";
 
@@ -193,6 +199,7 @@ type Screen =
   | "schedule"
   | "dashboard"
   | "appointments"
+  | "reschedule"
   | "queue"
   | "records"
   | "payments"
@@ -430,19 +437,19 @@ function buildTawkChatHtml(
   config: TawkChatConfig,
   patientName: string,
   patientEmail: string,
+  patientIdentity: TawkPatientIdentity,
   handoffSummary = "",
 ) {
-  const visitor: { email?: string; name: string } = {
+  const tawkIdentity = {
+    email: patientEmail.trim(),
+    hash: patientIdentity.hash,
     name: patientName.trim() || "Alphastar Patient",
+    userId: patientIdentity.userId,
   };
   const handoffAttributes = {
     conversation_summary: handoffSummary.trim(),
     support_channel: "Alphastar mobile app",
   };
-
-  if (patientEmail.trim()) {
-    visitor.email = patientEmail.trim();
-  }
 
   return `<!doctype html>
 <html>
@@ -472,8 +479,13 @@ function buildTawkChatHtml(
   <body>
     <script>
       window.Tawk_API = window.Tawk_API || {};
-      window.Tawk_API.visitor = ${safeJsonForHtml(visitor)};
+      // Hold off on Tawk's anonymous browser session until the signed-in
+      // patient's secure identity has been accepted. This prevents a prior
+      // account's guest conversation from briefly appearing on this device.
+      window.Tawk_API.autoStart = false;
       window.Tawk_LoadStart = new Date();
+      var patientLoginAttempted = false;
+      var patientLoginReady = false;
 
       function notifyApp(message) {
         try {
@@ -501,6 +513,8 @@ function buildTawkChatHtml(
       }
 
       function showConversation() {
+        if (!patientLoginReady) return false;
+
         try {
           if (window.Tawk_API && window.Tawk_API.showWidget) {
             window.Tawk_API.showWidget();
@@ -517,13 +531,34 @@ function buildTawkChatHtml(
         return false;
       }
 
-      window.Tawk_API.onBeforeLoad = function () {
-        showConversation();
-      };
+      function loginPatient() {
+        if (patientLoginAttempted) return;
+        patientLoginAttempted = true;
+
+        try {
+          if (!window.Tawk_API || typeof window.Tawk_API.login !== "function") {
+            notifyApp("tawk-auth-error");
+            return;
+          }
+          window.Tawk_API.login(${safeJsonForHtml(tawkIdentity)}, function (error) {
+            if (error) {
+              notifyApp("tawk-auth-error");
+              return;
+            }
+            patientLoginReady = true;
+            shareHandoffContext();
+            window.setTimeout(showConversation, 250);
+          });
+        } catch (error) {
+          notifyApp("tawk-auth-error");
+        }
+      }
+
+      window.Tawk_API.onBeforeLoad = loginPatient;
 
       window.Tawk_API.onLoad = function () {
-        shareHandoffContext();
-        window.setTimeout(showConversation, 250);
+        if (!patientLoginAttempted) loginPatient();
+        if (patientLoginReady) window.setTimeout(showConversation, 250);
       };
 
       var chatWasOpened = false;
@@ -549,10 +584,12 @@ function buildTawkChatHtml(
 
       window.setTimeout(showConversation, 1200);
       window.setTimeout(function () {
-        if (!showConversation()) {
-          window.location.href = ${safeJsonForHtml(config.directUrl)};
+        if (!patientLoginReady) {
+          notifyApp("tawk-auth-error");
+        } else if (!showConversation()) {
+          notifyApp("tawk-timeout");
         }
-      }, 3600);
+      }, 15000);
     </script>
   </body>
 </html>`;
@@ -883,6 +920,7 @@ function buildTawkHistorySummary(messages: AssistantMessage[]) {
 const screenTitles: Record<Screen, string> = {
   schedule: "Appointment Schedule",
   appointments: "Appointments",
+  reschedule: "Reschedule appointment",
   chat: "Alphastar Assistant",
   dashboard: "Dashboard",
   humanSupport: "Agent Support",
@@ -942,6 +980,7 @@ export default function App() {
   const [recordsFormOpen, setRecordsFormOpen] = useState(false);
   const [openLatestRecordForEdit, setOpenLatestRecordForEdit] = useState(false);
   const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState(false);
+  const scheduleNotificationReturnRef = useRef<{ patientId: string; returnScreen: Screen } | null>(null);
   const medicalHistoryReturnRef = useRef<"profile" | "notifications" | null>(null);
   const medicalHistoryNotificationsReturnRef = useRef<Screen>("dashboard");
   const medicalHistoryRecordIdRef = useRef<string | null>(null);
@@ -976,6 +1015,7 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [pendingGoogleSession, setPendingGoogleSession] = useState<Session | null>(null);
+  const [googleProfileCompletedSession, setGoogleProfileCompletedSession] = useState<Session | null>(null);
   const [googleProfileForm, setGoogleProfileForm] = useState({ email: "", fullName: "", phone: "" });
   const [googleProfileErrors, setGoogleProfileErrors] = useState<{ fullName?: string; phone?: string }>({});
   const [resetSuccessMessage, setResetSuccessMessage] = useState("");
@@ -1055,7 +1095,10 @@ export default function App() {
   });
   const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
-  useEffect(() => { setRescheduleTarget(null); }, [session?.uid]);
+  useEffect(() => {
+    setRescheduleTarget(null);
+    scheduleNotificationReturnRef.current = null;
+  }, [session?.uid]);
   useEffect(() => {
     if (!session?.uid) {
       setTawkPromptVisible(false);
@@ -1125,6 +1168,7 @@ export default function App() {
     profilePhotoPath: "",
     profilePhotoUrl: "",
     street: "",
+    village: "",
     zipCode: "",
     userId: "",
   });
@@ -1133,6 +1177,7 @@ export default function App() {
   const refreshCoordinator = useRef(createRefreshCoordinator()).current;
   const sessionRef = useRef<Session | null>(null);
   const logoutPendingRef = useRef(false);
+  const googleSignInPendingRef = useRef(false);
 
   async function saveAuthSession(nextSession: Session) {
     await writeCache<Session>(SAVED_SESSION_KEY, nextSession);
@@ -1140,6 +1185,22 @@ export default function App() {
 
   async function clearAuthSession() {
     await removeCache(SAVED_SESSION_KEY);
+  }
+
+  async function clearGoogleSignInSession() {
+    try {
+      const googleSignInModule = getNativeGoogleSignIn();
+      if (!googleSignInModule || !googleSignInConfig.webClientId) return;
+      const { webClientId, iosClientId } = googleSignInConfig;
+      googleSignInModule.GoogleSignin.configure({
+        webClientId,
+        ...(iosClientId ? { iosClientId } : {}),
+      });
+      await googleSignInModule.GoogleSignin.signOut();
+    } catch {
+      // Local logout must finish even if Google is unavailable. The next
+      // explicit Google sign-in retries signOut before opening the account picker.
+    }
   }
 
   function sendToLoginForExpiredSession() {
@@ -1191,6 +1252,7 @@ export default function App() {
       await Promise.all([
         clearAuthSession(),
         previousSession ? removeCache(patientDataCacheKey(previousSession.uid)) : Promise.resolve(),
+        clearGoogleSignInSession(),
       ]);
     } catch {
       setAuthError("You are logged out, but saved data could not be cleared. Please try restarting the app.");
@@ -1269,10 +1331,6 @@ export default function App() {
     medicalHistoryReturnRef.current = null;
     medicalHistoryRecordIdRef.current = null;
     if (nextScreen === "appointments") {
-      // A new booking must not inherit a previous reschedule request.
-      if (rescheduleTarget) {
-        setAppointmentForm({ date: clinicDate(), notes: "", serviceName: "", time: "" });
-      }
       setRescheduleTarget(null);
     }
     if (nextScreen === "records") setRecordsFormOpen(false);
@@ -1640,6 +1698,7 @@ export default function App() {
         data.profile.avatarUrl ||
         "",
       street: data.profile.street || "",
+      village: data.profile.village || "",
       userId: session.uid,
       zipCode: data.profile.zipCode || "",
     });
@@ -1675,6 +1734,11 @@ export default function App() {
 
   function openScreen(nextScreen: Screen) {
     setProfileDetailsOpen(false);
+    if (nextScreen !== "reschedule") setRescheduleTarget(null);
+    // Keep the notification's return path through the schedule/reschedule flow.
+    if (nextScreen !== "schedule" && nextScreen !== "reschedule") {
+      scheduleNotificationReturnRef.current = null;
+    }
     if (nextScreen === "privacyPolicy" || (nextScreen === "chat" && screen !== "privacyPolicy")) {
       assistantPrivacyReturnRef.current = null;
     }
@@ -1733,6 +1797,21 @@ export default function App() {
         ? previousScreenRef.current
         : "dashboard";
     setScreen(previousScreen);
+  }
+
+  function closeSchedule() {
+    if (scheduleHistoryOpen) {
+      setScheduleHistoryOpen(false);
+      return;
+    }
+    const notificationReturn = scheduleNotificationReturnRef.current;
+    if (notificationReturn && notificationReturn.patientId === session?.uid) {
+      openScreen("notifications");
+      // Preserve where Notifications was opened so its own Back cannot loop.
+      previousScreenRef.current = notificationReturn.returnScreen;
+      return;
+    }
+    openScreen("profile");
   }
 
   const signupPasswordChecks = useMemo(
@@ -1905,8 +1984,23 @@ export default function App() {
     setScreen("dashboard");
   }
 
+  async function continueAfterGoogleProfileSuccess() {
+    if (!googleProfileCompletedSession || loading) return;
+    setLoading(true);
+    setAuthError("");
+    try {
+      await finishPatientSignIn(googleProfileCompletedSession);
+      setGoogleProfileCompletedSession(null);
+      setGoogleProfileForm({ email: "", fullName: "", phone: "" });
+    } catch (error) {
+      setAuthError(friendlyErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function startGoogleSignIn() {
-    if (loading || googleAuthLoading) return;
+    if (loading || googleAuthLoading || googleSignInPendingRef.current || logoutPendingRef.current) return;
     setAuthError("");
 
     if (Platform.OS === "web") {
@@ -1920,6 +2014,7 @@ export default function App() {
       return;
     }
 
+    googleSignInPendingRef.current = true;
     setLoading(true);
     setGoogleAuthLoading(true);
     let googleSignInModule: typeof import("@react-native-google-signin/google-signin") | null = null;
@@ -1937,6 +2032,9 @@ export default function App() {
       if (Platform.OS === "android") {
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
       }
+      // Always let the patient choose an account, including after a cancelled
+      // profile setup or a rejected login that left Google's selection cached.
+      await GoogleSignin.signOut();
       const response = await GoogleSignin.signIn();
       if (response.type === "cancelled") return;
 
@@ -1950,7 +2048,7 @@ export default function App() {
         setPendingGoogleSession(result.session);
         setGoogleProfileForm({
           email: result.session.email,
-          fullName: result.fullName,
+          fullName: "",
           phone: result.phone,
         });
         setGoogleProfileErrors({});
@@ -1974,6 +2072,7 @@ export default function App() {
         }
       }
     } finally {
+      googleSignInPendingRef.current = false;
       setGoogleAuthLoading(false);
       setLoading(false);
     }
@@ -2013,7 +2112,7 @@ export default function App() {
       const completedSession = await completeGooglePatientProfile(pendingGoogleSession, { fullName, phone });
       setPendingGoogleSession(null);
       setGoogleProfileErrors({});
-      await finishPatientSignIn(completedSession);
+      setGoogleProfileCompletedSession(completedSession);
     } catch (error) {
       setAuthError(friendlyErrorMessage(error));
     } finally {
@@ -2362,8 +2461,8 @@ export default function App() {
     }
   }
 
-  async function submitReschedule(appointment: Appointment) {
-    if (!session) return;
+  async function submitReschedule(appointment: Appointment, date: string, time: string) {
+    if (!session || loading) return;
     const currentAppointment = data?.appointments.find((item) => item.id === appointment.id) || appointment;
     if (!isPatientRescheduleAllowed(currentAppointment)) {
       setRescheduleTarget(null);
@@ -2371,7 +2470,7 @@ export default function App() {
       Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
       return;
     }
-    const scheduledAt = toIso(appointmentForm.date, appointmentForm.time);
+    const scheduledAt = isBookingDate(date) && date >= clinicDate() && time ? toIso(date, time) : null;
     if (!scheduledAt) return;
     setLoading(true);
     try {
@@ -2382,8 +2481,7 @@ export default function App() {
       );
       await refreshData(session);
       setRescheduleTarget(null);
-      setAppointmentForm(current => ({ ...current, time: "", notes: "" }));
-      openScreen("dashboard");
+      openScreen("schedule");
       Alert.alert("Reschedule requested", "Clinic staff will review the new time.");
     } catch (error) {
       if (isStaleAppointmentError(error)) {
@@ -2400,16 +2498,32 @@ export default function App() {
   }
 
   function beginReschedule(appointment: Appointment) {
+    if (loading) return;
     if (!isPatientRescheduleAllowed(appointment)) {
       Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
       return;
     }
     setRescheduleTarget(appointment);
-    const scheduled = new Date(appointment.scheduledAt || "");
-    const date = Number.isFinite(scheduled.getTime()) ? clinicDate(scheduled) : clinicDate();
-    setAppointmentForm({ date: date < clinicDate() ? clinicDate() : date, serviceName: appointment.serviceName || services[0], notes: appointment.notes || "", time: "" });
-    openScreen("appointments");
+    openScreen("reschedule");
   }
+
+  function closeReschedule() {
+    if (loading) return;
+    Keyboard.dismiss();
+    setRescheduleTarget(null);
+    const notificationReturn = scheduleNotificationReturnRef.current;
+    openScreen(notificationReturn && notificationReturn.patientId === session?.uid ? "schedule" : "profile");
+  }
+
+  useEffect(() => {
+    if (screen !== "reschedule" && screen !== "schedule") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (screen === "reschedule") closeReschedule();
+      else closeSchedule();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen, loading, scheduleHistoryOpen, session?.uid]);
 
   async function readAllNotifications() {
     if (!session || !data) return;
@@ -2480,6 +2594,12 @@ export default function App() {
     }
 
     if (targetScreen === "schedule") {
+      scheduleNotificationReturnRef.current = session && screen === "notifications"
+        ? {
+          patientId: session.uid,
+          returnScreen: previousScreenRef.current === "notifications" ? "dashboard" : previousScreenRef.current,
+        }
+        : null;
       openScreen("schedule");
       if (/\b(expired|cancelled|canceled|completed|rejected|declined)\b/.test(`${notification.type || ""} ${notification.title || ""}`.toLowerCase())) {
         setScheduleHistoryOpen(true);
@@ -2760,8 +2880,9 @@ export default function App() {
                 />
                 {authError ? <Text allowFontScaling={false} style={styles.authInlineError}>{authError}</Text> : null}
                 <Pressable accessibilityRole="button" disabled={loading} onPress={cancelGoogleProfileCompletion}>
-                  <Text allowFontScaling={false} style={[styles.authSwitchLine, styles.googleProfileCancel]}>
-                    Cancel Google sign-in
+                  <Text allowFontScaling={false} style={[styles.authSwitchLine, styles.loginSwitchLine, styles.googleProfileCancel]}>
+                    Cancel{" "}
+                    <Text style={styles.authSwitchStrong}>Google sign-in</Text>
                   </Text>
                 </Pressable>
               </>
@@ -3286,6 +3407,38 @@ export default function App() {
             </View>
           </View>
         </Modal>
+        <Modal
+          animationType="fade"
+          onRequestClose={continueAfterGoogleProfileSuccess}
+          transparent
+          visible={Boolean(googleProfileCompletedSession)}
+        >
+          <View style={styles.resetSuccessBackdrop}>
+            <View style={styles.resetSuccessCard}>
+              <Text allowFontScaling={false} style={styles.resetSuccessTitle}>
+                Congrats!
+              </Text>
+              <Text allowFontScaling={false} style={styles.resetSuccessText}>
+                Your patient account is ready. Continue to sign in with Google.
+              </Text>
+              {authError ? (
+                <Text accessibilityRole="alert" allowFontScaling={false} style={styles.authInlineError}>
+                  {authError}
+                </Text>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={loading}
+                onPress={continueAfterGoogleProfileSuccess}
+                style={[styles.resetSuccessButton, loading && { opacity: 0.65 }]}
+              >
+                <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>
+                  {loading ? "Please wait..." : "Continue"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     );
   }
@@ -3294,6 +3447,7 @@ export default function App() {
     ? assistantPrivacyReturnRef.current
     : null;
   const medicalHistoryReturnScreen = medicalHistoryReturnRef.current;
+  const scheduleReturnsToNotifications = scheduleNotificationReturnRef.current?.patientId === session.uid;
 
   return (
     <SafeAreaView
@@ -3307,14 +3461,16 @@ export default function App() {
       ]}
     >
       <StatusBar style="dark" />
-      {(screen === "appointments" || screen === "records" || screen === "queue" || screen === "schedule" || screen === "privacyPolicy") && !(screen === "records" && !medicalHistoryReturnScreen) && (
-        <View style={[styles.notificationHeader, screen === "appointments" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader]}>
-          <Pressable
-            accessibilityLabel={screen === "privacyPolicy" ? assistantPrivacyReturn ? "Back to Chat With Us" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleHistoryOpen ? "Back to Appointment Schedule" : "Back to Account" : "Back to Home"}
+      {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && !(screen === "records" && !medicalHistoryReturnScreen) && (
+        <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader]}>
+          {screen !== "appointments" && <Pressable
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToNotifications ? "Back to Notifications" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
+            accessibilityState={{ disabled: screen === "reschedule" && loading }}
+            disabled={screen === "reschedule" && loading}
             onPress={() => {
-              if (screen === "privacyPolicy") {
-                returnFromPrivacyPolicy();
+              if (screen === "reschedule") {
+                closeReschedule();
                 return;
               }
               if (screen === "records" && medicalHistoryReturnScreen) {
@@ -3329,23 +3485,24 @@ export default function App() {
                 setRecordsFormOpen(false);
                 return;
               }
-              if (screen === "schedule" && scheduleHistoryOpen) {
-                setScheduleHistoryOpen(false);
+              if (screen === "schedule") {
+                closeSchedule();
                 return;
               }
-              openScreen(screen === "schedule" ? "profile" : "dashboard");
+              openScreen("dashboard");
             }}
             style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
           >
             <AppIcon name="chevron-left" size={24} color="#111827" />
-          </Pressable>
+          </Pressable>}
           <Text
-            adjustsFontSizeToFit={screen === "schedule" || (screen === "records" && !medicalHistoryReturnScreen)}
+            accessibilityRole="header"
+            adjustsFontSizeToFit={screen === "schedule" || screen === "reschedule" || (screen === "records" && !medicalHistoryReturnScreen)}
             minimumFontScale={screen === "records" && recordsFormOpen ? 0.72 : 0.76}
             numberOfLines={1}
-            style={[styles.notificationTitle, screen === "schedule" && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle, screen === "privacyPolicy" && styles.privacyPolicyHeaderTitle]}
+            style={[styles.notificationTitle, screen === "appointments" && styles.bookAppointmentHeaderTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "appointments" ? "Book Appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? "Save & Edit your SMPE Form" : "Medical Records" : screen === "privacyPolicy" ? "Privacy Policy" : "Queue"}
+            {screen === "appointments" ? "Book Appointment" : screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? "Save & Edit your SMPE Form" : "Medical Records" : "Queue"}
           </Text>
           {screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.recordHeaderArt}>
             <Image accessible={false} source={recordHeaderImage} resizeMode="contain" style={styles.recordHeaderArtImage} />
@@ -3448,7 +3605,6 @@ export default function App() {
             formOpen={recordsFormOpen}
             openLatestRecordForEdit={openLatestRecordForEdit}
             onFormOpenChange={setRecordsFormOpen}
-            onBackToDashboard={() => openScreen("dashboard")}
             onOpenNotifications={() => openScreen("notifications")}
             onOpenPrivacyPolicy={() => openScreen("privacyPolicy")}
             statusOnly={Boolean(medicalHistoryReturnScreen)}
@@ -3459,7 +3615,7 @@ export default function App() {
       ) : (
       <Animated.ScrollView
         ref={mainScreenScrollRef}
-        key={screen === "schedule" ? scheduleHistoryOpen ? "schedule-history" : "schedule-current" : screen === "appointments" ? "booking" : screen === "privacyPolicy" ? "privacy-policy" : "main"}
+        key={screen === "schedule" ? scheduleHistoryOpen ? "schedule-history" : "schedule-current" : screen === "appointments" ? "booking" : screen === "reschedule" ? "reschedule" : screen === "privacyPolicy" ? "privacy-policy" : "main"}
         contentContainerStyle={[
           styles.content,
           screen === "dashboard" && styles.homeContent,
@@ -3483,13 +3639,14 @@ export default function App() {
                   : contentBottomPadding,
           },
           screen === "appointments" && { flex: 1, paddingTop: 8, paddingHorizontal: 12, paddingBottom: bottomNavHeight + 8 },
+          screen === "reschedule" && { flex: 1, paddingTop: 8, paddingHorizontal: 12, paddingBottom: Math.max(insets.bottom, 12) },
         ]}
         onLayout={(event) => {
           if (screen !== "dashboard") return;
           const height = Math.round(event.nativeEvent.layout.height);
           setHomeViewportHeight((current) => Math.abs(current - height) > 1 ? height : current);
         }}
-        scrollEnabled={screen !== "dashboard" && screen !== "chat" && screen !== "humanSupport" && screen !== "appointments"}
+        scrollEnabled={screen !== "dashboard" && screen !== "chat" && screen !== "humanSupport" && screen !== "appointments" && screen !== "reschedule"}
         showsVerticalScrollIndicator={false}
         style={{ opacity: tabContentOpacity, flex: 1 }}
       >
@@ -3524,9 +3681,18 @@ export default function App() {
             profile={profileForm}
             onChange={setAppointmentForm}
             onSaveProfile={saveProfileDetails}
-            rescheduling={Boolean(rescheduleTarget)}
-            onCancelReschedule={() => { setRescheduleTarget(null); setAppointmentForm(current => ({ ...current, time: "" })); }}
-            onSubmit={rescheduleTarget ? () => submitReschedule(rescheduleTarget) : submitAppointment}
+            onSubmit={submitAppointment}
+          />
+        )}
+        {screen === "reschedule" && rescheduleTarget && (
+          <RescheduleAppointment
+            key={`${session.uid}:${rescheduleTarget.id}`}
+            session={session}
+            appointment={rescheduleTarget}
+            appointments={data?.appointments || []}
+            busy={loading}
+            onCancel={closeReschedule}
+            onSubmit={(date, time) => submitReschedule(rescheduleTarget, date, time)}
           />
         )}
         {screen === "schedule" && (
@@ -3540,6 +3706,7 @@ export default function App() {
             onHistoryOpenChange={setScheduleHistoryOpen}
             onCancel={confirmCancel}
             onReschedule={beginReschedule}
+            onBookAppointment={() => openScreen("appointments")}
           />
         )}
         {screen === "queue" && <LiveQueue session={session} />}
@@ -3568,7 +3735,10 @@ export default function App() {
             onScrollToRequiredField={(y) => mainScreenScrollRef.current?.scrollTo({ y, animated: true })}
           />
         )}
-        {screen === "privacyPolicy" && <PrivacyPolicy />}
+        {screen === "privacyPolicy" && <PrivacyPolicy
+          backLabel={assistantPrivacyReturn ? "Back to Chat With Us" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile"}
+          onBack={returnFromPrivacyPolicy}
+        />}
         {screen === "chat" && (
           <Chat
             key={session.uid}
@@ -3592,11 +3762,13 @@ export default function App() {
         )}
         {screen === "humanSupport" && (
           <HumanSupport
+            key={session.uid}
             chatHeight={fullChatAvailableHeight}
             handoffSummary={humanSupportSummary}
             onBack={closeHumanSupport}
             patientEmail={session.email}
             patientName={patientName}
+            session={session}
             tawkConfig={tawkChatConfig}
           />
         )}
@@ -3625,11 +3797,13 @@ export default function App() {
                 height: tawkBubbleHeight,
               }]}>
                 <HumanSupport
+                  key={session.uid}
                   chatHeight={tawkBubbleHeight}
                   handoffSummary={humanSupportSummary}
                   onBack={closeHumanSupport}
                   patientEmail={session.email}
                   patientName={patientName}
+                  session={session}
                   tawkConfig={tawkChatConfig}
                 />
               </View>
@@ -3711,7 +3885,7 @@ export default function App() {
         </View>
       )}
 
-      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(screen === "profile" && profileDetailsOpen) && screen !== "schedule" && screen !== "privacyPolicy" && screen !== "chat" && screen !== "humanSupport" && (
+      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(screen === "profile" && profileDetailsOpen) && screen !== "schedule" && screen !== "reschedule" && screen !== "privacyPolicy" && screen !== "chat" && screen !== "humanSupport" && (
       <View style={[styles.nav, { height: bottomNavHeight, paddingBottom: bottomNavInset }]}>
         {patientNavItems.map((item) => {
           const selected = screen === item;
@@ -3960,8 +4134,6 @@ function Appointments({
   profile,
   onChange,
   onSaveProfile,
-  rescheduling,
-  onCancelReschedule,
   onSubmit,
 }: {
   session: Session;
@@ -3971,8 +4143,6 @@ function Appointments({
   profile: PatientProfile;
   onChange: (form: { date: string; notes: string; serviceName: string; time: string; serviceIds?: string[] }) => void;
   onSaveProfile: (profile: Partial<PatientProfile>) => Promise<void>;
-  rescheduling: boolean;
-  onCancelReschedule: () => void;
   onSubmit: () => void;
 }) {
   const [catalog, setCatalog] = useState<Array<{service_id:string;service_name:string;description?:string;price?:number|string;status:string}>>([]);
@@ -4022,12 +4192,6 @@ function Appointments({
   const [addressPromptVisible, setAddressPromptVisible] = useState(false);
   const [profileDetailsVisible, setProfileDetailsVisible] = useState(false);
   const profileDetailsScrollRef = useRef<ScrollView | null>(null);
-  useEffect(() => {
-    setStep(0);
-  }, [rescheduling]);
-  useEffect(() => {
-    if (rescheduling) setAddressPromptVisible(false);
-  }, [rescheduling]);
   const steps = ["Service", "Date", "Time", "Notes", "Review"];
   const selectedServiceId = form.serviceIds?.[0];
   const selectedService = catalog.find(service => service.service_id === selectedServiceId);
@@ -4035,7 +4199,7 @@ function Appointments({
   const dateValid = isBookingDate(form.date) && form.date >= clinicDate();
   const canContinue = step === 0 ? hasSelectedService : step === 1 ? dateValid : step === 2 ? slotValid && Boolean(form.time) : true;
   const canOpenStep = (index: number) => {
-    if (busy || (rescheduling && index === 0)) return false;
+    if (busy) return false;
     if (index <= step) return true;
     if (!hasSelectedService) return false;
     if (index >= 2 && !dateValid) return false;
@@ -4051,7 +4215,7 @@ function Appointments({
   };
   const requestStep = (nextStep: number) => {
     if (!canOpenStep(nextStep)) return;
-    if (!rescheduling && nextStep > step && missingAddress.length) {
+    if (nextStep > step && missingAddress.length) {
       setAddressPromptVisible(true);
       bookingScrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
@@ -4070,7 +4234,7 @@ function Appointments({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
-        <View style={[styles.bookingSteps, rescheduling && { display: "none" }]}>
+        <View style={styles.bookingSteps}>
           {steps.map((label, index) => <Pressable
             key={label}
             accessibilityRole="button"
@@ -4084,11 +4248,11 @@ function Appointments({
             <Text style={styles.bookingStepLabel}>{label}</Text>
           </Pressable>)}
         </View>
-        {!rescheduling && <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>}
-        {!rescheduling && <Text accessibilityRole="header" style={styles.bookingTitle}>Alphastar Home Service</Text>}
-        {!rescheduling && <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes", "Review appointment"][step]}</Text>}
-        <ScrollView key={`${rescheduling ? "reschedule" : "booking"}-${step}`} ref={bookingScrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
-        {!rescheduling && step === 0 && <>
+        <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>
+        <Text accessibilityRole="header" style={styles.bookingTitle}>Alphastar Home Service</Text>
+        <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes", "Review appointment"][step]}</Text>
+        <ScrollView key={`booking-${step}`} ref={bookingScrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+        {step === 0 && <>
         {catalogError ? <View><Text style={styles.muted}>{catalogError}</Text><Pressable accessibilityRole="button" onPress={() => setCatalogRetry(current => current + 1)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Retry services</Text></Pressable></View> : !catalog.length && <Text style={styles.muted}>No services are available right now. Please contact the clinic.</Text>}
         <View style={styles.serviceGrid} onLayout={event => setServiceWidth(event.nativeEvent.layout.width)}>
           {catalog.map((service) => {
@@ -4096,8 +4260,8 @@ function Appointments({
             return <Pressable
                 key={service.service_id}
                 accessibilityRole="button"
-                disabled={rescheduling || busy}
-                accessibilityState={{ selected, disabled: rescheduling || busy }}
+                disabled={busy}
+                accessibilityState={{ selected, disabled: busy }}
                 onPress={() => {
                   setSlotValid(false);
                   onChange({ ...form, serviceIds: [service.service_id], serviceName: service.service_name, time: "" });
@@ -4118,10 +4282,10 @@ function Appointments({
           })}
         </View>
         </>}
-        {(rescheduling || step === 1) && <>
+        {step === 1 && <>
         <BookingDatePicker value={form.date} onChange={date => { setSlotValid(false); onChange({ ...form, date, time: "" }); }} />
         </>}
-        {(rescheduling || step === 2) && <>
+        {step === 2 && <>
         <View>
         {Boolean(form.serviceName) && (
         <ServiceTimeSlots
@@ -4133,7 +4297,7 @@ function Appointments({
         {!form.serviceName && <Text style={styles.muted}>Select a service to see its available times.</Text>}
         </View>
         </>}
-        {!rescheduling && step === 3 && <>
+        {step === 3 && <>
         <TextInput
           accessibilityLabel="Notes (optional)"
           style={[styles.input, styles.textArea]}
@@ -4143,7 +4307,7 @@ function Appointments({
           value={form.notes}
         />
         </>}
-        {!rescheduling && step === 4 && <View style={styles.card}>
+        {step === 4 && <View style={styles.card}>
           <Text style={styles.bookingLabel}>Service</Text><Text style={styles.cardMain}>{form.serviceName}</Text>
           <Text style={styles.bookingLabel}>Schedule</Text><Text style={styles.cardMain}>{formatDate(toIso(form.date, form.time) || undefined)}</Text>
           <Text style={styles.bookingLabel}>Home-service address</Text><Text style={styles.cardMain}>{profile.address || "Profile address"}</Text>
@@ -4151,17 +4315,14 @@ function Appointments({
           {!slotValid && <Text style={styles.bookingFooter}>Your selected time is being checked or is no longer available. Go back to Time to choose an available slot.</Text>}
         </View>}
         </ScrollView>
-        {!rescheduling ? <View style={{ flexDirection: "row", gap: 10, paddingTop: 8, alignItems: "center" }}>
+        <View style={{ flexDirection: "row", gap: 10, paddingTop: 8, alignItems: "center" }}>
           {step > 0 && <Pressable accessibilityRole="button" disabled={busy} onPress={() => setStep(current => current - 1)} style={[styles.secondaryButton, { flex: 1 }]}><Text style={styles.secondaryText}>Back</Text></Pressable>}
           <View style={{ flex: 2 }}>
             {step < 4
               ? <PrimaryButton label="Next" buttonStyle={styles.bookingNextButton} disabled={busy || !canContinue} onPress={() => requestStep(step + 1)} />
               : <PrimaryButton label={busy ? "Please wait..." : "Submit appointment"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !hasSelectedService || !slotValid || !form.time || !dateValid} onPress={onSubmit} />}
           </View>
-        </View> : <View style={{ flexDirection: "row", gap: 10, paddingTop: 8, alignItems: "center" }}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={onCancelReschedule} style={[styles.secondaryButton, { flex: 1 }]}><Text style={styles.secondaryText}>Cancel</Text></Pressable>
-          <View style={{ flex: 2 }}><PrimaryButton label={busy ? "Please wait..." : "Request reschedule"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !form.serviceName || !slotValid || !form.time || !dateValid} onPress={onSubmit} /></View>
-        </View>}
+        </View>
       </View>
       <Modal
         animationType="fade"
@@ -4171,7 +4332,7 @@ function Appointments({
       >
         <View style={styles.resetSuccessBackdrop}>
           <View style={[styles.resetSuccessCard, styles.bookingAddressPromptCard]}>
-            <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Complete your home-service address</Text>
+            <Text allowFontScaling={false} style={[styles.resetSuccessTitle, styles.bookingAddressPromptTitle]}>Complete the requirements below</Text>
             <Text allowFontScaling={false} style={styles.resetSuccessText}>
               Please complete the required address fields below before continuing with your home-service appointment.
             </Text>
@@ -4462,6 +4623,8 @@ function FloatingPatientInput({
   label,
   onChangeText,
   onFocusChange,
+  onFocus,
+  onBlur,
   onSubmitEditing,
   returnKeyType,
   value,
@@ -4475,6 +4638,8 @@ function FloatingPatientInput({
   label: string;
   onChangeText: (value: string) => void;
   onFocusChange?: (focused: boolean) => void;
+  onFocus?: TextInputProps["onFocus"];
+  onBlur?: TextInputProps["onBlur"];
   onSubmitEditing?: TextInputProps["onSubmitEditing"];
   returnKeyType?: TextInputProps["returnKeyType"];
   value: string;
@@ -4482,6 +4647,7 @@ function FloatingPatientInput({
   const [focused, setFocused] = useState(false);
   const labelProgress = useRef(new Animated.Value(value.trim() ? 1 : 0)).current;
   const shouldFloat = focused || Boolean(value.trim());
+  const longLabel = label.length > 18;
 
   useEffect(() => {
     Animated.timing(labelProgress, {
@@ -4494,15 +4660,17 @@ function FloatingPatientInput({
 
   return <View style={[styles.recordFloatingField, containerStyle]}>
     <Animated.Text
+      allowFontScaling={false}
       adjustsFontSizeToFit
-      minimumFontScale={0.7}
+      minimumFontScale={0.55}
       numberOfLines={1}
       pointerEvents="none"
       style={[
         styles.recordFloatingLabel,
         {
-          fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [13, 10] }),
+          fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [longLabel ? 11 : 13, longLabel ? 8 : 10] }),
           left: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [18, 12] }),
+          right: 8,
           top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [23, 6] }),
         },
         shouldFloat && styles.recordFloatingLabelRaised,
@@ -4515,14 +4683,16 @@ function FloatingPatientInput({
       autoCapitalize={autoCapitalize}
       ref={inputRef}
       keyboardType={keyboardType}
-      onBlur={() => {
+      onBlur={(event) => {
         setFocused(false);
         onFocusChange?.(false);
+        onBlur?.(event);
       }}
       onChangeText={onChangeText}
-      onFocus={() => {
+      onFocus={(event) => {
         setFocused(true);
         onFocusChange?.(true);
+        onFocus?.(event);
       }}
       onSubmitEditing={onSubmitEditing}
       placeholder=""
@@ -4725,7 +4895,6 @@ function ChoiceField({
 function Records({
   busy,
   formOpen,
-  onBackToDashboard,
   openLatestRecordForEdit,
   onFormOpenChange,
   onOpenNotifications,
@@ -4738,7 +4907,6 @@ function Records({
 }: {
   busy: boolean;
   formOpen: boolean;
-  onBackToDashboard: () => void;
   openLatestRecordForEdit: boolean;
   onFormOpenChange: (open: boolean) => void;
   onOpenNotifications: () => void;
@@ -4757,6 +4925,9 @@ function Records({
     [],
   );
   const [step, setStep] = useState(0);
+  const recordKeyboard = useKeyboardFormScroll(`${formOpen}:${step}`);
+  const recordInsets = useSafeAreaInsets();
+  const recordInputRefs = useRef<Record<string, TextInput | null>>({});
   const formWasOpenRef = useRef(formOpen);
   const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const [medicalRecordSuccessVisible, setMedicalRecordSuccessVisible] = useState(false);
@@ -5035,15 +5206,14 @@ function Records({
     return <>
     <ScrollView contentContainerStyle={styles.recordStartContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.recordScrollView}>
       <View style={styles.recordLandingHero}>
-        <Pressable accessibilityLabel="Back to Home" accessibilityRole="button" onPress={onBackToDashboard} style={({ pressed }) => [styles.recordLandingBack, pressed && styles.recordLandingBackPressed]}>
-          <AppIcon name="chevron-left" size={25} color="#111827" />
-        </Pressable>
-        <Text numberOfLines={1} style={styles.recordLandingTitle}>Medical Records</Text>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.recordLandingArt}>
           <Image accessible={false} source={recordHeaderImage} resizeMode="contain" style={styles.recordLandingArtImage} />
         </View>
+        <View style={styles.recordLandingTitleRow}>
+          <Text adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={1} style={styles.recordLandingTitle}>Medical Records</Text>
+        </View>
+        <Text style={styles.recordLandingSubtitle}>View and manage your medical records in one place.</Text>
       </View>
-      <Text style={styles.recordLandingSubtitle}>View and manage your medical records in one place.</Text>
       <View style={styles.recordSearchBox}>
         <AppIcon name="search" size={21} color="#71827e" />
         <TextInput
@@ -5130,11 +5300,19 @@ function Records({
     </>;
   }
 
-  return <View style={styles.recordFlow}>
+  return <KeyboardAvoidingView
+    behavior={Platform.OS === "ios" ? "padding" : undefined}
+    keyboardVerticalOffset={recordInsets.top}
+    style={styles.recordFlow}
+  >
     <ScrollView
+      ref={recordKeyboard.scrollRef}
       contentContainerStyle={styles.recordFlowScrollContent}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
+      onLayout={recordKeyboard.keepFocusedVisible}
+      onScroll={recordKeyboard.onScroll}
+      scrollEventThrottle={16}
       scrollEnabled
       showsVerticalScrollIndicator={false}
       style={styles.recordScrollView}
@@ -5208,6 +5386,8 @@ function Records({
         });
       }}
       onFocusChange={setPersonalInputFocused}
+      onFocus={() => recordKeyboard.focusInput(personalInputRefs.current[key])}
+      onBlur={() => recordKeyboard.blurInput(personalInputRefs.current[key])}
       onSubmitEditing={() => focusNextPersonalField(key)}
       returnKeyType={key === keyboardPersonalFieldKeys[keyboardPersonalFieldKeys.length - 1] ? "done" : "next"}
       value={personalBackground[key]}
@@ -5249,7 +5429,11 @@ function Records({
         {medicalHistoryErrors[key] && <Text style={styles.recordFloatingErrorText}>{medicalHistoryErrors[key]}</Text>}
         {medicalHistory[key] === "yes" && <TextInput
           accessibilityLabel={`${label} details`}
+          ref={(input) => { recordInputRefs.current[`history-${key}`] = input; }}
           multiline
+          onFocus={() => { setPersonalInputFocused(true); recordKeyboard.focusInput(recordInputRefs.current[`history-${key}`]); }}
+          onBlur={() => { setPersonalInputFocused(false); recordKeyboard.blurInput(recordInputRefs.current[`history-${key}`]); }}
+          onContentSizeChange={recordKeyboard.keepFocusedVisible}
           onChangeText={(value) => setMedicalHistoryDetails((current) => ({ ...current, [key]: value }))}
           placeholder="Please provide details (optional)"
           placeholderTextColor="#777b80"
@@ -5272,6 +5456,10 @@ function Records({
         accessibilityLabel={label}
         autoCapitalize="none"
         containerStyle={styles.recordPhysicalGridItem}
+        inputRef={(input) => { recordInputRefs.current[`vital-${key}`] = input; }}
+        onFocusChange={setPersonalInputFocused}
+        onFocus={() => recordKeyboard.focusInput(recordInputRefs.current[`vital-${key}`])}
+        onBlur={() => recordKeyboard.blurInput(recordInputRefs.current[`vital-${key}`])}
         keyboardType={key === "height" || key === "weight" || key === "pulseRate" || key === "respiratoryRate" || key === "temperature" ? "decimal-pad" : "default"}
         label={label}
         onChangeText={(value) => setPhysicalAssessment((current) => ({ ...current, [key]: value }))}
@@ -5287,12 +5475,12 @@ function Records({
           <Text style={styles.recordSectionSubtitle}>{step === 6 ? "View the information you submitted to the clinic." : "Review your medical record before submitting."}</Text>
         </View>
       </View>
-      <SmpeFormPreview
-        personalBackground={step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) } : personalBackground}
-        medicalHistory={step === 6 ? activeRecord?.medicalHistory || {} : medicalHistory}
-        medicalHistoryDetails={step === 6 ? activeRecord?.medicalHistoryDetails || {} : medicalHistoryDetails}
-        physicalAssessment={step === 6 ? activeRecord?.physicalAssessment || {} : physicalAssessment}
-      />
+      {step === 6 && <SmpeFormPreview
+        personalBackground={{ ...initialPersonal, ...(activeRecord?.personalBackground || {}) }}
+        medicalHistory={activeRecord?.medicalHistory || {}}
+        medicalHistoryDetails={activeRecord?.medicalHistoryDetails || {}}
+        physicalAssessment={activeRecord?.physicalAssessment || {}}
+      />}
       <View style={[styles.recordFormCard, styles.recordReviewCard]}>
         {step === 6 && <View style={styles.recordDetailSummary}>
           <View style={styles.recordDetailStatusRow}>
@@ -5306,6 +5494,12 @@ function Records({
           </View>}
           {activeRecord?.staffRemarks && <Text style={styles.recordStatusRemarks}>Staff remarks: {activeRecord.staffRemarks}</Text>}
         </View>}
+        {step === 4 && <Image
+          accessibilityLabel="Alphastar Clinic logo"
+          resizeMode="contain"
+          source={profileLogoImage}
+          style={styles.recordReviewLogo}
+        />}
         <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
         {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
         <Text style={styles.recordReviewHeading}>Guardian Information</Text>
@@ -5348,7 +5542,7 @@ function Records({
         <PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label="Edit record" onPress={() => setStep(1)} />
       </View>
     </View>}
-  </View>;
+  </KeyboardAvoidingView>;
 }
 
 function Payments({ payments }: { payments: Payment[] }) {
@@ -5738,6 +5932,8 @@ function ProfileDetailsForm({
   const [provinces, setProvinces] = useState<PhilippineLocation[]>([]);
   const [cities, setCities] = useState<PhilippineLocation[]>([]);
   const [barangays, setBarangays] = useState<PhilippineLocation[]>([]);
+  const [citiesProvinceCode, setCitiesProvinceCode] = useState("");
+  const [barangaysCityCode, setBarangaysCityCode] = useState("");
   const [loadingProvinces, setLoadingProvinces] = useState(true);
   const [loadingCities, setLoadingCities] = useState(false);
   const [loadingBarangays, setLoadingBarangays] = useState(false);
@@ -5767,6 +5963,11 @@ function ProfileDetailsForm({
   const detailInputRefs = useRef<Record<string, TextInput | null>>({});
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
+  const postalMatch = resolvePhilippinePostalCode(draft);
+  const previousAutomaticZip = useRef("");
+  const zipWasManuallyEdited = useRef(Boolean(profile.zipCode?.trim()));
+  const currentCities = citiesProvinceCode === (draft.provinceCode || "") ? cities : [];
+  const currentBarangays = barangaysCityCode === (draft.cityCode || "") ? barangays : [];
 
   useEffect(() => {
     if (
@@ -5799,85 +6000,89 @@ function ProfileDetailsForm({
   }, []);
 
   useEffect(() => {
+    setCities([]);
+    setCitiesProvinceCode("");
     if (!draft.provinceCode) {
-      setCities([]);
       setBarangays([]);
+      setLoadingCities(false);
       return;
     }
     let active = true;
     setLoadingCities(true);
     setLocationError("");
     getCitiesAndMunicipalities(draft.provinceCode)
-      .then((items) => { if (active) setCities(items); })
+      .then((items) => {
+        if (active) {
+          setCities(items);
+          setCitiesProvinceCode(draft.provinceCode!);
+        }
+      })
       .catch((error) => { if (active) { setCities([]); setLocationError(error instanceof Error ? error.message : "City list unavailable."); } })
       .finally(() => { if (active) setLoadingCities(false); });
     return () => { active = false; };
   }, [draft.provinceCode]);
 
   useEffect(() => {
-    if (!draft.cityCode) {
-      setBarangays([]);
+    setBarangays([]);
+    setBarangaysCityCode("");
+    if (!draft.cityCode || !currentCities.some(item => item.code === draft.cityCode)) {
+      setLoadingBarangays(false);
       return;
     }
     let active = true;
     setLoadingBarangays(true);
     setLocationError("");
     getBarangays(draft.cityCode)
-      .then((items) => { if (active) setBarangays(items); })
+      .then((items) => {
+        if (active) {
+          setBarangays(items);
+          setBarangaysCityCode(draft.cityCode!);
+        }
+      })
       .catch((error) => { if (active) { setBarangays([]); setLocationError(error instanceof Error ? error.message : "Barangay list unavailable."); } })
       .finally(() => { if (active) setLoadingBarangays(false); });
     return () => { active = false; };
-  }, [draft.cityCode]);
+  }, [draft.cityCode, draft.provinceCode, cities, citiesProvinceCode]);
 
   useEffect(() => {
-    if (draft.provinceCode || !draft.province || !provinces.length) return;
-    const match = provinces.find((item) => item.name.toLowerCase() === draft.province?.toLowerCase());
-    if (match) setDraft((current) => ({ ...current, provinceCode: match.code }));
+    if (!draft.province || !provinces.length) return;
+    const match = provinces.find((item) => normalizeLocationName(item.name) === normalizeLocationName(draft.province));
+    if (match && match.code !== draft.provinceCode) setDraft((current) => ({ ...current, provinceCode: match.code }));
   }, [draft.province, draft.provinceCode, provinces]);
 
   useEffect(() => {
-    if (!draft.cityCode || !cities.length) return;
-    const match = cities.find((item) => item.code === draft.cityCode);
-    if (match && !draft.zipCode && match.zipCode) {
-      const zipCode = match.zipCode.trim();
-      setDraft((current) => ({ ...current, zipCode: match.zipCode }));
-      setFieldErrors((current) => {
-        const next = { ...current };
-        if (/^\d{4}$/.test(zipCode)) delete next.zipCode;
-        else next.zipCode = "Enter a valid 4-digit ZIP code.";
-        return next;
-      });
+    if (!draft.city || !cities.length || citiesProvinceCode !== draft.provinceCode) return;
+    const match = cities.find((item) => normalizeLocationName(item.name) === normalizeLocationName(draft.city));
+    if (match && match.code !== draft.cityCode) {
+      setDraft((current) => ({ ...current, cityCode: match.code }));
+    } else if (!match) {
+      setFieldErrors(current => ({ ...current, city: `Choose a city or municipality in ${draft.province}.` }));
     }
-  }, [cities, draft.cityCode, draft.zipCode]);
+  }, [cities, citiesProvinceCode, draft.provinceCode, draft.province, draft.city, draft.cityCode]);
 
   useEffect(() => {
-    if (draft.cityCode || !draft.city || !cities.length) return;
-    const match = cities.find((item) => item.name.toLowerCase() === draft.city?.toLowerCase());
-    if (match) {
-      const matchedZipCode = match.zipCode?.trim() || "";
-      setDraft((current) => ({
-        ...current,
-        cityCode: match.code,
-        zipCode: current.zipCode || match.zipCode || "",
-      }));
-      if (!draft.zipCode && matchedZipCode) {
-        setFieldErrors((current) => {
-          const next = { ...current };
-          if (/^\d{4}$/.test(matchedZipCode)) delete next.zipCode;
-          else next.zipCode = "Enter a valid 4-digit ZIP code.";
-          return next;
-        });
-      }
-    }
-  }, [cities, draft.city, draft.cityCode]);
+    if (!draft.barangay || !barangays.length || barangaysCityCode !== draft.cityCode) return;
+    const match = barangays.find((item) => normalizeLocationName(item.name) === normalizeLocationName(draft.barangay));
+    if (match && match.code !== draft.barangayCode) setDraft((current) => ({ ...current, barangayCode: match.code }));
+    else if (!match) setFieldErrors(current => ({ ...current, barangay: `Choose a barangay in ${draft.city}.` }));
+  }, [barangays, barangaysCityCode, draft.cityCode, draft.city, draft.barangay, draft.barangayCode]);
 
   useEffect(() => {
-    if (draft.barangayCode || !draft.barangay || !barangays.length) return;
-    const match = barangays.find((item) => item.name.toLowerCase() === draft.barangay?.toLowerCase());
-    if (match) setDraft((current) => ({ ...current, barangayCode: match.code }));
-  }, [barangays, draft.barangay, draft.barangayCode]);
+    const suggestedZip = postalMatch.zipCode;
+    const oldAutomaticZip = previousAutomaticZip.current;
+    previousAutomaticZip.current = suggestedZip;
+    if (zipWasManuallyEdited.current) return;
+    if (suggestedZip) {
+      setDraft(current => current.zipCode === suggestedZip ? current : { ...current, zipCode: suggestedZip });
+      setFieldErrors(current => { const next = { ...current }; delete next.zipCode; return next; });
+    } else if (oldAutomaticZip) {
+      setDraft(current => current.zipCode === oldAutomaticZip ? { ...current, zipCode: "" } : current);
+    }
+  }, [postalMatch.zipCode, draft.province, draft.city, draft.barangay, draft.village]);
 
   const setField = (field: keyof PatientProfile, value: string) => {
+    if (field === "zipCode") zipWasManuallyEdited.current = true;
+    if (field === "village" && draft.zipCode === previousAutomaticZip.current) zipWasManuallyEdited.current = false;
     setDraft((current) => ({ ...current, [field]: value }));
     setFieldErrors((current) => {
       const next = { ...current };
@@ -5896,6 +6101,19 @@ function ProfileDetailsForm({
   };
 
   function chooseProvince(value: PhilippineLocation) {
+    const selected = provinces.find(item => item.code === value.code || normalizeLocationName(item.name) === normalizeLocationName(value.name));
+    if (provinces.length && !selected) {
+      setFieldErrors(current => ({ ...current, province: "Choose a province from the list." }));
+      return;
+    }
+    value = selected || value;
+    if (value.code === draft.provinceCode && value.name === draft.province) return;
+    zipWasManuallyEdited.current = false;
+    previousAutomaticZip.current = "";
+    setCities([]);
+    setCitiesProvinceCode("");
+    setBarangays([]);
+    setBarangaysCityCode("");
     setDraft((current) => ({
       ...current,
       province: value.name,
@@ -5919,22 +6137,30 @@ function ProfileDetailsForm({
   }
 
   function chooseCity(value: PhilippineLocation) {
+    const selected = currentCities.find(item => item.code === value.code || normalizeLocationName(item.name) === normalizeLocationName(value.name));
+    if (currentCities.length && !selected) {
+      setFieldErrors(current => ({ ...current, city: `Choose a city or municipality in ${draft.province}.` }));
+      return;
+    }
+    value = selected || value;
+    if (value.code === draft.cityCode && value.name === draft.city) return;
+    zipWasManuallyEdited.current = false;
+    previousAutomaticZip.current = "";
+    setBarangays([]);
+    setBarangaysCityCode("");
     setDraft((current) => ({
       ...current,
       city: value.name,
       cityCode: value.code,
       barangay: "",
       barangayCode: "",
-      zipCode: value.zipCode || "",
+      zipCode: "",
     }));
     setFieldErrors((current) => {
       const next = { ...current };
       delete next.city;
       next.barangay = "This field is required.";
-      next.zipCode = value.zipCode && /^\d{4}$/.test(value.zipCode.trim())
-        ? ""
-        : value.zipCode ? "Enter a valid 4-digit ZIP code." : "This field is required.";
-      if (!next.zipCode) delete next.zipCode;
+      next.zipCode = "This field is required.";
       return next;
     });
     setAutoOpenLocation("");
@@ -5942,19 +6168,24 @@ function ProfileDetailsForm({
   }
 
   function chooseBarangay(value: PhilippineLocation) {
-    const zipCode = value.zipCode?.trim() || draft.zipCode?.trim() || "";
-    setDraft((current) => ({ ...current, barangay: value.name, barangayCode: value.code, zipCode }));
+    const selected = currentBarangays.find(item => item.code === value.code || normalizeLocationName(item.name) === normalizeLocationName(value.name));
+    if (currentBarangays.length && !selected) {
+      setFieldErrors(current => ({ ...current, barangay: `Choose a barangay in ${draft.city}.` }));
+      return;
+    }
+    value = selected || value;
+    if (draft.zipCode === previousAutomaticZip.current) zipWasManuallyEdited.current = false;
+    setDraft((current) => ({ ...current, barangay: value.name, barangayCode: value.code }));
     setFieldErrors((current) => {
       const next = { ...current };
       delete next.barangay;
-      if (/^\d{4}$/.test(zipCode)) delete next.zipCode;
-      else next.zipCode = zipCode ? "Enter a valid 4-digit ZIP code." : "This field is required.";
       return next;
     });
     setAutoOpenLocation("");
   }
 
   async function handleSave() {
+    if (saving || loadingProvinces || loadingCities || loadingBarangays) return;
     const contact = (draft.contactNumber || draft.phone || draft.mobileNumber || "").trim();
     const errors: Record<string, string> = {};
     if (!draft.fullName?.trim()) errors.fullName = "This field is required.";
@@ -5965,6 +6196,15 @@ function ProfileDetailsForm({
     if (!draft.province?.trim()) errors.province = "This field is required.";
     if (!draft.city?.trim()) errors.city = "This field is required.";
     if (!draft.barangay?.trim()) errors.barangay = "This field is required.";
+    if (provinces.length && !provinces.some(item => normalizeLocationName(item.name) === normalizeLocationName(draft.province))) {
+      errors.province = "Choose a province from the list.";
+    }
+    if (currentCities.length && !currentCities.some(item => item.code === draft.cityCode && normalizeLocationName(item.name) === normalizeLocationName(draft.city))) {
+      errors.city = `Choose a city or municipality in ${draft.province}.`;
+    }
+    if (currentBarangays.length && !currentBarangays.some(item => item.code === draft.barangayCode && normalizeLocationName(item.name) === normalizeLocationName(draft.barangay))) {
+      errors.barangay = `Choose a barangay in ${draft.city}.`;
+    }
     if (!String(draft.zipCode || "").trim()) errors.zipCode = "This field is required.";
     else if (!/^\d{4}$/.test(String(draft.zipCode).trim())) errors.zipCode = "Enter a valid 4-digit ZIP code.";
     setFieldErrors(errors);
@@ -5983,6 +6223,7 @@ function ProfileDetailsForm({
     const addressParts = [
       draft.houseNumber?.trim(),
       draft.street?.trim(),
+      draft.village?.trim(),
       draft.landmark?.trim() ? `Near ${draft.landmark.trim()}` : "",
       draft.barangay?.trim(),
       draft.city?.trim(),
@@ -5996,6 +6237,8 @@ function ProfileDetailsForm({
       contactPhone: contact,
       email,
       fullName: String(draft.fullName || "").trim(),
+      village: String(draft.village || "").trim(),
+      zipCode: String(draft.zipCode || "").trim(),
       mobileNumber: contact,
       phone: contact,
     };
@@ -6035,14 +6278,20 @@ function ProfileDetailsForm({
         <Text allowFontScaling={false} style={[styles.profileDetailsSectionTitle, styles.profileDetailsAddressTitle]}>Home address</Text>
         <Field floatingLabel error={fieldErrors.houseNumber} inputRef={(input) => { detailInputRefs.current.houseNumber = input; }} onLayout={firstInvalidAddressFieldRef.current === "houseNumber" ? captureAddressFieldLayout : undefined} label="House no. / floor / unit" onChangeText={(value) => setField("houseNumber", value)} placeholder="e.g. Unit 2, House 15" value={draft.houseNumber || ""} />
         <Field floatingLabel error={fieldErrors.street} inputRef={(input) => { detailInputRefs.current.street = input; }} onLayout={firstInvalidAddressFieldRef.current === "street" ? captureAddressFieldLayout : undefined} label="Street" onChangeText={(value) => setField("street", value)} placeholder="Street name" value={draft.street || (!draft.city && !draft.province ? draft.address : "") || ""} />
+        <Field floatingLabel label="Village / Subdivision (optional)" onChangeText={(value) => setField("village", value)} autoCapitalize="words" placeholder="e.g. Kasiglahan Village" value={draft.village || ""} />
         <Field floatingLabel label="Landmark (optional)" onChangeText={(value) => setField("landmark", value)} placeholder="Nearby landmark" value={draft.landmark || ""} />
         <ProfileLocationField autoOpenRequest={autoOpenLocation === "province" ? locationOpenRequest : 0} disabled={false} error={locationError} fieldError={fieldErrors.province} onLayout={firstInvalidAddressFieldRef.current === "province" ? captureAddressFieldLayout : undefined} label="Province / State" loading={loadingProvinces} onSelect={chooseProvince} options={provinces} value={draft.province || ""} />
-        <ProfileLocationField autoOpenRequest={autoOpenLocation === "city" ? locationOpenRequest : 0} disabled={!draft.province || loadingCities} error={locationError} fieldError={fieldErrors.city} onLayout={firstInvalidAddressFieldRef.current === "city" ? captureAddressFieldLayout : undefined} label="City / Municipality" loading={loadingCities} onSelect={chooseCity} options={cities} value={draft.city || ""} />
-        <ProfileLocationField autoOpenRequest={autoOpenLocation === "barangay" ? locationOpenRequest : 0} disabled={!draft.city || loadingBarangays} error={locationError} fieldError={fieldErrors.barangay} onLayout={firstInvalidAddressFieldRef.current === "barangay" ? captureAddressFieldLayout : undefined} label="Barangay" loading={loadingBarangays} onSelect={chooseBarangay} options={barangays} value={draft.barangay || ""} />
-        <Field floatingLabel error={fieldErrors.zipCode} inputRef={(input) => { detailInputRefs.current.zipCode = input; }} onLayout={firstInvalidAddressFieldRef.current === "zipCode" ? captureAddressFieldLayout : undefined} label="ZIP code" keyboardType="phone-pad" onChangeText={(value) => setField("zipCode", value)} placeholder="Auto-filled from selected city" value={draft.zipCode || ""} />
+        <ProfileLocationField key={`city-${draft.provinceCode}-${draft.province}`} autoOpenRequest={autoOpenLocation === "city" ? locationOpenRequest : 0} disabled={!draft.province || loadingCities} error={locationError} fieldError={fieldErrors.city} onLayout={firstInvalidAddressFieldRef.current === "city" ? captureAddressFieldLayout : undefined} label="City / Municipality" loading={loadingCities} onSelect={chooseCity} options={currentCities} value={draft.city || ""} />
+        <ProfileLocationField key={`barangay-${draft.cityCode}-${draft.city}`} autoOpenRequest={autoOpenLocation === "barangay" ? locationOpenRequest : 0} disabled={!draft.city || loadingBarangays} error={locationError} fieldError={fieldErrors.barangay} onLayout={firstInvalidAddressFieldRef.current === "barangay" ? captureAddressFieldLayout : undefined} label="Barangay" loading={loadingBarangays} onSelect={chooseBarangay} options={currentBarangays} value={draft.barangay || ""} />
+        <Field floatingLabel error={fieldErrors.zipCode} inputRef={(input) => { detailInputRefs.current.zipCode = input; }} onLayout={firstInvalidAddressFieldRef.current === "zipCode" ? captureAddressFieldLayout : undefined} label="ZIP code" keyboardType="number-pad" maxLength={4} onChangeText={(value) => setField("zipCode", value.replace(/\D/g, ""))} placeholder="4-digit postal code" value={draft.zipCode || ""} />
+        <Text style={styles.profileDetailsPostalHint}>{postalMatch.zipCode
+          ? `Suggested ZIP: ${postalMatch.zipCode} for ${postalMatch.scope === "locality" ? "your selected locality" : draft.city}. You can correct it if your postal area uses a different code.`
+          : postalMatch.scope === "ambiguous"
+            ? "This city has several postal areas. Add your barangay and village, or enter the ZIP confirmed for your address."
+            : "Select your province and city for a ZIP suggestion. If none is available, enter the 4-digit ZIP for your postal area."}</Text>
         {locationError ? <Text allowFontScaling={false} style={styles.profileDetailsLocationError}>{locationError} You can still choose “Enter manually” in a location field.</Text> : null}
         {formError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsError}>{formError}</Text> : null}
-        <PrimaryButton disabled={saving} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
+        <PrimaryButton disabled={saving || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
       </View>
     </View>
     <Modal
@@ -6192,9 +6441,9 @@ function ProfileLocationField({
                 ))}
                 {!filteredOptions.length && !loading ? <Text allowFontScaling={false} style={styles.profileLocationEmpty}>No matching location found.</Text> : null}
                 {error ? <Text allowFontScaling={false} style={styles.profileLocationLoadError}>{error}</Text> : null}
-                <Pressable accessibilityRole="button" onPress={() => setManualEntry(true)} style={styles.profileLocationManualLink}>
+                {!options.length && !loading && <Pressable accessibilityRole="button" onPress={() => setManualEntry(true)} style={styles.profileLocationManualLink}>
                   <Text allowFontScaling={false} style={styles.profileLocationManualLinkText}>Can’t find it? Enter manually</Text>
-                </Pressable>
+                </Pressable>}
               </ScrollView>
             )}
           </View>
@@ -6204,7 +6453,13 @@ function ProfileLocationField({
   );
 }
 
-function PrivacyPolicy() {
+function PrivacyPolicy({
+  backLabel,
+  onBack,
+}: {
+  backLabel: string;
+  onBack: () => void;
+}) {
   const { width } = useWindowDimensions();
   // Keep the first title line beside the logo, including on narrow mobile web screens.
   const titleFontSize = Math.min(24, Math.max(16, (width - 140) / 9.2));
@@ -6251,6 +6506,17 @@ function PrivacyPolicy() {
 
   return (
     <View style={styles.privacyPolicyPage}>
+      <View style={styles.privacyPolicyBackRow}>
+        <Pressable
+          accessibilityLabel={backLabel}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onBack}
+          style={({ pressed }) => [styles.privacyPolicyBackButton, pressed && styles.privacyPolicyBackButtonPressed]}
+        >
+          <AppIcon name="chevron-left" size={24} color="#111827" />
+        </Pressable>
+      </View>
       <View style={styles.privacyBrandRow}>
         <Image
           accessibilityLabel="Alphastar Laboratory logo"
@@ -7406,6 +7672,7 @@ function HumanSupport({
   onBack,
   patientEmail,
   patientName,
+  session,
   tawkConfig,
 }: {
   chatHeight: number;
@@ -7413,43 +7680,103 @@ function HumanSupport({
   onBack: () => void;
   patientEmail: string;
   patientName: string;
+  session: Session;
   tawkConfig: TawkChatConfig;
 }) {
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [identityLoading, setIdentityLoading] = useState(true);
+  const [identityError, setIdentityError] = useState("");
+  const [patientIdentity, setPatientIdentity] = useState<TawkPatientIdentity | null>(null);
+  const [identityRetryKey, setIdentityRetryKey] = useState(0);
+  const [tawkAuthError, setTawkAuthError] = useState("");
+  const [isTakingLong, setIsTakingLong] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const tawkHtml = useMemo(
-    () => buildTawkChatHtml(tawkConfig, patientName, patientEmail, handoffSummary),
-    [handoffSummary, patientEmail, patientName, tawkConfig],
+    () => patientIdentity
+      ? buildTawkChatHtml(tawkConfig, patientName, patientEmail, patientIdentity, handoffSummary)
+      : "",
+    [handoffSummary, patientEmail, patientIdentity, patientName, tawkConfig],
   );
+
+  useEffect(() => {
+    let active = true;
+    setPatientIdentity(null);
+    setIdentityError("");
+    setIdentityLoading(true);
+
+    loadTawkPatientIdentity(session).then((identity) => {
+      if (!active) return;
+      if (identity.userId !== session.uid || !/^[a-f\d]{64}$/i.test(identity.hash)) {
+        throw new Error("The clinic support identity could not be verified.");
+      }
+      setPatientIdentity(identity);
+      setIdentityLoading(false);
+    }).catch((error) => {
+      if (!active) return;
+      const status = (error as { status?: number } | null)?.status;
+      setIdentityError(status === 404 || status === 503
+        ? "Private patient support is not configured yet. Please contact the clinic or try again later."
+        : friendlyErrorMessage(error));
+      setIdentityLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [identityRetryKey, session.idToken, session.uid]);
+
+  useEffect(() => {
+    if (identityLoading || !isLoading) {
+      setIsTakingLong(false);
+      return;
+    }
+
+    const timeout = setTimeout(() => setIsTakingLong(true), 12_000);
+    return () => clearTimeout(timeout);
+  }, [identityLoading, isLoading, reloadKey]);
+
+  function retrySupport() {
+    setHasError(false);
+    setTawkAuthError("");
+    setIsTakingLong(false);
+    if (identityError) {
+      setIdentityLoading(true);
+      setIdentityRetryKey((current) => current + 1);
+      return;
+    }
+    setIsLoading(true);
+    setReloadKey((current) => current + 1);
+  }
 
   return (
     <View style={[styles.tawkScreen, { height: chatHeight }]}>
       <View style={[styles.humanSupportBody, { height: chatHeight }]}>
         <View style={styles.tawkWebViewShell}>
-          {hasError ? (
+          {identityLoading ? (
+            <View style={styles.tawkLoading}>
+              <ActivityIndicator color="#0f766e" />
+              <Text allowFontScaling={false} style={styles.tawkLoadingText}>Preparing your private support session...</Text>
+            </View>
+          ) : identityError || tawkAuthError || hasError ? (
             <View style={styles.tawkError}>
               <AppIcon name="wifi-off" size={34} color="#0f766e" />
-              <Text allowFontScaling={false} style={styles.tawkErrorTitle}>Human support unavailable</Text>
+              <Text allowFontScaling={false} style={styles.tawkErrorTitle}>
+                {identityError || tawkAuthError ? "Private support unavailable" : "Human support unavailable"}
+              </Text>
               <Text allowFontScaling={false} style={styles.tawkErrorText}>
-                Check your connection, then try loading the Alphastar staff chat again.
+                {identityError || tawkAuthError || "Check your connection, then try loading the Alphastar staff chat again."}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setHasError(false);
-                  setIsLoading(true);
-                  setReloadKey((current) => current + 1);
-                }}
+                onPress={retrySupport}
                 style={styles.tawkRetryButton}
               >
                 <Text allowFontScaling={false} style={styles.tawkRetryText}>Retry</Text>
               </Pressable>
             </View>
-          ) : (
+          ) : patientIdentity ? (
             <>
               <WebView
-                key={`${tawkConfig.embedUrl}-${reloadKey}-${handoffSummary}`}
+                key={`${tawkConfig.embedUrl}-${patientIdentity.userId}-${reloadKey}-${handoffSummary}`}
                 domStorageEnabled
                 javaScriptEnabled
                 originWhitelist={["http://*", "https://*"]}
@@ -7468,6 +7795,16 @@ function HumanSupport({
                     setIsLoading(false);
                   }
 
+                  if (event.nativeEvent.data === "tawk-auth-error") {
+                    setTawkAuthError("The secure Tawk session could not be verified. Please contact the clinic to check its private support setup.");
+                    setIsLoading(false);
+                  }
+
+                  if (event.nativeEvent.data === "tawk-timeout") {
+                    setHasError(true);
+                    setIsLoading(false);
+                  }
+
                   if (event.nativeEvent.data === "tawk-error") {
                     setHasError(true);
                     setIsLoading(false);
@@ -7477,7 +7814,6 @@ function HumanSupport({
                   setHasError(true);
                   setIsLoading(false);
                 }}
-                onLoadEnd={() => setIsLoading(false)}
                 onLoadStart={() => {
                   setHasError(false);
                   setIsLoading(true);
@@ -7486,11 +7822,22 @@ function HumanSupport({
               {isLoading && (
                 <View style={styles.tawkLoading}>
                   <ActivityIndicator color="#0f766e" />
-                  <Text allowFontScaling={false} style={styles.tawkLoadingText}>Opening human support...</Text>
+                  <Text allowFontScaling={false} style={styles.tawkLoadingText}>
+                    {isTakingLong ? "Still connecting to human support..." : "Opening human support..."}
+                  </Text>
+                  {isTakingLong && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={retrySupport}
+                      style={styles.tawkRetryButton}
+                    >
+                      <Text allowFontScaling={false} style={styles.tawkRetryText}>Retry securely</Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </>
-          )}
+          ) : null}
         </View>
       </View>
     </View>
@@ -7673,7 +8020,7 @@ function AuthField(props: {
   error?: string;
   featherIcon?: AppIconName;
   icon: string;
-  keyboardType?: "default" | "email-address" | "phone-pad";
+  keyboardType?: TextInputProps["keyboardType"];
   maxLength?: number;
   onChangeText: (value: string) => void;
   placeholder?: string;
@@ -7739,7 +8086,8 @@ function Field(props: {
   floatingLabel?: boolean;
   inputRef?: (input: TextInput | null) => void;
   onLayout?: (event: LayoutChangeEvent) => void;
-  keyboardType?: "default" | "email-address" | "phone-pad";
+  keyboardType?: TextInputProps["keyboardType"];
+  maxLength?: number;
   label: string;
   multiline?: boolean;
   onChangeText: (value: string) => void;
@@ -7781,6 +8129,7 @@ function Field(props: {
         editable={props.editable !== false}
         keyboardType={props.keyboardType}
         multiline={props.multiline}
+        maxLength={props.maxLength}
         onChangeText={props.onChangeText}
         onBlur={() => setFocused(false)}
         onFocus={() => setFocused(true)}
@@ -8122,7 +8471,19 @@ const styles = StyleSheet.create({
     color: "#0f766e",
   },
   bookingAddressPromptCard: {
+    borderRadius: 24,
     maxWidth: 440,
+    paddingBottom: 22,
+    paddingHorizontal: 22,
+    paddingTop: 26,
+    width: "100%",
+  },
+  bookingAddressPromptTitle: {
+    alignSelf: "stretch",
+    fontSize: sf(34),
+    lineHeight: sf(42),
+    marginBottom: sy(14),
+    textAlign: "center",
   },
   bookingAddressPromptActions: {
     flexDirection: "row",
@@ -10253,6 +10614,7 @@ const styles = StyleSheet.create({
   },
   smpeHeaderTitle: { fontSize: 18, lineHeight: 24 },
   appointmentScheduleHeaderTitle: { fontSize: 22, lineHeight: 30, minWidth: 0 },
+  bookAppointmentHeaderTitle: { flex: 1, fontSize: 22, lineHeight: 30, minWidth: 0, textAlign: "center" },
   notificationUnreadCard: {
     borderColor: "#99f6e4",
     shadowOpacity: 0.12,
@@ -10550,6 +10912,20 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     paddingBottom: 30,
     paddingTop: 12,
+  },
+  privacyPolicyBackRow: {
+    alignItems: "flex-start",
+    marginBottom: 4,
+  },
+  privacyPolicyBackButton: {
+    alignItems: "center",
+    borderRadius: 22,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
+  privacyPolicyBackButtonPressed: {
+    backgroundColor: "#eaf5f1",
   },
   privacyBrandRow: {
     alignItems: "center",
@@ -10881,6 +11257,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 8,
   },
+  profileDetailsPostalHint: { ...typography.bodySmall, color: colors.muted, marginBottom: 16, paddingHorizontal: 2 },
   profileDetailsSaveButton: {
     borderRadius: 12,
     marginTop: 22,
@@ -11222,14 +11599,15 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   recordConnectionText: { ...typography.bodySmall, color: "#176b60", textAlign: "center" },
-  recordSearchBox: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#dcefe9", borderRadius: 20, borderWidth: 1, elevation: 1, flexDirection: "row", marginBottom: 24, minHeight: 58, paddingHorizontal: 16, shadowColor: "#0b5f56", shadowOffset: { height: 2, width: 0 }, shadowOpacity: 0.05, shadowRadius: 5 },
-  recordLandingHero: { alignItems: "center", flexDirection: "row", minHeight: 44, paddingRight: 86, position: "relative" },
+  recordSearchBox: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#dcefe9", borderRadius: 20, borderWidth: 1, elevation: 1, flexDirection: "row", marginBottom: 24, minHeight: 58, paddingHorizontal: 16, shadowColor: "#0b5f56", shadowOffset: { height: 2, width: 0 }, shadowOpacity: 0.05, shadowRadius: 5, zIndex: 1 },
+  recordLandingHero: { minHeight: 104, paddingBottom: 16, position: "relative" },
+  recordLandingTitleRow: { alignItems: "center", flexDirection: "row", minHeight: 44 },
   recordLandingBack: { alignItems: "center", borderRadius: 22, height: 42, justifyContent: "center", marginRight: 10, width: 42 },
   recordLandingBackPressed: { backgroundColor: "rgba(15, 143, 130, 0.10)" },
-  recordLandingTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 24, lineHeight: 32, minWidth: 0 },
-  recordLandingArt: { height: 92, position: "absolute", right: -2, top: -6, width: 92 },
-  recordLandingArtImage: { height: "100%", opacity: 0.58, width: "100%" },
-  recordLandingSubtitle: { ...typography.body, color: "#687f7a", fontSize: 16, lineHeight: 20, marginBottom: 12, marginLeft: 4, marginTop: 0, maxWidth: "73%" },
+  recordLandingTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 24, lineHeight: 32, maxWidth: "78%", minWidth: 0 },
+  recordLandingArt: { bottom: -14, height: 128, position: "absolute", right: -8, width: 128 },
+  recordLandingArtImage: { height: "100%", opacity: 0.48, width: "100%" },
+  recordLandingSubtitle: { ...typography.body, color: "#687f7a", fontSize: 14, lineHeight: 20, marginLeft: 4, marginTop: 4, maxWidth: "76%" },
   recordFormInlineHeader: { alignItems: "center", backgroundColor: "transparent", flexDirection: "row", marginBottom: 6, minHeight: 46, paddingHorizontal: 0 },
   recordFormInlineTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
   recordSearchInput: { color: "#173f3c", flex: 1, fontSize: 15, lineHeight: 21, minWidth: 0, paddingHorizontal: 12, paddingVertical: 0 },
@@ -11305,7 +11683,7 @@ const styles = StyleSheet.create({
   recordFlowPrimaryWrapSingle: { flex: 0, width: 92 },
   recordFlowPrimaryWrapSubmit: { width: 124 },
   recordFlowPrimaryWrapResubmit: { width: 160 },
-  recordFlowScrollContent: { flexGrow: 1 },
+  recordFlowScrollContent: { flexGrow: 1, paddingBottom: 32 },
   recordFlowIntro: {
     backgroundColor: "#ffffff",
     borderColor: "#cce9e4",
@@ -11441,6 +11819,7 @@ const styles = StyleSheet.create({
   recordReviewHeading: { ...typography.section, color: "#174f47", marginTop: 18, marginBottom: 7 },
   recordReviewHeadingFirst: { marginTop: 0 },
   recordReviewCard: { paddingTop: 18 },
+  recordReviewLogo: { alignSelf: "center", height: 88, marginBottom: 16, width: 88 },
   recordReviewLabel: { ...typography.bodySmall, color: "#66807a", flex: 1, paddingRight: 12 },
   recordReviewRow: { borderBottomColor: "#e4eeeb", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 8 },
   recordReviewValue: { ...typography.bodySmall, color: "#173f3c", flex: 1, textAlign: "right" },

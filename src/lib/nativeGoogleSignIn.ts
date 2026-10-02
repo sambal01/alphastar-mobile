@@ -17,6 +17,7 @@ export function getNativeGoogleSignIn(): GoogleSignInModule | null {
   if (
     typeof library?.GoogleSignin?.configure !== "function" ||
     typeof library?.GoogleSignin?.hasPlayServices !== "function" ||
+    typeof library?.GoogleSignin?.signOut !== "function" ||
     typeof library?.GoogleSignin?.signIn !== "function" ||
     typeof library?.GoogleSignin?.getTokens !== "function" ||
     typeof library?.isErrorWithCode !== "function" ||

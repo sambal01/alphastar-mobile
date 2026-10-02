@@ -14,6 +14,15 @@ export type Session = {
   uid: string;
 };
 
+export type TawkPatientIdentity = {
+  hash: string;
+  userId: string;
+};
+
+export function loadTawkPatientIdentity(session: Session): Promise<TawkPatientIdentity> {
+  return bookingRequest<TawkPatientIdentity>(session, "/patient-support/tawk-identity");
+}
+
 export type GooglePatientSignInResult = {
   fullName: string;
   phone: string;
@@ -53,6 +62,7 @@ export type PatientProfile = {
   profilePicturePath?: string;
   profilePictureUrl?: string;
   street?: string;
+  village?: string;
   zipCode?: string;
   updatedAt?: string;
   userId: string;

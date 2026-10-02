@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { typography } from "../theme/typography";
 import { layout } from "../theme/layout";
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { Session } from "../lib/api";
 import { BookingSchedule, clinicDate, isBookingBackendUnavailable, loadBookingSlots, slotState, slotTimeLabel } from "../lib/booking";
 import { isBookingDate } from "../lib/bookingDate";
@@ -14,10 +14,13 @@ type Props = {
   refreshKey: string;
   onSelect: (time: string) => void;
   onValidity: (valid: boolean) => void;
+  variant?: "default" | "reschedule";
 };
 const colors = { available: "#effbf5", selected: "#0f8f82", full: "#d64545", unavailable: "#d9dfe0" };
 
-export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity }: Props) {
+export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity, variant = "default" }: Props) {
+  const { fontScale } = useWindowDimensions();
+  const readable = variant === "reschedule";
   const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -77,15 +80,15 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
     if (selected && !selectionValid && !loading) callbacks.current.onSelect("");
   }, [selected, selectionValid, loading]);
 
-  const columns = width >= 520 ? 3 : 2;
+  const columns = readable && (fontScale > 1.2 || (width > 0 && width < 290)) ? 1 : width >= 520 ? 3 : 2;
   const buttonWidth = width > 0 ? (width - 8 * (columns - 1)) / columns : "48%";
   return (
     <View>
-      <View style={styles.legend}>
+      {!readable && <View style={styles.legend}>
         {([["available", "Available"], ["selected", "Selected"], ["full", "Full"], ["unavailable", "Unavailable/Expired"]] as const).map(([key, label]) => (
           <View key={key} style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors[key] }]} /><Text style={styles.legendText}>{label}</Text></View>
         ))}
-      </View>
+      </View>}
       {loading && <ActivityIndicator style={styles.loading} color={colors.selected} accessibilityLabel="Loading service times" />}
       {!!error && <View style={styles.notice}><Text style={styles.noticeText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={styles.retry}><Text style={typography.button}>Refresh times</Text></Pressable></View>}
       {!loading && !error && slots.length === 0 && <Text style={styles.noticeText}>No appointment times are scheduled for this service and date.</Text>}
@@ -98,15 +101,16 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
             accessibilityRole="button" accessibilityLabel={`${label}, ${active ? "selected" : status}`}
             accessibilityState={{ disabled: status !== "available", selected: active }}
             onPress={() => callbacks.current.onSelect(slot.startTime)}
-            style={[styles.button, { width: buttonWidth, backgroundColor: colors[active ? "selected" : status] }]}>
+            style={[styles.button, readable && styles.readableButton, { width: buttonWidth, backgroundColor: readable && !active ? status === "available" ? "#f4fbf8" : "#f1f3f3" : colors[active ? "selected" : status] }, readable && active && styles.readableSelected]}>
             <Text
-              adjustsFontSizeToFit
+              adjustsFontSizeToFit={!readable}
               minimumFontScale={0.8}
-              numberOfLines={1}
-              style={[styles.time, (active || status === "full") && styles.whiteText]}
+              numberOfLines={readable ? undefined : 1}
+              style={[styles.time, (active || (!readable && status === "full")) && styles.whiteText]}
             >
               {label}
             </Text>
+            {readable && <Text style={[styles.slotStatus, active && styles.whiteText]}>{active ? "Selected" : status === "available" ? "Available" : status === "full" ? "Fully booked" : "Unavailable"}</Text>}
           </Pressable>;
         })}
       </View>
@@ -129,6 +133,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   whiteText: { color: "#ffffff" },
+  readableButton: { height: "auto", minHeight: 68, paddingHorizontal: 8, paddingVertical: 10, borderColor: "#cadfd8" },
+  readableSelected: { borderColor: "#086f64", borderWidth: 2 },
+  slotStatus: { ...typography.bodySmall, fontSize: 12, lineHeight: 18, color: "#526964", textAlign: "center", marginTop: 4 },
   loading: { marginVertical: 12 },
   notice: { marginBottom: 12 },
   noticeText: {

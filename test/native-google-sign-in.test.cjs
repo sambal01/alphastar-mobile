@@ -16,6 +16,7 @@ function validGoogleModule() {
     GoogleSignin: {
       configure: unexpectedCall,
       hasPlayServices: unexpectedCall,
+      signOut: unexpectedCall,
       signIn: unexpectedCall,
       getTokens: unexpectedCall,
     },
@@ -104,7 +105,7 @@ test('a missing GoogleSignin export returns null', () => {
 });
 
 test('a Google library with missing or non-callable methods returns null', () => {
-  for (const method of ['configure', 'hasPlayServices', 'signIn', 'getTokens', 'isErrorWithCode']) {
+  for (const method of ['configure', 'hasPlayServices', 'signOut', 'signIn', 'getTokens', 'isErrorWithCode']) {
     for (const invalidValue of [undefined, 'not a function']) {
       const googleModule = validGoogleModule();
       const owner = method === 'isErrorWithCode' ? googleModule : googleModule.GoogleSignin;

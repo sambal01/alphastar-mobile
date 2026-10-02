@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { typography } from "../theme/typography";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import AppIcon from "./AppIcon";
 import { cardSurface, colors, layout } from "../theme/layout";
 import { clinicDate } from "../lib/booking";
 import { bookingCalendarDays, bookingDateLabel, isBookingDate, shiftBookingMonth } from "../lib/bookingDate";
 
-export default function BookingDatePicker({ value, onChange }: { value: string; onChange: (date: string) => void }) {
+export default function BookingDatePicker({ value, onChange, initiallyExpanded = true, style }: { value: string; onChange: (date: string) => void; initiallyExpanded?: boolean; style?: StyleProp<ViewStyle> }) {
   const [today, setToday] = useState(clinicDate);
   // The date step is calendar-first so patients can choose a day immediately.
-  const [open, setOpen] = useState(true);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const [open, setOpen] = useState(initiallyExpanded);
+  const [month, setMonth] = useState(() => isBookingDate(value) && value >= today ? value.slice(0, 7) : today.slice(0, 7));
   useEffect(() => {
     const update = () => setToday(clinicDate());
     const timer = setInterval(update, 30000);
@@ -23,13 +24,13 @@ export default function BookingDatePicker({ value, onChange }: { value: string; 
     if (!open) setMonth(!invalid ? value.slice(0, 7) : today.slice(0, 7));
     setOpen(!open);
   };
-  return <View style={styles.section}>
+  return <View style={[styles.section, style]}>
     <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={`Preferred date, ${bookingDateLabel(value)}`} accessibilityState={{ expanded: open }} style={[styles.field, open && styles.focused]}>
       <AppIcon name="calendar" size={21} color="#0f8f82" />
       <Text style={styles.value}>{bookingDateLabel(value)}</Text>
       <AppIcon name={open ? "chevron-up" : "chevron-down"} size={20} color="#52706a" />
     </Pressable>
-    <Text style={[styles.hint, invalid && styles.error]}>{invalid ? "Choose today or a future date for your visit." : "Select a date to view available appointment times."}</Text>
+    <Text style={[styles.hint, invalid && styles.error]}>{invalid ? "Choose today or a future date for your visit." : open ? "Select a date to view available appointment times." : "Tap the date to choose another day."}</Text>
     {open && <View style={styles.calendar}>
       <View style={styles.heading}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous month" accessibilityState={{ disabled: visibleMonth <= today.slice(0, 7) }} disabled={visibleMonth <= today.slice(0, 7)} onPress={() => setMonth(shiftBookingMonth(visibleMonth, -1))} style={styles.arrow}>

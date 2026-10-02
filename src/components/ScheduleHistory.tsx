@@ -1,26 +1,27 @@
-import React, { useState } from "react";
-import { ChevronRight, History } from "lucide-react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { History, Search } from "lucide-react-native";
 import { typography } from "../theme/typography";
 import { cardSurface, colors, layout } from "../theme/layout";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Appointment, QueueEntry, Session } from "../lib/api";
+import { readCache, writeCache } from "../lib/cache";
 
-const alphastarLogo = require("../../assets/alphastarlogo.png");
+const scheduleIllustration = require("../../assets/schedule.png");
 
 type HistoryCategory = "completed" | "cancelled" | "expired" | "other";
 
-const terminalStatuses = new Set(["complete", "completed", "cancelled", "canceled", "expired", "rejected", "declined", "deleted", "no_show"]);
+const terminalStatuses = new Set(["complete", "completed", "done", "success", "successful", "cancelled", "canceled", "expired", "rejected", "declined", "deleted", "no_show"]);
 const normalizedStatus = (appointment: Appointment) => String(appointment.status || appointment.appointmentStatus || "pending")
   .trim().toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
 const historyCategory = (status: string): HistoryCategory => {
-  if (["complete", "completed"].includes(status)) return "completed";
+  if (["complete", "completed", "done", "success", "successful"].includes(status)) return "completed";
   if (["cancelled", "canceled"].includes(status)) return "cancelled";
   if (status === "expired") return "expired";
   return "other";
 };
 const statusLabel = (status: string) => status.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase());
 
-export default function ScheduleHistory({ appointments, queue, stale = false, busy, historyOpen, onHistoryOpenChange, onCancel, onReschedule }: {
+export default function ScheduleHistory({ session, appointments, queue, stale = false, busy, historyOpen, onHistoryOpenChange, onCancel, onReschedule, onBookAppointment }: {
   session: Session;
   appointments: Appointment[];
   queue: QueueEntry[];
@@ -30,8 +31,31 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
   onHistoryOpenChange: (open: boolean) => void;
   onCancel: (appointment: Appointment) => void;
   onReschedule: (appointment: Appointment) => void;
+  onBookAppointment: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [seenHistoryEvents, setSeenHistoryEvents] = useState<Set<string>>(() => new Set());
+  const [historyNoticeReady, setHistoryNoticeReady] = useState(false);
+  const pendingHistoryAcknowledgements = useRef(new Map<string, Set<string>>());
+  const activePatientId = useRef(session.uid);
+  const historyNoticeKey = (uid: string) => `alphastar-mobile:v2:history-notices:${encodeURIComponent(uid)}`;
+
+  useEffect(() => {
+    let current = true;
+    activePatientId.current = session.uid;
+    setSeenHistoryEvents(new Set());
+    setHistoryNoticeReady(false);
+    void readCache<unknown>(historyNoticeKey(session.uid)).then(saved => {
+      if (!current) return;
+      const events = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
+      const combined = new Set(events);
+      pendingHistoryAcknowledgements.current.get(session.uid)?.forEach(event => combined.add(event));
+      setSeenHistoryEvents(combined);
+      setHistoryNoticeReady(true);
+    });
+    return () => { current = false; };
+  }, [session.uid]);
   const destinationStatuses = ["confirmed", "scheduled", "approved", "checked_in", "in_progress", "in_service", "in_consultation", "serving"];
   const schedulePriority = (appointment: Appointment) => {
     const status = normalizedStatus(appointment);
@@ -48,8 +72,27 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
     (Date.parse(b.updatedAt || b.expiredAt || b.scheduledAt || b.createdAt || "") || 0)
       - (Date.parse(a.updatedAt || a.expiredAt || a.scheduledAt || a.createdAt || "") || 0),
   );
+  const unreadHistoryEvents = history
+    .filter(appointment => ["completed", "cancelled"].includes(historyCategory(normalizedStatus(appointment))))
+    .map(appointment => `${appointment.recordKey || appointment.id}:${historyCategory(normalizedStatus(appointment))}`);
+  const hasUnreadHistory = historyNoticeReady && unreadHistoryEvents.some(event => !seenHistoryEvents.has(event));
+  const acknowledgeHistory = () => {
+    const uid = session.uid;
+    const key = historyNoticeKey(uid);
+    const pending = pendingHistoryAcknowledgements.current.get(uid) || new Set<string>();
+    unreadHistoryEvents.forEach(event => pending.add(event));
+    pendingHistoryAcknowledgements.current.set(uid, pending);
+    if (activePatientId.current === uid) {
+      setSeenHistoryEvents(previous => new Set([...previous, ...unreadHistoryEvents]));
+      setHistoryNoticeReady(true);
+    }
+    void readCache<unknown>(key).then(saved => {
+      const existing = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === "string") : [];
+      const merged = new Set([...existing, ...(pendingHistoryAcknowledgements.current.get(uid) || [])]);
+      return writeCache(key, [...merged]);
+    });
+  };
   const activeAppointment = ordered[0];
-  const visible = expanded ? ordered : ordered.slice(0, 3);
   const dateLabel = (value?: string) => {
     const date = new Date(value || "");
     return Number.isFinite(date.getTime()) ? date.toLocaleString("en-PH", {
@@ -68,6 +111,51 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
       timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit",
     }) : "To be confirmed";
   };
+  const query = searchQuery.trim().toLocaleLowerCase();
+  const matchesSearch = (appointment: Appointment) => !query || [
+    appointment.serviceName,
+    appointment.reason,
+    normalizedStatus(appointment),
+    appointment.scheduledAt,
+    appointmentDate(appointment.scheduledAt),
+    appointmentTime(appointment.scheduledAt),
+    appointment.appointmentNumber,
+    appointment.ref,
+    appointment.referenceId,
+    appointment.id,
+  ].filter(Boolean).join(" ").toLocaleLowerCase().includes(query);
+  const filteredHistory = history.filter(matchesSearch);
+  const filteredAppointments = ordered.filter(matchesSearch);
+  const visible = expanded ? filteredAppointments : filteredAppointments.slice(0, 3);
+  const onHistoryIconPress = () => {
+    acknowledgeHistory();
+    onHistoryOpenChange(!historyOpen);
+  };
+  const searchBar = <View style={styles.searchBar}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={historyOpen ? "Close appointment history" : `Appointment history${hasUnreadHistory ? ", unread updates" : ""}`}
+      accessibilityHint={historyOpen ? "Returns to upcoming appointments and marks history updates as seen" : "Opens appointment history and marks new updates as seen"}
+      onPress={onHistoryIconPress}
+      style={({ pressed }) => [styles.historySearchButton, pressed && styles.pressed]}
+    >
+      <History size={25} color={colors.accent} />
+      {hasUnreadHistory && <View accessibilityLabel="Unread appointment update" style={styles.unreadDot} />}
+    </Pressable>
+    <Search size={21} color={colors.muted} />
+    <TextInput
+      accessibilityLabel="Search appointments, date, or service"
+      autoCapitalize="none"
+      autoCorrect={false}
+      clearButtonMode="while-editing"
+      onChangeText={value => { setSearchQuery(value); setExpanded(false); }}
+      placeholder="Search appointments, date, or service..."
+      placeholderTextColor="#718b83"
+      returnKeyType="search"
+      style={styles.searchInput}
+      value={searchQuery}
+    />
+  </View>;
   const destinationFor = (appointment: Appointment) => {
     const assignedRoom = appointment.destinationRoom || appointment.destinationDepartment;
     return appointment.destinationFloor && assignedRoom ? `${appointment.destinationFloor} – ${assignedRoom}` : "";
@@ -75,13 +163,14 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
   if (historyOpen) {
     return <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.historyPageTitle}>Appointment History</Text>
-      <View style={styles.historyCountRow}><Text style={styles.count}>{history.length} {history.length === 1 ? "appointment" : "appointments"}</Text></View>
-      {!history.length && <View style={styles.emptyCard}>
+      {searchBar}
+      <View style={styles.historyCountRow}><Text style={styles.count}>{filteredHistory.length} {filteredHistory.length === 1 ? "appointment" : "appointments"}</Text></View>
+      {!filteredHistory.length && <View style={styles.emptyCard}>
         <View style={styles.emptyIcon}><History size={24} color={colors.accent} /></View>
-        <Text style={styles.emptyTitle}>No appointment history yet</Text>
-        <Text style={styles.emptyText}>{stale ? "Appointment history is temporarily unavailable. Please check again shortly." : "Previous appointment records will appear here."}</Text>
+        <Text style={styles.emptyTitle}>{query ? "No matching appointments" : "No appointment history yet"}</Text>
+        <Text style={styles.emptyText}>{stale ? "Appointment history is temporarily unavailable. Please check again shortly." : query ? "Try another service, date, or search term." : "Previous appointment records will appear here."}</Text>
       </View>}
-      {history.map(appointment => {
+      {filteredHistory.map(appointment => {
         const status = normalizedStatus(appointment);
         const category = historyCategory(status);
         const reference = appointment.appointmentNumber || appointment.ref || appointment.referenceId;
@@ -104,31 +193,22 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
     </View>;
   }
   return <View style={styles.section}>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Appointment History, ${history.length} ${history.length === 1 ? "appointment" : "appointments"}`}
-      accessibilityHint="Opens appointment history"
-      onPress={() => onHistoryOpenChange(true)}
-      style={({ pressed }) => [styles.historyLink, pressed && styles.pressed]}
-    >
-      <View style={styles.historyLinkIcon}><History size={22} color={colors.accent} /></View>
-      <View style={styles.historyLinkCopy}>
-        <Text style={styles.historyLinkTitle}>Appointment History</Text>
-        <Text style={styles.historyLinkDescription}>Previous appointment records</Text>
-      </View>
-      <View style={styles.historyLinkEnd}>
-        {!!history.length && <View style={styles.historyCount}><Text style={styles.historyCountText}>{history.length}</Text></View>}
-        <ChevronRight size={20} color={colors.accent} />
-      </View>
-    </Pressable>
+    {searchBar}
     <View style={styles.listHeading}>
       <Text style={styles.listTitle}>Upcoming &amp; active</Text>
-      {!!ordered.length && <Text style={styles.count}>{ordered.length} {ordered.length === 1 ? "appointment" : "appointments"}</Text>}
+      {!!filteredAppointments.length && <Text style={styles.count}>{filteredAppointments.length} {filteredAppointments.length === 1 ? "appointment" : "appointments"}</Text>}
     </View>
-    {!ordered.length && <View style={styles.emptyCard}>
-      <Image accessibilityLabel="AlphaStar Clinic" resizeMode="contain" source={alphastarLogo} style={styles.scheduleEmptyLogo} />
+    {!filteredAppointments.length && !query && <View style={styles.emptyCard}>
+      <Image accessibilityLabel="Calendar with a plus sign" resizeMode="contain" source={scheduleIllustration} style={styles.scheduleEmptyIllustration} />
       <Text style={styles.emptyTitle}>No upcoming schedule</Text>
-      {stale && <Text style={styles.emptyText}>Appointments are temporarily unavailable. Please check again shortly.</Text>}
+      {stale
+        ? <Text style={styles.emptyText}>Appointments are temporarily unavailable. Please check again shortly.</Text>
+        : <Text style={styles.emptyText}>You don’t have any upcoming appointments yet. Book a new appointment to <Text accessibilityRole="link" onPress={onBookAppointment} style={styles.inlineLink}>get started.</Text></Text>}
+    </View>}
+    {!filteredAppointments.length && !!query && <View style={styles.emptyCard}>
+      <View style={styles.emptyIcon}><Search size={24} color={colors.accent} /></View>
+      <Text style={styles.emptyTitle}>No matching appointments</Text>
+      <Text style={styles.emptyText}>Try another service, date, or search term.</Text>
     </View>}
     {visible.map((appointment, index) => {
       const status = normalizedStatus(appointment);
@@ -171,7 +251,7 @@ export default function ScheduleHistory({ appointments, queue, stale = false, bu
         </View>}
       </View>;
     })}
-    {ordered.length > 3 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.more}><Text style={styles.actionText}>{expanded ? "Show less" : `View all appointments (${ordered.length})`}</Text></Pressable>}
+    {filteredAppointments.length > 3 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.more}><Text style={styles.actionText}>{expanded ? "Show less" : `View all appointments (${filteredAppointments.length})`}</Text></Pressable>}
   </View>;
 }
 
@@ -183,15 +263,11 @@ const styles = StyleSheet.create({
     color: "#637b74",
     marginBottom: 16,
   },
-  historyLink: { ...cardSurface, alignItems: "center", flexDirection: "row", gap: 12, minHeight: 86, padding: 14, marginBottom: 24 },
   pressed: { opacity: 0.8 },
-  historyLinkIcon: { alignItems: "center", backgroundColor: colors.accentSoft, borderRadius: 12, height: 44, justifyContent: "center", width: 44 },
-  historyLinkCopy: { flex: 1 },
-  historyLinkTitle: { ...typography.button, color: colors.text },
-  historyLinkDescription: { ...typography.bodySmall, color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
-  historyLinkEnd: { alignItems: "center", flexDirection: "row", gap: 4 },
-  historyCount: { alignItems: "center", backgroundColor: colors.accentSoft, borderRadius: 99, justifyContent: "center", minHeight: 25, minWidth: 25, paddingHorizontal: 5 },
-  historyCountText: { ...typography.buttonSmall, color: colors.accent, fontSize: 12 },
+  searchBar: { ...cardSurface, alignItems: "center", flexDirection: "row", gap: 11, minHeight: 62, borderRadius: 999, paddingHorizontal: 14, marginBottom: 20 },
+  historySearchButton: { alignItems: "center", height: 44, justifyContent: "center", position: "relative", width: 38 },
+  unreadDot: { backgroundColor: "#e04444", borderColor: colors.surface, borderRadius: 6, borderWidth: 1.5, height: 12, position: "absolute", right: 0, top: 2, width: 12 },
+  searchInput: { ...typography.input, color: colors.text, flex: 1, minWidth: 0, paddingVertical: 8 },
   listHeading: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between", gap: 8, marginBottom: 12 },
   listTitle: { ...typography.section, color: colors.text, flexShrink: 1 },
   count: { ...typography.bodySmall, color: colors.muted, fontSize: 12 },
@@ -257,11 +333,12 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     color: "#637b74",
   },
-  emptyCard: { ...cardSurface, alignItems: "center", paddingHorizontal: 22, paddingVertical: 30 },
+  emptyCard: { ...cardSurface, alignItems: "center", borderRadius: 24, minHeight: 350, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 30 },
   emptyIcon: { alignItems: "center", backgroundColor: colors.accentSoft, borderRadius: 24, height: 48, justifyContent: "center", marginBottom: 12, width: 48 },
-  scheduleEmptyLogo: { alignSelf: "center", height: 64, marginBottom: 12, width: 64 },
-  emptyTitle: { ...typography.button, color: colors.text, textAlign: "center" },
-  emptyText: { ...typography.bodySmall, color: colors.muted, textAlign: "center", marginTop: 5 },
+  scheduleEmptyIllustration: { alignSelf: "center", height: 190, marginBottom: 18, width: 210 },
+  emptyTitle: { ...typography.sectionLarge, color: colors.text, textAlign: "center" },
+  emptyText: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: 10, maxWidth: 500 },
+  inlineLink: { ...typography.medium, color: colors.accent, textDecorationLine: "underline" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 14 },
   action: { alignItems: "center", flex: 1, minHeight: layout.buttonHeight, justifyContent: "center", minWidth: 120, paddingHorizontal: 16, borderColor: colors.border, borderWidth: 1, borderRadius: layout.buttonRadius },
   actionText: {
