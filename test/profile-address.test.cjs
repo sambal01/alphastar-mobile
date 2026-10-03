@@ -103,7 +103,7 @@ function componentRuntime(profile = completeProfile) {
     getCitiesAndMunicipalities: parent => request('cities', parent),
     getBarangays: parent => request('barangays', parent),
   };
-  evaluate(`const ${requirements.getText(appAst)};\n${namedFunction(appAst, 'ProfileDetailsForm')}`, context);
+  evaluate(`const ${requirements.getText(appAst)};\n${namedFunction(appAst, 'profileDetailsSnapshot')}\n${namedFunction(appAst, 'ProfileDetailsForm')}`, context);
   const props = { profile: { ...profile }, email: 'patient@example.test', onBack() {}, async onSave(value) { saved.push(value); } };
   const nodes = element => !element || typeof element !== 'object' ? []
     : [element, ...React.Children.toArray(element.props?.children).flatMap(nodes)];
@@ -272,4 +272,64 @@ test('village and structured address fields reach the shared patient profile and
     assert.equal(write.value.cityCode, completeProfile.cityCode);
   }
   assert.equal(result.village, completeProfile.village);
+});
+
+test('unchanged profile stays disabled through lookups, whitespace edits and reverting a change', async () => {
+  const r = componentRuntime();
+  await r.loadComplete();
+  assert.equal(r.submit().disabled, true);
+  r.submit().onPress();
+  await r.flush();
+  assert.equal(r.saved.length, 0);
+  r.field('Full name').onChangeText(`  ${completeProfile.fullName}  `);
+  assert.equal(r.submit().disabled, true);
+  r.field('Village / Subdivision (optional)').onChangeText('New Village');
+  assert.equal(r.submit().disabled, false);
+  r.field('Village / Subdivision (optional)').onChangeText(completeProfile.village);
+  assert.equal(r.submit().disabled, true);
+});
+
+test('saving establishes the new baseline and prevents repeat saves or rapid double taps', async () => {
+  const r = componentRuntime();
+  await r.loadComplete();
+  let completeSave;
+  r.props.onSave = value => {
+    r.saved.push(value);
+    return new Promise(resolve => { completeSave = resolve; });
+  };
+  r.field('Full name').onChangeText('Updated Patient');
+  const button = r.submit();
+  assert.equal(button.disabled, false);
+  button.onPress();
+  button.onPress();
+  assert.equal(r.saved.length, 1);
+  assert.equal(r.submit().disabled, true);
+  completeSave();
+  await r.flush();
+  assert.equal(r.submit().disabled, true);
+  r.submit().onPress();
+  assert.equal(r.saved.length, 1);
+  r.field('Full name').onChangeText('Another Name');
+  assert.equal(r.submit().disabled, false);
+  r.field('Full name').onChangeText('Updated Patient');
+  assert.equal(r.submit().disabled, true);
+});
+
+test('a failed save remains retryable and editing during a save is not silently marked saved', async () => {
+  const r = componentRuntime();
+  await r.loadComplete();
+  r.field('Landmark (optional)').onChangeText('New Landmark');
+  r.props.onSave = async () => { throw new Error('Network unavailable'); };
+  r.submit().onPress();
+  await r.flush();
+  assert.equal(r.submit().disabled, false);
+  let completeSave;
+  r.props.onSave = value => { r.saved.push(value); return new Promise(resolve => { completeSave = resolve; }); };
+  r.submit().onPress();
+  r.field('Landmark (optional)').onChangeText('Later Edit');
+  completeSave();
+  await r.flush();
+  assert.equal(r.saved[0].landmark, 'New Landmark');
+  assert.equal(r.field('Landmark (optional)').value, 'Later Edit');
+  assert.equal(r.submit().disabled, false);
 });

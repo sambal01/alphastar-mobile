@@ -24,6 +24,47 @@ function runtime(fetchImpl = async () => { throw new Error('Unexpected network a
 
 const ok = rows => ({ ok: true, json: async () => rows });
 
+test('Metro Manila is selectable without mixing NCR districts or foreign cities into the city list', async () => {
+  const api = runtime(async url => url.endsWith('/provinces')
+    ? ok([{ code: '0405800000', name: 'Rizal' }])
+    : ok([
+      { code: '1380600000', name: 'City of Manila', type: 'City' },
+      { code: '1381701000', name: 'Pateros', type: 'Mun' },
+      { code: '1380601000', name: 'Tondo I/II', type: 'SubMun' },
+      { code: '0405803000', name: 'Baras', type: 'Mun' },
+    ]));
+  assert.ok((await api.getPhilippineProvinces()).some(row => row.code === '1300000000'));
+  const cities = await api.getCitiesAndMunicipalities('1300000000');
+  assert.equal(cities.map(row => row.name).join(','), 'City of Manila,Pateros');
+  assert.ok(cities.every(row => row.provinceCode === '1300000000'));
+  assert.equal(api.normalizeLocationName('NCR'), api.normalizeLocationName('Metro Manila'));
+  assert.equal(api.normalizeLocationName('National Capital Region (NCR)'), 'metromanila');
+});
+
+test('Manila barangays aggregate scoped districts and stay assigned to their city', async () => {
+  const urls = [];
+  const api = runtime(async url => {
+    urls.push(url);
+    if (url.includes('/regions/')) return ok([
+      { code: '1380601000', name: 'Tondo I/II', type: 'SubMun' },
+      { code: '1380610000', name: 'Malate', type: 'SubMun' },
+      { code: '1380600000', name: 'City of Manila', type: 'City' },
+    ]);
+    if (url.includes('/1380601000/')) return ok([
+      { code: '1380601002', name: 'Barangay 2' },
+      { code: '1380610001', name: 'Wrong district' },
+    ]);
+    if (url.includes('/1380610000/')) return ok([{ code: '1380610001', name: 'Barangay 10' }]);
+    throw new Error('Unscoped request');
+  });
+  const barangays = await api.getBarangays('1380600000');
+  assert.equal(barangays.map(row => row.name).join(','), 'Barangay 2,Barangay 10');
+  assert.ok(barangays.every(row => row.cityCode === '1380600000'));
+  assert.equal(urls.length, 3);
+  await api.getBarangays('1380600000');
+  assert.equal(urls.length, 3, 'District requests should reuse the location cache');
+});
+
 test('Rizal cities use scoped endpoint and reject foreign parents and provider ZIPs', async () => {
   const urls = [];
   const api = runtime(async url => {

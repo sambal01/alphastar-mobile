@@ -5910,6 +5910,22 @@ function Profile({
   );
 }
 
+function profileDetailsSnapshot(profile: Partial<PatientProfile>) {
+  // Compare only editable values, not refreshed metadata or hydrated PSGC IDs.
+  return JSON.stringify([
+    profile.fullName,
+    profile.contactNumber || profile.phone || profile.mobileNumber,
+    profile.houseNumber,
+    profile.street || (!profile.city && !profile.province ? profile.address : ""),
+    profile.village,
+    profile.landmark,
+    normalizeLocationName(profile.province),
+    normalizeLocationName(profile.city),
+    normalizeLocationName(profile.barangay),
+    profile.zipCode,
+  ].map(value => String(value || "").trim()));
+}
+
 function ProfileDetailsForm({
   email,
   onBack,
@@ -5963,6 +5979,9 @@ function ProfileDetailsForm({
   const detailInputRefs = useRef<Record<string, TextInput | null>>({});
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
+  const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(() => profileDetailsSnapshot(profile));
+  const saveInFlight = useRef(false);
+  const hasProfileChanges = profileDetailsSnapshot(draft) !== savedProfileSnapshot;
   const postalMatch = resolvePhilippinePostalCode(draft);
   const previousAutomaticZip = useRef("");
   const zipWasManuallyEdited = useRef(Boolean(profile.zipCode?.trim()));
@@ -6185,7 +6204,7 @@ function ProfileDetailsForm({
   }
 
   async function handleSave() {
-    if (saving || loadingProvinces || loadingCities || loadingBarangays) return;
+    if (!hasProfileChanges || saveInFlight.current || saving || loadingProvinces || loadingCities || loadingBarangays) return;
     const contact = (draft.contactNumber || draft.phone || draft.mobileNumber || "").trim();
     const errors: Record<string, string> = {};
     if (!draft.fullName?.trim()) errors.fullName = "This field is required.";
@@ -6243,14 +6262,17 @@ function ProfileDetailsForm({
       phone: contact,
     };
 
+    saveInFlight.current = true;
     setSaving(true);
     setFormError("");
     try {
       await onSave(updated);
+      setSavedProfileSnapshot(profileDetailsSnapshot(updated));
       setSavedMessage("Your profile details have been saved successfully.");
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Unable to save your profile right now. Please try again.");
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   }
@@ -6291,7 +6313,7 @@ function ProfileDetailsForm({
             : "Select your province and city for a ZIP suggestion. If none is available, enter the 4-digit ZIP for your postal area."}</Text>
         {locationError ? <Text allowFontScaling={false} style={styles.profileDetailsLocationError}>{locationError} You can still choose “Enter manually” in a location field.</Text> : null}
         {formError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsError}>{formError}</Text> : null}
-        <PrimaryButton disabled={saving || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
+        <PrimaryButton disabled={!hasProfileChanges || saving || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
       </View>
     </View>
     <Modal

@@ -1,6 +1,8 @@
 import { PHLPOST_POSTAL_CODES } from "./phlpostPostalCodes";
 
 const PSGC_API = "https://psgc.cloud/api";
+const NCR_CODE = "1300000000";
+const MANILA_CODE = "1380600000";
 
 export type PhilippineLocation = {
   code: string;
@@ -8,6 +10,7 @@ export type PhilippineLocation = {
   zipCode?: string;
   provinceCode?: string;
   cityCode?: string;
+  type?: string;
 };
 
 type ApiLocation = {
@@ -21,6 +24,7 @@ type ApiLocation = {
   municipality_code?: string | number;
   city_municipality_code?: string | number;
   cityCode?: string | number;
+  type?: string;
 };
 
 const locationCache = new Map<string, Promise<PhilippineLocation[]>>();
@@ -41,6 +45,7 @@ function normalizeRows(rows: ApiLocation[]): PhilippineLocation[] {
     .map((row) => ({
       code: String(row.code),
       name: row.name!.trim(),
+      type: row.type,
       // PSGC codes identify administrative locations, not postal delivery areas.
       // Provider ZIP values have known errors (e.g. Baras and Cardona, Rizal).
       zipCode: "",
@@ -50,7 +55,7 @@ function normalizeRows(rows: ApiLocation[]): PhilippineLocation[] {
     .sort((first, second) => first.name.localeCompare(second.name));
 }
 
-function getCachedCollection(cacheKey: string, path: string, scope?: { provinceCode?: string; cityCode?: string }) {
+function getCachedCollection(cacheKey: string, path: string, scope?: { provinceCode?: string; cityCode?: string; regionCode?: string }) {
   const cached = locationCache.get(cacheKey);
   if (cached) return cached;
 
@@ -64,6 +69,7 @@ function getCachedCollection(cacheKey: string, path: string, scope?: { provinceC
       if (!response.ok) throw new Error("Location options could not be loaded. Check your connection and try again.");
       const rows = normalizeRows(parseRows(await response.json()))
         .filter((row) => {
+          if (scope?.regionCode && !row.code.startsWith(scope.regionCode.slice(0, 2))) return false;
           // Scoped endpoints are the source of the hierarchy. Do not fall back
           // to the nationwide collection when an endpoint fails. HUC city codes
           // can have a different prefix from their geographical province.
@@ -93,14 +99,26 @@ function getCachedCollection(cacheKey: string, path: string, scope?: { provinceC
   return pending;
 }
 
-export function getPhilippineProvinces() {
-  return getCachedCollection("provinces", "provinces");
+export async function getPhilippineProvinces() {
+  const provinces = await getCachedCollection("provinces", "provinces");
+  // NCR has no provinces, but patients still need it in this address selector.
+  return [...provinces, { code: NCR_CODE, name: "Metro Manila" }]
+    .sort((first, second) => first.name.localeCompare(second.name));
+}
+
+function getNcrLocations() {
+  return getCachedCollection("ncr-locations", `regions/${NCR_CODE}/cities-municipalities`, { regionCode: NCR_CODE });
 }
 
 export function getCitiesAndMunicipalities(provinceCode: string) {
   const parentCode = provinceCode.trim();
   if (!/^\d{10}$/.test(parentCode)) return Promise.reject(new Error("Choose a province before choosing a city or municipality."));
   const code = encodeURIComponent(parentCode);
+  if (parentCode === NCR_CODE) {
+    return getNcrLocations().then(rows => rows
+      .filter(row => row.type === "City" || row.type === "Mun")
+      .map(row => ({ ...row, provinceCode: NCR_CODE })));
+  }
   return getCachedCollection(
     `cities:${parentCode}`,
     `provinces/${code}/cities-municipalities`,
@@ -108,22 +126,34 @@ export function getCitiesAndMunicipalities(provinceCode: string) {
   );
 }
 
-export function getBarangays(cityCode: string) {
+export function getBarangays(cityCode: string): Promise<PhilippineLocation[]> {
   const parentCode = cityCode.trim();
   if (!/^\d{10}$/.test(parentCode)) return Promise.reject(new Error("Choose a city or municipality before choosing a barangay."));
+  if (parentCode === MANILA_CODE) {
+    // The provider exposes Manila's barangays through its submunicipalities,
+    // not the otherwise empty City of Manila barangay endpoint.
+    return getNcrLocations().then(async rows => {
+      const districts = rows.filter(row => row.type === "SubMun" && row.code.startsWith("13806"));
+      if (!districts.length) throw new Error("Manila barangays could not be loaded. Please try again.");
+      const groups = await Promise.all(districts.map(district => getBarangays(district.code)));
+      return groups.flat().map(row => ({ ...row, cityCode: MANILA_CODE }))
+        .sort((first, second) => first.name.localeCompare(second.name, "en", { numeric: true }));
+    });
+  }
   const code = encodeURIComponent(parentCode);
   return getCachedCollection(`barangays:${parentCode}`, `cities-municipalities/${code}/barangays`, { cityCode: parentCode });
 }
 
 /** Conservative matching for saved names and official city-name variants. */
 export function normalizeLocationName(value: string | undefined) {
-  return String(value || "")
+  const normalized = String(value || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/\([^)]*\)/g, " ").trim()
     .replace(/^(?:city|municipality|province)\s+of\s+/, "")
     .replace(/\s+city$/, "")
     .replace(/\bsta\.?\b/g, "santa").replace(/\bsto\.?\b/g, "santo")
     .replace(/[^a-z0-9]/g, "");
+  return normalized === "ncr" || normalized === "nationalcapitalregion" ? "metromanila" : normalized;
 }
 
 type PostalAddress = {
