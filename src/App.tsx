@@ -93,7 +93,13 @@ import {
 import { patientDataCacheKey, readCache, removeCache, writeCache } from "./lib/cache";
 import { googleSignInConfig } from "./lib/firebase";
 import { getNativeGoogleSignIn, googleSignInBuildRequiredMessage } from "./lib/nativeGoogleSignIn";
+import { registrationPhoneError } from "./lib/registrationPhone";
+import * as SecureStore from "expo-secure-store";
+import { patientPin, privateStoreOptions } from "./lib/patientPin";
+import { pinNeedsLock } from "./lib/pinVault";
+import PatientPinScreen from "./components/PatientPinScreen";
 import { createRefreshCoordinator } from "./lib/patientSync";
+import { resolveClinicAssistantTopic, type ClinicAssistantTopic } from "./lib/clinicAssistant";
 import {
   getBarangays,
   getCitiesAndMunicipalities,
@@ -303,6 +309,7 @@ type AssistantConversationState = {
   latestAppointment: string;
   lastQueueSummary: string | null;
   lastStatusTopic: "appointment" | "queue";
+  lastClinicTopic?: ClinicAssistantTopic;
   messages: AssistantMessage[];
   pendingHandoffSummary: string;
   welcomeTopicsReady: boolean;
@@ -447,8 +454,9 @@ function buildTawkChatHtml(
     userId: patientIdentity.userId,
   };
   const handoffAttributes = {
-    conversation_summary: handoffSummary.trim(),
-    support_channel: "Alphastar mobile app",
+    // Tawk custom values are limited to 255 characters, with alphanumeric/dash keys.
+    "conversation-summary": handoffSummary.trim().slice(0, 255),
+    "support-channel": "Alphastar mobile app",
   };
 
   return `<!doctype html>
@@ -486,6 +494,12 @@ function buildTawkChatHtml(
       window.Tawk_LoadStart = new Date();
       var patientLoginAttempted = false;
       var patientLoginReady = false;
+      var connectionStarted = false;
+      var widgetLoaded = false;
+      var chatWasOpened = false;
+      var chatReadyNotified = false;
+      var startupFailed = false;
+      var handoffAttempted = false;
 
       function notifyApp(message) {
         try {
@@ -495,82 +509,137 @@ function buildTawkChatHtml(
         } catch (error) {}
       }
 
+      function failStartup(message) {
+        if (startupFailed) return;
+        startupFailed = true;
+        notifyApp(message);
+      }
+
+      function notifyPatientEvent(message) {
+        // Never forward message contents, names, credentials, or raw errors.
+        if (patientLoginReady && !startupFailed) notifyApp(message);
+      }
+
+      function reportStatus(status) {
+        if (status === "online" || status === "away" || status === "offline") {
+          notifyPatientEvent("tawk-status-" + status);
+        }
+      }
+
       function shareHandoffContext() {
-        var summary = ${safeJsonForHtml(handoffSummary.trim())};
-        if (!summary) return;
+        var summary = ${safeJsonForHtml(handoffSummary.trim().slice(0, 255))};
+        if (!summary || handoffAttempted || !patientLoginReady || !widgetLoaded || startupFailed) return;
+        handoffAttempted = true;
+
+        function handoffResult(error) {
+          if (error) notifyPatientEvent("tawk-handoff-error");
+        }
 
         try {
-          if (window.Tawk_API && window.Tawk_API.setAttributes) {
-            window.Tawk_API.setAttributes(${safeJsonForHtml(handoffAttributes)}, function () {});
-          }
-        } catch (error) {}
+          if (typeof window.Tawk_API.setAttributes === "function") {
+            window.Tawk_API.setAttributes(${safeJsonForHtml(handoffAttributes)}, handoffResult);
+          } else handoffResult(true);
+        } catch (error) { handoffResult(true); }
 
         try {
-          if (window.Tawk_API && window.Tawk_API.addEvent) {
-            window.Tawk_API.addEvent("alpha_star_mobile_ai_handoff", { summary: summary }, function () {});
+          if (typeof window.Tawk_API.addEvent === "function") {
+            window.Tawk_API.addEvent("alpha-star-mobile-ai-handoff", { summary: summary }, handoffResult);
+          } else handoffResult(true);
+        } catch (error) { handoffResult(true); }
+      }
+
+      function confirmConversationVisible() {
+        if (!patientLoginReady || !widgetLoaded || startupFailed) return false;
+        try {
+          if (typeof window.Tawk_API.isChatMaximized === "function" && window.Tawk_API.isChatMaximized()) {
+            chatWasOpened = true;
           }
         } catch (error) {}
+        if (!chatWasOpened) return false;
+
+        if (!chatReadyNotified) {
+          chatReadyNotified = true;
+          notifyApp("tawk-ready");
+          shareHandoffContext();
+          try {
+            if (typeof window.Tawk_API.getStatus === "function") reportStatus(window.Tawk_API.getStatus());
+          } catch (error) {}
+        }
+        return true;
       }
 
       function showConversation() {
-        if (!patientLoginReady) return false;
+        if (!patientLoginReady || !connectionStarted || !widgetLoaded || startupFailed) return false;
 
         try {
-          if (window.Tawk_API && window.Tawk_API.showWidget) {
+          if (typeof window.Tawk_API.showWidget === "function") {
             window.Tawk_API.showWidget();
           }
-          if (window.Tawk_API && window.Tawk_API.maximize) {
-            shareHandoffContext();
+          if (typeof window.Tawk_API.maximize === "function") {
             window.Tawk_API.maximize();
-            document.body.classList.add("chat-ready");
-            notifyApp("tawk-ready");
-            return true;
           }
-        } catch (error) {}
-
-        return false;
+        } catch (error) { failStartup("tawk-error"); }
+        // Calling maximize is not proof that the widget rendered successfully.
+        return confirmConversationVisible();
       }
 
       function loginPatient() {
-        if (patientLoginAttempted) return;
-        patientLoginAttempted = true;
+        if (patientLoginAttempted || startupFailed) return;
+        // If login is not exposed yet, allow another attempt from onLoad.
+        if (!window.Tawk_API || typeof window.Tawk_API.login !== "function") return;
 
         try {
-          if (!window.Tawk_API || typeof window.Tawk_API.login !== "function") {
-            notifyApp("tawk-auth-error");
-            return;
-          }
+          patientLoginAttempted = true;
           window.Tawk_API.login(${safeJsonForHtml(tawkIdentity)}, function (error) {
+            if (startupFailed) return;
             if (error) {
-              notifyApp("tawk-auth-error");
+              failStartup("tawk-auth-error");
               return;
             }
             patientLoginReady = true;
-            shareHandoffContext();
-            window.setTimeout(showConversation, 250);
+            // autoStart is disabled so an unsigned browser session cannot open.
+            // Begin the socket connection only after the signed login succeeds.
+            try {
+              if (typeof window.Tawk_API.start !== "function") {
+                failStartup("tawk-error");
+                return;
+              }
+              connectionStarted = true;
+              window.Tawk_API.start({ showWidget: true });
+            } catch (error) {
+              failStartup("tawk-error");
+              return;
+            }
+            showConversation();
           });
         } catch (error) {
-          notifyApp("tawk-auth-error");
+          failStartup("tawk-auth-error");
         }
       }
 
       window.Tawk_API.onBeforeLoad = loginPatient;
 
       window.Tawk_API.onLoad = function () {
-        if (!patientLoginAttempted) loginPatient();
-        if (patientLoginReady) window.setTimeout(showConversation, 250);
+        widgetLoaded = true;
+        loginPatient();
+        showConversation();
       };
 
-      var chatWasOpened = false;
       window.Tawk_API.onChatMaximized = function () {
+        if (!patientLoginReady || startupFailed) return;
         chatWasOpened = true;
-        notifyApp("tawk-ready");
+        confirmConversationVisible();
       };
       function closeSupportWindow() {
-        if (chatWasOpened) notifyApp("tawk-close");
+        if (chatReadyNotified) notifyPatientEvent("tawk-close");
       }
       window.Tawk_API.onChatMinimized = closeSupportWindow;
       window.Tawk_API.onChatHidden = closeSupportWindow;
+      window.Tawk_API.onStatusChange = reportStatus;
+      window.Tawk_API.onChatMessageVisitor = function () { notifyPatientEvent("tawk-message-sent"); };
+      window.Tawk_API.onChatMessageAgent = function () { notifyPatientEvent("tawk-agent-replied"); };
+      window.Tawk_API.onAgentJoinChat = function () { notifyPatientEvent("tawk-agent-joined"); };
+      window.Tawk_API.onOfflineSubmit = function () { notifyPatientEvent("tawk-offline-submitted"); };
 
       var script = document.createElement("script");
       script.async = true;
@@ -578,18 +647,19 @@ function buildTawkChatHtml(
       script.crossOrigin = "*";
       script.src = ${safeJsonForHtml(config.embedUrl)};
       script.onerror = function () {
-        notifyApp("tawk-error");
+        failStartup("tawk-error");
       };
       document.head.appendChild(script);
 
-      window.setTimeout(showConversation, 1200);
+      function waitForConversation() {
+        if (chatReadyNotified || startupFailed) return;
+        showConversation();
+        window.setTimeout(waitForConversation, 1000);
+      }
+      window.setTimeout(waitForConversation, 1000);
       window.setTimeout(function () {
-        if (!patientLoginReady) {
-          notifyApp("tawk-auth-error");
-        } else if (!showConversation()) {
-          notifyApp("tawk-timeout");
-        }
-      }, 15000);
+        if (!chatReadyNotified && !startupFailed) failStartup("tawk-timeout");
+      }, 30000);
     </script>
   </body>
 </html>`;
@@ -721,18 +791,25 @@ function detectAssistantLanguage(input: string): AssistantLanguage {
     "ako",
     "ano",
     "ba",
+    "bakit",
     "gusto",
     "hindi",
     "kailangan",
     "kailan",
+    "kamusta",
+    "kumusta",
     "magkano",
     "magpa",
     "may",
     "meron",
     "pa",
+    "paano",
+    "pano",
     "po",
     "pwede",
+    "puwede",
     "saan",
+    "nasaan",
     "salamat",
     "sched",
     "ulit",
@@ -767,7 +844,8 @@ function replyForLanguage(language: AssistantLanguage, english: string, tagalog:
 }
 
 function isMedicalAdviceRequest(text: string) {
-  return /(diagnos|prescription|gamot|reseta|symptom|sakit|lagnat|ubo|pain|masakit|treatment|dose|dosage|inom)/i.test(
+  // "Diagnostic services" is a clinic FAQ, not a request for a diagnosis.
+  return /\b(diagnos(?:e|is|es|ing|ed)|prescriptions?|gamot|reseta|symptoms?|sakit|lagnat|ubo|pain|masakit|treatments?|doses?|dosage|inom)\b/i.test(
     text,
   );
 }
@@ -957,8 +1035,17 @@ const helpIcons: Partial<Record<Screen, FeatherIconName>> = {
   records: "file-text",
 };
 
+type PinGate = {
+  kind: "emailSignup" | "googleSignup" | "setup" | "unlock";
+  email: string;
+  session?: Session;
+  registrationToken?: string;
+};
+const PRIVATE_SESSION_KEY = "alphastar.auth.session.v1";
+
 export default function App() {
   const insets = useSafeAreaInsets();
+  const { height: viewportHeight } = useWindowDimensions();
   const [fontsLoaded, fontError] = useFonts({
     Poppins_400Regular,
     Poppins_500Medium,
@@ -971,13 +1058,36 @@ export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const introOpacity = useRef(new Animated.Value(0)).current;
   const introScale = useRef(new Animated.Value(0.96)).current;
+  const authEntryProgress = useRef(new Animated.Value(0)).current;
   const [authMode, setAuthMode] = useState<"login" | "signup" | "reset" | "otp" | "googleProfile">("login");
   const [session, setSession] = useState<Session | null>(null);
   const [sessionRestoreLoaded, setSessionRestoreLoaded] = useState(false);
+  const authStorageQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [pinGate, setPinGate] = useState<PinGate | null>(null);
+  const pinGateRef = useRef<PinGate | null>(null);
+  const pinCreatedSessionRef = useRef<Session | null>(null);
+  const pinSubmissionRef = useRef(false);
+  const pinRecoveryUidRef = useRef<string | null>(null);
+  const [pinSuccess, setPinSuccess] = useState("");
+  const [privacyCovered, setPrivacyCovered] = useState(AppState.currentState !== "active");
+  const lastPatientActivityRef = useRef(Date.now());
+  const authGenerationRef = useRef(0);
   const [screen, setScreen] = useState<Screen>("dashboard");
-  const mainScreenScrollRef = useRef<ScrollView | null>(null);
+  const profileScrollOffsetRef = useRef(0);
+  const profileScrollPatientRef = useRef(session?.uid);
   const [profileDetailsOpen, setProfileDetailsOpen] = useState(false);
+  const mainKeyboard = useKeyboardFormScroll(`main:${screen}:${profileDetailsOpen}:${session?.uid || ""}`);
+  const mainScreenScrollRef = mainKeyboard.scrollRef;
+  // Apply the saved menu offset during native layout, before Profile is shown.
+  // Freeze it for this visit so background data updates cannot move the page.
+  const profileInitialContentOffset = useMemo(() => ({
+    x: 0,
+    y: !profileDetailsOpen && profileScrollPatientRef.current === session?.uid
+      ? profileScrollOffsetRef.current
+      : 0,
+  }), [screen, profileDetailsOpen, session?.uid]);
   const [recordsFormOpen, setRecordsFormOpen] = useState(false);
+  const [recordsSavedFormOpen, setRecordsSavedFormOpen] = useState(false);
   const [openLatestRecordForEdit, setOpenLatestRecordForEdit] = useState(false);
   const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState(false);
   const scheduleNotificationReturnRef = useRef<{ patientId: string; returnScreen: Screen } | null>(null);
@@ -985,6 +1095,9 @@ export default function App() {
   const medicalHistoryNotificationsReturnRef = useRef<Screen>("dashboard");
   const medicalHistoryRecordIdRef = useRef<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [tawkModalViewportHeight, setTawkModalViewportHeight] = useState(SCREEN.height);
+  const tawkModalInitialHeightRef = useRef(0);
   const previousScreenRef = useRef<Screen>("dashboard");
   const assistantPrivacyReturnRef = useRef<{
     conversation: AssistantConversationState;
@@ -1014,6 +1127,7 @@ export default function App() {
   const [humanSupportBubbleOpen, setHumanSupportBubbleOpen] = useState(false);
   const [authError, setAuthError] = useState("");
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
+  const [googlePickerOpen, setGooglePickerOpen] = useState(false);
   const [pendingGoogleSession, setPendingGoogleSession] = useState<Session | null>(null);
   const [googleProfileCompletedSession, setGoogleProfileCompletedSession] = useState<Session | null>(null);
   const [googleProfileForm, setGoogleProfileForm] = useState({ email: "", fullName: "", phone: "" });
@@ -1033,8 +1147,14 @@ export default function App() {
     setOpenLatestRecordForEdit(false);
   }, [session?.uid]);
   useEffect(() => {
-    const showKeyboard = () => setKeyboardVisible(true);
-    const hideKeyboard = () => setKeyboardVisible(false);
+    const showKeyboard = (event: { endCoordinates: { height: number } }) => {
+      setKeyboardVisible(true);
+      setKeyboardHeight(Math.max(0, event.endCoordinates.height));
+    };
+    const hideKeyboard = () => {
+      setKeyboardVisible(false);
+      setKeyboardHeight(0);
+    };
     const keyboardWillShow = Keyboard.addListener("keyboardWillShow", showKeyboard);
     const keyboardDidShow = Keyboard.addListener("keyboardDidShow", showKeyboard);
     const keyboardWillHide = Keyboard.addListener("keyboardWillHide", hideKeyboard);
@@ -1046,10 +1166,17 @@ export default function App() {
       keyboardDidHide.remove();
     };
   }, []);
+  useEffect(() => {
+    if (tawkBubbleOpen || humanSupportBubbleOpen) return;
+    tawkModalInitialHeightRef.current = 0;
+    setTawkModalViewportHeight(SCREEN.height);
+  }, [humanSupportBubbleOpen, tawkBubbleOpen]);
   const [loginForm, setLoginForm] = useState(emptyLoginForm);
   const [signupForm, setSignupForm] = useState(emptySignupForm);
+  const [signupPhoneTouched, setSignupPhoneTouched] = useState(false);
   const [resetForm, setResetForm] = useState(emptyResetForm);
   const [resetStep, setResetStep] = useState<PasswordResetStep>("email");
+  const authKeyboard = useKeyboardFormScroll(`auth:${authMode}:${resetStep}`);
   const [resetChallengeToken, setResetChallengeToken] = useState("");
   const [resetVerifiedToken, setResetVerifiedToken] = useState("");
   const [resetExpirySeconds, setResetExpirySeconds] = useState(0);
@@ -1064,6 +1191,7 @@ export default function App() {
   const tabContentOpacity = useRef(new Animated.Value(1)).current;
   const tawkBubbleProgress = useRef(new Animated.Value(0)).current;
   const tawkPromptProgress = useRef(new Animated.Value(0)).current;
+
   const tawkPromptEligibleRef = useRef(false);
   tawkPromptEligibleRef.current = Boolean(
     session && screen === "dashboard" && !tawkBubbleOpen && !humanSupportBubbleOpen && !keyboardVisible,
@@ -1075,10 +1203,29 @@ export default function App() {
   );
   const contentBottomPadding = bottomNavHeight + hsy(36);
   const tawkAvailableHeight = Math.max(480, SCREEN.height - bottomNavHeight);
-  const fullChatAvailableHeight = Math.max(480, SCREEN.height - insets.top - insets.bottom);
+  // Android uses adjustResize, so track the reduced app window while the keyboard is open.
+  const fullChatAvailableHeight = Math.max(294, viewportHeight - insets.top - insets.bottom);
   const tawkBubbleHeight = Math.round(
     Math.min(SCREEN.height * 0.72, Math.max(500, tawkAvailableHeight - hsy(86))),
   );
+  const tawkBubbleKeyboardOpen = keyboardVisible && keyboardHeight > 0;
+  const tawkBubbleKeyboardInset = tawkBubbleKeyboardOpen
+    ? Math.max(0, keyboardHeight - Math.max(0, tawkModalInitialHeightRef.current - tawkModalViewportHeight))
+    : 0;
+  const tawkBubbleAvailableAboveKeyboard = Math.max(
+    0,
+    tawkModalViewportHeight - tawkBubbleKeyboardInset - insets.top - hsy(24),
+  );
+  const tawkBubblePanelHeight = tawkBubbleKeyboardOpen
+    ? Math.min(
+        tawkBubbleAvailableAboveKeyboard,
+        tawkBubbleHeight,
+        Math.max(tawkHeaderHeight + 180, Math.round(tawkBubbleAvailableAboveKeyboard * 0.84)),
+      )
+    : tawkBubbleHeight;
+  const tawkBubblePanelBottom = tawkBubbleKeyboardOpen
+    ? tawkBubbleKeyboardInset + hsy(12)
+    : bottomNavHeight + hsy(24);
   const tawkBubbleScale = tawkBubbleProgress.interpolate({
     inputRange: [0, 1],
     outputRange: [0.9, 1],
@@ -1180,12 +1327,51 @@ export default function App() {
   const googleSignInPendingRef = useRef(false);
 
   async function saveAuthSession(nextSession: Session) {
-    await writeCache<Session>(SAVED_SESSION_KEY, nextSession);
+    if (Platform.OS === "web") return writeCache<Session>(SAVED_SESSION_KEY, nextSession);
+    await SecureStore.setItemAsync(PRIVATE_SESSION_KEY, JSON.stringify(nextSession), privateStoreOptions);
+    await removeCache(SAVED_SESSION_KEY);
   }
 
   async function clearAuthSession() {
+    if (Platform.OS !== "web") await SecureStore.deleteItemAsync(PRIVATE_SESSION_KEY, privateStoreOptions);
     await removeCache(SAVED_SESSION_KEY);
   }
+
+  function enqueueAuthStorage(task: () => Promise<void>) {
+    const operation = authStorageQueueRef.current.then(task, task);
+    authStorageQueueRef.current = operation.catch(() => undefined);
+    return operation;
+  }
+
+  function showPinGate(next: PinGate | null) {
+    // A refresh that began before the device locked must not log the patient
+    // out from behind the PIN screen when it eventually returns (for example,
+    // after the app was offline long enough for an access token to expire).
+    if (next?.kind === "unlock") refreshCoordinator.invalidate();
+    pinGateRef.current = next;
+    setPinGate(next);
+    Keyboard.dismiss();
+  }
+
+  function lockPatientIfIdle() {
+    const active = sessionRef.current;
+    if (Platform.OS === "web" || !active || pinGateRef.current) return;
+    if (pinNeedsLock(lastPatientActivityRef.current, Date.now())) {
+      showPinGate({ kind: "unlock", email: active.email, session: active });
+    }
+  }
+
+  function recordPatientActivity() {
+    // Check expiry first: the first touch after a suspended timer must not unlock.
+    lockPatientIfIdle();
+    if (!pinGateRef.current) lastPatientActivityRef.current = Date.now();
+  }
+
+  useEffect(() => {
+    if (!session || Platform.OS === "web") return;
+    const timer = setInterval(lockPatientIfIdle, 1000);
+    return () => clearInterval(timer);
+  }, [session?.uid]);
 
   async function clearGoogleSignInSession() {
     try {
@@ -1204,6 +1390,8 @@ export default function App() {
   }
 
   function sendToLoginForExpiredSession() {
+    authGenerationRef.current += 1;
+    showPinGate(null);
     refreshCoordinator.invalidate();
     sessionRef.current = null;
     setSession(null);
@@ -1217,6 +1405,10 @@ export default function App() {
   async function logoutPatient() {
     if (logoutPendingRef.current) return;
     logoutPendingRef.current = true;
+    authGenerationRef.current += 1;
+    showPinGate(null);
+    pinCreatedSessionRef.current = null;
+    setPinSuccess("");
     const previousSession = sessionRef.current;
     refreshCoordinator.invalidate();
     sessionRef.current = null;
@@ -1250,7 +1442,7 @@ export default function App() {
     switchAuthMode("login");
     try {
       await Promise.all([
-        clearAuthSession(),
+        enqueueAuthStorage(clearAuthSession),
         previousSession ? removeCache(patientDataCacheKey(previousSession.uid)) : Promise.resolve(),
         clearGoogleSignInSession(),
       ]);
@@ -1424,14 +1616,25 @@ export default function App() {
 
     const restoreSavedSession = async () => {
       try {
-        const savedSession = await readCache<Session>(SAVED_SESSION_KEY);
+        // Old unencrypted sessions require a fresh login when upgrading.
+        const savedSession = Platform.OS === "web"
+          ? await readCache<Session>(SAVED_SESSION_KEY)
+          : JSON.parse(await SecureStore.getItemAsync(PRIVATE_SESSION_KEY, privateStoreOptions) || "null");
+        if (Platform.OS !== "web") await removeCache(SAVED_SESSION_KEY);
         if (!mounted) return;
 
         if (!isSavedSession(savedSession)) {
-          if (savedSession) await clearAuthSession();
+        if (savedSession) await enqueueAuthStorage(clearAuthSession);
           return;
         }
 
+        if (Platform.OS !== "web") {
+          // Always lock cold starts. Missing/corrupt PINs cannot be recreated
+          // from a saved token: recovery requires fresh account authentication.
+          showPinGate({ kind: "unlock", email: savedSession.email, session: savedSession });
+          setShowIntro(false);
+          return;
+        }
         const cachedData = await loadCachedPatientData(savedSession).catch(() => null);
         if (!mounted) return;
         if (cachedData) {
@@ -1443,6 +1646,8 @@ export default function App() {
         sessionRef.current = savedSession;
         setSession(savedSession);
         setScreen("dashboard");
+      } catch {
+        if (mounted) setAuthError("Please sign in again to unlock your account on this device.");
       } finally {
         if (mounted) setSessionRestoreLoaded(true);
       }
@@ -1499,13 +1704,20 @@ export default function App() {
   }, [authMode, loginForm.email, rememberCacheLoaded, rememberMe]);
 
   useEffect(() => {
+    tabContentOpacity.stopAnimation();
+    if (screen === "profile") {
+      tabContentOpacity.setValue(1);
+      return;
+    }
     tabContentOpacity.setValue(0.92);
-    Animated.timing(tabContentOpacity, {
+    const transition = Animated.timing(tabContentOpacity, {
       duration: 150,
       easing: Easing.out(Easing.cubic),
       toValue: 1,
       useNativeDriver: true,
-    }).start();
+    });
+    transition.start();
+    return () => transition.stop();
   }, [screen, tabContentOpacity]);
 
   useEffect(() => {
@@ -1528,13 +1740,13 @@ export default function App() {
       Animated.delay(1050),
       Animated.parallel([
         Animated.timing(introOpacity, {
-          duration: 650,
+          duration: 420,
           easing: Easing.in(Easing.cubic),
           toValue: 0,
           useNativeDriver: true,
         }),
         Animated.timing(introScale, {
-          duration: 650,
+          duration: 420,
           easing: Easing.in(Easing.cubic),
           toValue: 1.03,
           useNativeDriver: true,
@@ -1551,6 +1763,20 @@ export default function App() {
       introAnimation.stop();
     };
   }, [introOpacity, introScale]);
+
+  useEffect(() => {
+    if (session || showIntro || !sessionRestoreLoaded || (!fontsLoaded && !fontError)) return;
+
+    authEntryProgress.setValue(0);
+    const transition = Animated.timing(authEntryProgress, {
+      duration: 420,
+      easing: Easing.out(Easing.cubic),
+      toValue: 1,
+      useNativeDriver: true,
+    });
+    transition.start();
+    return () => transition.stop();
+  }, [authEntryProgress, fontError, fontsLoaded, session, sessionRestoreLoaded, showIntro]);
 
   useEffect(() => () => refreshCoordinator.invalidate(), [refreshCoordinator]);
 
@@ -1569,7 +1795,7 @@ export default function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || /inactive|background/.test(appStateRef.current)) return;
+    if (!session || pinGate || /inactive|background/.test(appStateRef.current)) return;
 
     let mounted = true;
     let realtimeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1584,10 +1810,10 @@ export default function App() {
 
     void refreshData(session, true);
     const unsubscribe = subscribeToPatientDataChanges(session, refreshFromRealtime, (error) => {
-      if (!mounted || sessionRef.current?.uid !== session.uid) return;
+      if (!mounted || pinGateRef.current || sessionRef.current?.uid !== session.uid) return;
       if (error.status === 403) {
         sendToLoginForExpiredSession();
-        void clearAuthSession();
+        void enqueueAuthStorage(clearAuthSession);
         void removeCache(patientDataCacheKey(session.uid));
       } else if (error.status === 401) {
         void refreshData(sessionRef.current, true, true);
@@ -1607,12 +1833,16 @@ export default function App() {
       unsubscribe();
       clearInterval(fallbackTimer);
     };
-  }, [session, resumeVersion]);
+  }, [session, resumeVersion, pinGate]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
       const previousState = appStateRef.current;
       appStateRef.current = nextState;
+      if (Platform.OS !== "web") {
+        if (nextState === "active") lockPatientIfIdle();
+        setPrivacyCovered(nextState !== "active");
+      }
       if (previousState !== nextState) {
         setResumeVersion((current) => current + 1);
       }
@@ -1759,6 +1989,16 @@ export default function App() {
     setScreen(nextScreen);
   }
 
+  function handleProfileDetailsVisibleChange(visible: boolean) {
+    if (!visible) Keyboard.dismiss();
+    setProfileDetailsOpen(visible);
+  }
+
+  useEffect(() => {
+    profileScrollPatientRef.current = session?.uid;
+    profileScrollOffsetRef.current = 0;
+  }, [session?.uid]);
+
   function openMedicalHistory(recordId = "") {
     if (screen === "notifications") {
       medicalHistoryNotificationsReturnRef.current = previousScreenRef.current === "notifications"
@@ -1851,7 +2091,8 @@ export default function App() {
   async function refreshData(activeSession = session, silent = false, forceTokenRefresh = false) {
     if (!activeSession || sessionRef.current?.uid !== activeSession.uid) return;
     return refreshCoordinator.request(async (requestIsCurrent) => {
-      const isCurrent = () => requestIsCurrent() && sessionRef.current?.uid === activeSession.uid;
+      const isCurrent = () => requestIsCurrent() && sessionRef.current?.uid === activeSession.uid &&
+        (Platform.OS === "web" || !pinGateRef.current);
       if (!isCurrent()) return;
       if (silent) setRefreshing(true);
       else setLoading(true);
@@ -1866,7 +2107,7 @@ export default function App() {
         if (nextSession.idToken !== sessionRef.current?.idToken || nextSession.refreshToken !== sessionRef.current?.refreshToken) {
           sessionRef.current = nextSession;
           setSession((current) => (current?.uid === nextSession.uid ? nextSession : current));
-          await saveAuthSession(nextSession);
+          await enqueueAuthStorage(() => saveAuthSession(nextSession));
           if (!isCurrent()) return;
         }
         setData(patientData);
@@ -1877,7 +2118,7 @@ export default function App() {
         if (!isCurrent()) return;
         if (isAuthSessionError(error)) {
           sendToLoginForExpiredSession();
-          await clearAuthSession();
+          await enqueueAuthStorage(clearAuthSession);
           await removeCache(patientDataCacheKey(activeSession.uid));
           return;
         }
@@ -1955,6 +2196,7 @@ export default function App() {
     setAuthError("");
     setLoginForm(nextLoginForm);
     setSignupForm(emptySignupForm());
+    setSignupPhoneTouched(false);
     // Keep password recovery separate from login input; the reset flow should
     // only advance after the patient enters an email there and taps Send OTP.
     setResetForm(emptyResetForm());
@@ -1971,8 +2213,45 @@ export default function App() {
   }
 
   async function finishPatientSignIn(nextSession: Session) {
-    await saveAuthSession(nextSession);
+    if (Platform.OS !== "web") {
+      const resetting = pinRecoveryUidRef.current === nextSession.uid;
+      pinRecoveryUidRef.current = null;
+      const exists = resetting ? false : await patientPin.has(nextSession.uid).catch(() => true);
+      showPinGate({ kind: exists ? "unlock" : "setup", email: nextSession.email, session: nextSession });
+      setLoginForm(current => ({ ...current, password: "" }));
+      return;
+    }
+    await activatePatientSession(nextSession);
+  }
+
+  async function activatePatientSession(nextSession: Session) {
+    const generation = authGenerationRef.current;
+    if (Platform.OS !== "web") {
+      const previousUid = sessionRef.current?.uid;
+      sessionRef.current = nextSession;
+      lastPatientActivityRef.current = Date.now();
+      if (previousUid !== nextSession.uid) setData(null);
+      setSession(nextSession);
+      setScreen("dashboard");
+      // Open Home as soon as the PIN is verified. Keep persistence and cache
+      // reads ordered in the background so logout can still clear the session
+      // after any pending write finishes.
+      void enqueueAuthStorage(() => saveAuthSession(nextSession)).catch((error) => {
+        console.warn("Unable to save the patient session on this device.", error);
+      });
+      void loadCachedPatientData(nextSession).then((cachedData) => {
+        if (generation !== authGenerationRef.current || sessionRef.current?.uid !== nextSession.uid || !cachedData) return;
+        setData(cachedData);
+        setLastSyncedAt(cachedData.cachedAt || "");
+        setSyncMessage("Showing saved mobile data");
+        setSyncStatus("cached");
+      }).catch(() => undefined);
+      return;
+    }
+
+    await enqueueAuthStorage(() => saveAuthSession(nextSession));
     const cachedData = await loadCachedPatientData(nextSession);
+    if (generation !== authGenerationRef.current) return;
     if (cachedData) {
       setData(cachedData);
       setLastSyncedAt(cachedData.cachedAt || "");
@@ -1980,8 +2259,98 @@ export default function App() {
       setSyncStatus("cached");
     }
     sessionRef.current = nextSession;
+    lastPatientActivityRef.current = Date.now();
     setSession(nextSession);
     setScreen("dashboard");
+  }
+
+  async function submitPatientPin(pin: string) {
+    if (pinSubmissionRef.current) throw new Error("Please wait. Your previous PIN request is still finishing.");
+    pinSubmissionRef.current = true;
+    try {
+      await completePatientPin(pin);
+    } finally {
+      pinSubmissionRef.current = false;
+    }
+  }
+
+  async function completePatientPin(pin: string) {
+    const gate = pinGateRef.current;
+    if (!gate) return;
+    const generation = authGenerationRef.current;
+    if (gate.kind === "unlock") {
+      if (!gate.session) throw new Error("Please log in again.");
+      await patientPin.verify(gate.session.uid, pin);
+      if (generation !== authGenerationRef.current) return;
+      const active = sessionRef.current;
+      if (active?.uid === gate.session.uid) {
+        // This is the normal idle-lock path: the patient is already signed in,
+        // so reveal Home immediately after the local PIN check succeeds.
+        lastPatientActivityRef.current = Date.now();
+        showPinGate(null);
+        return;
+      }
+      await activatePatientSession(gate.session);
+      if (generation === authGenerationRef.current) showPinGate(null);
+      return;
+    }
+
+    // Remember successful account creation in memory if secure storage fails,
+    // so retrying the PIN does not create a second account or resend email.
+    let created = pinCreatedSessionRef.current || gate.session;
+    if (gate.kind === "emailSignup" && !created) {
+      created = await signUp(signupForm.fullName.trim(), signupForm.email.trim(), signupForm.password,
+        signupForm.phone.trim(), gate.registrationToken);
+      if (generation !== authGenerationRef.current) return;
+      pinCreatedSessionRef.current = created;
+    } else if (gate.kind === "googleSignup" && !pinCreatedSessionRef.current) {
+      if (!gate.session) throw new Error("Please sign in with Google again.");
+      created = await completeGooglePatientProfile(gate.session, {
+        fullName: googleProfileForm.fullName.trim(), phone: googleProfileForm.phone.trim(),
+      });
+      if (generation !== authGenerationRef.current) return;
+      pinCreatedSessionRef.current = created;
+    }
+    if (!created || generation !== authGenerationRef.current) return;
+    await patientPin.set(created.uid, pin);
+    if (generation !== authGenerationRef.current) return;
+    if (gate.kind === "emailSignup" || gate.kind === "googleSignup") {
+      if (gate.kind === "googleSignup") await enqueueAuthStorage(() => saveAuthSession(created));
+      setPinSuccess("Your account was created successfully. Your 6-digit PIN is ready.");
+      setSignupForm(current => ({ ...current, password: "", confirmPassword: "" }));
+    } else {
+      // Setup follows a fresh password/Google sign-in. The matching confirmation
+      // has already proved this PIN; do not ask the patient to enter it again.
+      await activatePatientSession(created);
+      if (generation === authGenerationRef.current) showPinGate(null);
+    }
+  }
+
+  function finishPinAccountSuccess() {
+    const gate = pinGateRef.current;
+    const created = pinCreatedSessionRef.current;
+    setPinSuccess("");
+    pinCreatedSessionRef.current = null;
+    setPendingGoogleSession(null);
+    resetOtpState();
+    if (gate?.kind === "googleSignup" && created) {
+      showPinGate({ kind: "unlock", email: created.email, session: created });
+      setGoogleProfileForm({ email: "", fullName: "", phone: "" });
+    } else {
+      showPinGate(null);
+      switchAuthMode("login", gate?.email || "");
+    }
+  }
+
+  async function recoverPatientPin() {
+    const gate = pinGateRef.current;
+    const uid = gate?.session?.uid;
+    const email = gate?.email || "";
+    await logoutPatient();
+    // Only a successful, fresh login for this UID authorizes replacing its PIN.
+    pinRecoveryUidRef.current = uid || null;
+    setLoginForm({ ...emptyLoginForm(), email });
+    setAuthError("Sign in with your password or Google account to create a new PIN. If you forgot your password, use Forgot password.");
   }
 
   async function continueAfterGoogleProfileSuccess() {
@@ -2035,7 +2404,12 @@ export default function App() {
       // Always let the patient choose an account, including after a cancelled
       // profile setup or a rejected login that left Google's selection cached.
       await GoogleSignin.signOut();
+      // This opens Google's external account chooser from the public login
+      // screen. Don't flash the app's privacy/logo cover over that screen when
+      // Android reports the chooser transition as inactive/background.
+      setGooglePickerOpen(true);
       const response = await GoogleSignin.signIn();
+      setGooglePickerOpen(false);
       if (response.type === "cancelled") return;
 
       const googleIdToken = response.data.idToken || (await GoogleSignin.getTokens()).idToken;
@@ -2072,6 +2446,7 @@ export default function App() {
         }
       }
     } finally {
+      setGooglePickerOpen(false);
       googleSignInPendingRef.current = false;
       setGoogleAuthLoading(false);
       setLoading(false);
@@ -2090,13 +2465,12 @@ export default function App() {
     if (loading) return;
     const fullName = googleProfileForm.fullName.trim();
     const phone = googleProfileForm.phone.trim();
-    const phoneDigits = phone.replace(/\D/g, "");
+    const phoneError = registrationPhoneError(phone);
     const errors: { fullName?: string; phone?: string } = {};
 
     if (!fullName) errors.fullName = "This field is required.";
     else if (fullName.toLowerCase() === "patient") errors.fullName = "Enter your full name.";
-    if (!phone) errors.phone = "This field is required.";
-    else if (phoneDigits.length < 10 || phoneDigits.length > 13) errors.phone = "Enter a valid phone number.";
+    if (phoneError) errors.phone = phoneError;
 
     setGoogleProfileErrors(errors);
     setAuthError("");
@@ -2104,6 +2478,12 @@ export default function App() {
     if (!pendingGoogleSession) {
       setAuthMode("login");
       setAuthError("Your Google sign-in expired. Please try again.");
+      return;
+    }
+
+    if (Platform.OS !== "web") {
+      pinCreatedSessionRef.current = null;
+      showPinGate({ kind: "googleSignup", email: pendingGoogleSession.email, session: pendingGoogleSession });
       return;
     }
 
@@ -2123,11 +2503,18 @@ export default function App() {
   async function openSignupOtp(showAlert = false) {
     const email = signupForm.email.trim();
     const fullName = signupForm.fullName.trim();
+    const phone = signupForm.phone.trim();
+    setSignupPhoneTouched(true);
+    const phoneError = registrationPhoneError(phone);
+    if (phoneError) {
+      setAuthError(phoneError);
+      return;
+    }
 
     setAuthError("");
     setLoading(true);
     try {
-      const result = await requestPatientSignupCode({ email, fullName });
+      const result = await requestPatientSignupCode({ email, fullName, phone });
       const expiresAtTime = result.expiresAt ? new Date(result.expiresAt).getTime() : NaN;
       setOtpForm({ otp: "" });
       setOtpSession({
@@ -2269,6 +2656,12 @@ export default function App() {
 
     if (authMode === "otp") {
       const code = otpForm.otp.trim();
+      const phoneError = registrationPhoneError(signupForm.phone);
+      if (phoneError) {
+        setSignupPhoneTouched(true);
+        setAuthMode("signup");
+        return;
+      }
 
       if (!otpSession?.challengeToken) {
         setAuthError("Please request a new OTP before continuing.");
@@ -2292,6 +2685,11 @@ export default function App() {
           code,
           email: signupForm.email,
         });
+        if (Platform.OS !== "web") {
+          pinCreatedSessionRef.current = null;
+          showPinGate({ kind: "emailSignup", email: signupForm.email.trim(), registrationToken: verification.registrationToken });
+          return;
+        }
         await signUp(
           signupForm.fullName.trim() || "Alphastar Patient",
           signupForm.email.trim(),
@@ -2310,10 +2708,17 @@ export default function App() {
 
     const email =
       authMode === "signup" ? signupForm.email.trim() : loginForm.email.trim();
+    // Passwords are exact values. Trimming here breaks accounts whose password
+    // starts or ends with a space, even though signup saves those spaces.
     const password =
-      authMode === "signup" ? signupForm.password.trim() : loginForm.password.trim();
+      authMode === "signup" ? signupForm.password : loginForm.password;
     const fullName = signupForm.fullName.trim();
     const phone = signupForm.phone.trim();
+
+    if (authMode === "signup") {
+      setSignupPhoneTouched(true);
+      if (registrationPhoneError(phone)) return;
+    }
 
     if (!email || !password) {
       setAuthError("Enter your email and password.");
@@ -2321,15 +2726,8 @@ export default function App() {
     }
 
     if (authMode === "signup") {
-      const phoneDigits = phone.replace(/\D/g, "");
-
-      if (!fullName || !phone) {
+      if (!fullName) {
         setAuthError("Enter your full name, phone number, email, and password.");
-        return;
-      }
-
-      if (phoneDigits.length < 10 || phoneDigits.length > 13) {
-        setAuthError("Enter a valid phone number for your patient account.");
         return;
       }
 
@@ -2350,7 +2748,6 @@ export default function App() {
     setLoading(true);
     try {
       const nextSession = await signIn(email, password);
-      await saveAuthSession(nextSession);
 
       if (authMode === "login") {
         setRememberedEmail(rememberMe ? email : "");
@@ -2360,16 +2757,7 @@ export default function App() {
         });
       }
 
-      const cachedData = await loadCachedPatientData(nextSession);
-      if (cachedData) {
-        setData(cachedData);
-        setLastSyncedAt(cachedData.cachedAt || "");
-        setSyncMessage("Showing saved mobile data");
-        setSyncStatus("cached");
-      }
-      setSession(nextSession);
-      sessionRef.current = nextSession;
-      setScreen("dashboard");
+      await finishPatientSignIn(nextSession);
     } catch (error) {
       setAuthError(friendlyErrorMessage(error));
     } finally {
@@ -2698,16 +3086,46 @@ export default function App() {
     );
   }
 
+  if (privacyCovered && Platform.OS !== "web" && !googlePickerOpen) {
+    return <SafeAreaView style={{ flex: 1, backgroundColor: "#c2ece3", alignItems: "center", justifyContent: "center" }}>
+      <Image source={profileLogoImage} resizeMode="contain" style={{ width: 108, height: 108 }} />
+    </SafeAreaView>;
+  }
+
+  if (pinGate) {
+    const pinBusyMessage = pinGate.kind === "unlock" ? "Checking your PIN…"
+      : pinGate.kind === "emailSignup" ? "Creating your account and saving your PIN…"
+        : pinGate.kind === "googleSignup" ? "Finishing sign-in and saving your PIN…"
+          : "Saving your PIN…";
+    return <PatientPinScreen key={`${pinGate.kind}:${pinGate.email}`}
+      mode={pinGate.kind === "unlock" ? "unlock" : "create"} email={pinGate.email}
+      busyMessage={pinBusyMessage} onSubmit={submitPatientPin} onExit={() => { pinRecoveryUidRef.current = null; void logoutPatient(); }}
+      onForgot={() => void recoverPatientPin()} successMessage={pinSuccess} onSuccess={finishPinAccountSuccess} />;
+  }
+
   if (!session) {
     return (
       <SafeAreaView style={styles.authPage}>
         <StatusBar style="dark" />
+        <Animated.View style={[styles.flex, {
+          opacity: authEntryProgress,
+          transform: [{ scale: authEntryProgress.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }],
+        }]}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.flex}
         >
           <ScrollView
             key={authMode === "reset" ? `${authMode}-${resetStep}` : authMode}
+            ref={authKeyboard.scrollRef}
+            style={styles.flex}
+            onFocus={authKeyboard.onFocus}
+            onBlur={authKeyboard.onBlur}
+            onLayout={authKeyboard.keepFocusedVisible}
+            onContentSizeChange={authKeyboard.keepFocusedVisible}
+            onScroll={authKeyboard.onScroll}
+            scrollEventThrottle={16}
+            keyboardDismissMode="on-drag"
             bounces={false}
             overScrollMode="never"
             showsVerticalScrollIndicator={false}
@@ -2860,13 +3278,14 @@ export default function App() {
                 />
                 <AuthField
                   error={googleProfileErrors.phone}
+                  accessibilityLabel="Phone number, required, 11 digits starting with 09"
                   featherIcon="phone"
                   icon=""
                   keyboardType="phone-pad"
-                  maxLength={16}
+                  onBlur={() => setGoogleProfileErrors((current) => ({ ...current, phone: registrationPhoneError(googleProfileForm.phone) || undefined }))}
                   onChangeText={(phone) => {
                     setGoogleProfileForm((current) => ({ ...current, phone }));
-                    if (googleProfileErrors.phone) setGoogleProfileErrors((current) => ({ ...current, phone: undefined }));
+                    if (googleProfileErrors.phone) setGoogleProfileErrors((current) => ({ ...current, phone: registrationPhoneError(phone) || undefined }));
                   }}
                   placeholder="Phone Number"
                   variant="login"
@@ -2919,6 +3338,9 @@ export default function App() {
                   featherIcon="phone"
                   icon="â˜Ž"
                   keyboardType="phone-pad"
+                  accessibilityLabel="Phone number, required, 11 digits starting with 09"
+                  error={signupPhoneTouched ? registrationPhoneError(signupForm.phone) : undefined}
+                  onBlur={() => setSignupPhoneTouched(true)}
                   onChangeText={(phone) => setSignupForm((current) => ({ ...current, phone }))}
                   placeholder="Phone Number"
                   variant="login"
@@ -3338,6 +3760,7 @@ export default function App() {
             )}
           </ScrollView>
         </KeyboardAvoidingView>
+        </Animated.View>
         <Modal
           animationType="fade"
           onRequestClose={() => { setResetSuccessMessage(""); setOtpSentMessage(""); }}
@@ -3451,6 +3874,12 @@ export default function App() {
 
   return (
     <SafeAreaView
+      onStartShouldSetResponderCapture={() => {
+        recordPatientActivity();
+        return Boolean(pinGateRef.current);
+      }}
+      onTouchStart={recordPatientActivity}
+      onTouchMove={recordPatientActivity}
       edges={["top", "left", "right"]}
       style={[
         styles.appPage,
@@ -3461,7 +3890,53 @@ export default function App() {
       ]}
     >
       <StatusBar style="dark" />
-      {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && !(screen === "records" && !medicalHistoryReturnScreen) && (
+      {screen === "privacyPolicy" && (
+        <View style={[styles.notificationHeader, styles.patientSectionHeader, styles.privacyPolicyFixedHeader]}>
+          <Pressable
+            accessibilityLabel={assistantPrivacyReturn ? "Back to Chat With Us" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile"}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={returnFromPrivacyPolicy}
+            style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
+          >
+            <AppIcon name="chevron-left" size={24} color="#111827" />
+          </Pressable>
+          <Text
+            accessibilityRole="header"
+            allowFontScaling={false}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={[styles.notificationTitle, styles.privacyPolicyHeaderTitle]}
+          >
+            Privacy Policy
+          </Text>
+        </View>
+      )}
+      {screen === "profile" && profileDetailsOpen && (
+        <View style={[styles.notificationHeader, styles.mintSectionHeader, styles.profileDetailsFixedHeader]}>
+          <Pressable
+            accessibilityLabel="Back from Profile details"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => handleProfileDetailsVisibleChange(false)}
+            style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
+          >
+            <AppIcon name="chevron-left" size={24} color="#111827" />
+          </Pressable>
+          <Text
+            accessibilityRole="header"
+            allowFontScaling={false}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={[styles.notificationTitle, styles.profileDetailsFixedTitle]}
+          >
+            Profile details
+          </Text>
+        </View>
+      )}
+      {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader]}>
           {screen !== "appointments" && <Pressable
             accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToNotifications ? "Back to Notifications" : "Back to Profile" : "Back to Home"}
@@ -3483,6 +3958,7 @@ export default function App() {
               }
               if (screen === "records" && recordsFormOpen) {
                 setRecordsFormOpen(false);
+                setRecordsSavedFormOpen(false);
                 return;
               }
               if (screen === "schedule") {
@@ -3498,11 +3974,11 @@ export default function App() {
           <Text
             accessibilityRole="header"
             adjustsFontSizeToFit={screen === "schedule" || screen === "reschedule" || (screen === "records" && !medicalHistoryReturnScreen)}
-            minimumFontScale={screen === "records" && recordsFormOpen ? 0.72 : 0.76}
+            minimumFontScale={screen === "records" && recordsFormOpen ? 0.82 : 0.76}
             numberOfLines={1}
             style={[styles.notificationTitle, screen === "appointments" && styles.bookAppointmentHeaderTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "appointments" ? "Book Appointment" : screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? "Save & Edit your SMPE Form" : "Medical Records" : "Queue"}
+            {screen === "appointments" ? "Book Appointment" : screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "Save/edit your SMPE form" : "Fill up your SMPE Form" : "Medical Records" : "Queue"}
           </Text>
           {screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" style={styles.recordHeaderArt}>
             <Image accessible={false} source={recordHeaderImage} resizeMode="contain" style={styles.recordHeaderArtImage} />
@@ -3604,7 +4080,11 @@ export default function App() {
             records={data?.records || []}
             formOpen={recordsFormOpen}
             openLatestRecordForEdit={openLatestRecordForEdit}
-            onFormOpenChange={setRecordsFormOpen}
+            onFormOpenChange={(open) => {
+              setRecordsFormOpen(open);
+              if (!open) setRecordsSavedFormOpen(false);
+            }}
+            onSavedRecordOpenChange={setRecordsSavedFormOpen}
             onOpenNotifications={() => openScreen("notifications")}
             onOpenPrivacyPolicy={() => openScreen("privacyPolicy")}
             statusOnly={Boolean(medicalHistoryReturnScreen)}
@@ -3613,9 +4093,11 @@ export default function App() {
           />
         </Animated.View>
       ) : (
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined} enabled={screen === "profile" || screen === "payments"}>
       <Animated.ScrollView
         ref={mainScreenScrollRef}
-        key={screen === "schedule" ? scheduleHistoryOpen ? "schedule-history" : "schedule-current" : screen === "appointments" ? "booking" : screen === "reschedule" ? "reschedule" : screen === "privacyPolicy" ? "privacy-policy" : "main"}
+        key={screen === "profile" ? `${session.uid}:profile:${profileDetailsOpen ? "details" : "menu"}` : screen === "schedule" ? scheduleHistoryOpen ? "schedule-history" : "schedule-current" : screen === "appointments" ? "booking" : screen === "reschedule" ? "reschedule" : screen === "privacyPolicy" ? "privacy-policy" : "main"}
+        contentOffset={screen === "profile" ? profileInitialContentOffset : undefined}
         contentContainerStyle={[
           styles.content,
           screen === "dashboard" && styles.homeContent,
@@ -3642,13 +4124,26 @@ export default function App() {
           screen === "reschedule" && { flex: 1, paddingTop: 8, paddingHorizontal: 12, paddingBottom: Math.max(insets.bottom, 12) },
         ]}
         onLayout={(event) => {
-          if (screen !== "dashboard") return;
+          mainKeyboard.keepFocusedVisible();
+          if (screen !== "dashboard" || tawkBubbleOpen || humanSupportBubbleOpen) return;
           const height = Math.round(event.nativeEvent.layout.height);
           setHomeViewportHeight((current) => Math.abs(current - height) > 1 ? height : current);
         }}
+        onScroll={(event) => {
+          mainKeyboard.onScroll(event);
+          if (screen === "profile" && !profileDetailsOpen) {
+            profileScrollOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y);
+          }
+        }}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onFocus={screen !== "dashboard" && screen !== "chat" && screen !== "humanSupport" && screen !== "appointments" && screen !== "reschedule" ? mainKeyboard.onFocus : undefined}
+        onBlur={mainKeyboard.onBlur}
+        onContentSizeChange={mainKeyboard.keepFocusedVisible}
         scrollEnabled={screen !== "dashboard" && screen !== "chat" && screen !== "humanSupport" && screen !== "appointments" && screen !== "reschedule"}
         showsVerticalScrollIndicator={false}
-        style={{ opacity: tabContentOpacity, flex: 1 }}
+        style={{ opacity: screen === "profile" ? 1 : tabContentOpacity, flex: 1 }}
       >
         {loading && !data && (
           <View style={styles.loadingBar}>
@@ -3659,6 +4154,7 @@ export default function App() {
         {screen === "dashboard" && (
           <Dashboard
             activeQueue={activeQueue}
+            pauseHomeMotion={tawkBubbleOpen || humanSupportBubbleOpen || keyboardVisible}
             viewportHeight={homeViewportHeight}
             nextAppointment={nextAppointment}
             onOpen={openScreen}
@@ -3722,6 +4218,7 @@ export default function App() {
         )}
         {screen === "profile" && (
           <Profile
+            detailsOpen={profileDetailsOpen}
             email={session.email}
             onLogout={() => setLogoutConfirmVisible(true)}
             onOpen={openScreen}
@@ -3731,20 +4228,17 @@ export default function App() {
             profile={profileForm}
             profilePhotoUrl={currentProfilePhotoUrl}
             onSaveProfile={saveProfileDetails}
-            onDetailsVisibleChange={setProfileDetailsOpen}
+            onDetailsVisibleChange={handleProfileDetailsVisibleChange}
             onScrollToRequiredField={(y) => mainScreenScrollRef.current?.scrollTo({ y, animated: true })}
           />
         )}
-        {screen === "privacyPolicy" && <PrivacyPolicy
-          backLabel={assistantPrivacyReturn ? "Back to Chat With Us" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile"}
-          onBack={returnFromPrivacyPolicy}
-        />}
+        {screen === "privacyPolicy" && <PrivacyPolicy />}
         {screen === "chat" && (
           <Chat
             key={session.uid}
             activeQueue={activeQueue}
             appointments={data?.appointments || []}
-            chatHeight={Math.max(360, fullChatAvailableHeight - tawkHeaderHeight)}
+            chatHeight={Math.max(240, fullChatAvailableHeight - tawkHeaderHeight)}
             initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
             onBack={() => { assistantPrivacyReturnRef.current = null; assistantMedicalRecordReturnRef.current = null; assistantConversationResumeRef.current = null; setScreen("dashboard"); }}
             onOpenBooking={openAssistantBooking}
@@ -3773,6 +4267,7 @@ export default function App() {
           />
         )}
       </Animated.ScrollView>
+      </KeyboardAvoidingView>
       )}
 
       {(humanSupportBubbleOpen || (tawkBubbleOpen && screen !== "chat" && screen !== "humanSupport")) && (
@@ -3784,7 +4279,15 @@ export default function App() {
           transparent
           visible
         >
-          <View accessibilityViewIsModal style={styles.tawkModalRoot}>
+          <View
+            accessibilityViewIsModal
+            onLayout={(event) => {
+              const height = Math.round(event.nativeEvent.layout.height);
+              setTawkModalViewportHeight((current) => current === height ? current : height);
+              if (tawkModalInitialHeightRef.current === 0) tawkModalInitialHeightRef.current = height;
+            }}
+            style={styles.tawkModalRoot}
+          >
             <Pressable
               accessibilityLabel="Close chat"
               accessibilityRole="button"
@@ -3812,8 +4315,8 @@ export default function App() {
                 style={[
                   styles.tawkBubblePanel,
                   {
-                    bottom: bottomNavHeight + hsy(24),
-                    height: tawkBubbleHeight,
+                    bottom: tawkBubblePanelBottom,
+                    height: tawkBubblePanelHeight,
                     opacity: tawkBubbleProgress,
                     transform: [
                       { translateY: tawkBubbleTranslateY },
@@ -3826,7 +4329,7 @@ export default function App() {
                   key={session.uid}
                   activeQueue={activeQueue}
                   appointments={data?.appointments || []}
-                  chatHeight={Math.max(320, tawkBubbleHeight - tawkHeaderHeight)}
+                  chatHeight={Math.max(0, tawkBubblePanelHeight - tawkHeaderHeight)}
                   compact
                   initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
                   onBack={closeTawkAssistant}
@@ -3937,6 +4440,7 @@ export default function App() {
 
 function Dashboard({
   activeQueue,
+  pauseHomeMotion,
   viewportHeight,
   nextAppointment,
   onOpen,
@@ -3946,6 +4450,7 @@ function Dashboard({
   totals,
 }: {
   activeQueue?: QueueEntry;
+  pauseHomeMotion: boolean;
   viewportHeight: number;
   nextAppointment?: Appointment;
   onOpen: (screen: Screen) => void;
@@ -3970,6 +4475,8 @@ function Dashboard({
   );
 
   useEffect(() => {
+    if (pauseHomeMotion) return;
+
     const timer = setInterval(() => {
       setActiveOfferIndex((current) => {
         const next = (current + 1) % clinicOffers.length;
@@ -3983,12 +4490,14 @@ function Dashboard({
     }, OFFER_SLIDE_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [pauseHomeMotion]);
 
   useEffect(() => {
+    if (pauseHomeMotion) return;
+
     const timer = setInterval(() => setDashboardNow(new Date()), 30000);
     return () => clearInterval(timer);
-  }, []);
+  }, [pauseHomeMotion]);
 
   function handleOfferMomentumEnd(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const next = Math.round(event.nativeEvent.contentOffset.x / (offerCardWidth + offerCardGap));
@@ -4108,6 +4617,7 @@ function Dashboard({
 const homeAddressRequirements: Array<{ key: keyof PatientProfile; label: string }> = [
   { key: "houseNumber", label: "House no. / floor / unit" },
   { key: "street", label: "Street" },
+  { key: "village", label: "Village / Subdivision" },
   { key: "province", label: "Province / State" },
   { key: "city", label: "City / Municipality" },
   { key: "barangay", label: "Barangay" },
@@ -4187,11 +4697,13 @@ function Appointments({
   }, [session.uid, session.idToken, catalogRetry]);
   const [slotValid, setSlotValid] = useState(false);
   const [step, setStep] = useState(0);
-  const bookingScrollRef = useRef<ScrollView | null>(null);
+  const bookingKeyboard = useKeyboardFormScroll(`booking:${step}`);
+  const bookingScrollRef = bookingKeyboard.scrollRef;
   const missingAddress = missingHomeAddressFields(profile);
   const [addressPromptVisible, setAddressPromptVisible] = useState(false);
   const [profileDetailsVisible, setProfileDetailsVisible] = useState(false);
-  const profileDetailsScrollRef = useRef<ScrollView | null>(null);
+  const profileDetailsKeyboard = useKeyboardFormScroll(`booking-profile:${profileDetailsVisible}`);
+  const profileDetailsScrollRef = profileDetailsKeyboard.scrollRef;
   const steps = ["Service", "Date", "Time", "Notes", "Review"];
   const selectedServiceId = form.serviceIds?.[0];
   const selectedService = catalog.find(service => service.service_id === selectedServiceId);
@@ -4251,7 +4763,7 @@ function Appointments({
         <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>
         <Text accessibilityRole="header" style={styles.bookingTitle}>Alphastar Home Service</Text>
         <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes", "Review appointment"][step]}</Text>
-        <ScrollView key={`booking-${step}`} ref={bookingScrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 4 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+        <ScrollView key={`booking-${step}`} ref={bookingScrollRef} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onFocus={bookingKeyboard.onFocus} onBlur={bookingKeyboard.onBlur} onLayout={bookingKeyboard.keepFocusedVisible} onContentSizeChange={bookingKeyboard.keepFocusedVisible} onScroll={bookingKeyboard.onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} bounces={false}>
         {step === 0 && <>
         {catalogError ? <View><Text style={styles.muted}>{catalogError}</Text><Pressable accessibilityRole="button" onPress={() => setCatalogRetry(current => current + 1)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Retry services</Text></Pressable></View> : !catalog.length && <Text style={styles.muted}>No services are available right now. Please contact the clinic.</Text>}
         <View style={styles.serviceGrid} onLayout={event => setServiceWidth(event.nativeEvent.layout.width)}>
@@ -4359,7 +4871,8 @@ function Appointments({
         visible={profileDetailsVisible}
       >
         <SafeAreaView edges={["top", "left", "right"]} style={styles.profileDetailsModalPage}>
-          <ScrollView ref={profileDetailsScrollRef} contentContainerStyle={[styles.profileContent, styles.profileDetailsModalContent]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <ScrollView ref={profileDetailsScrollRef} style={styles.flex} contentContainerStyle={[styles.profileContent, styles.profileDetailsModalContent]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onFocus={profileDetailsKeyboard.onFocus} onBlur={profileDetailsKeyboard.onBlur} onLayout={profileDetailsKeyboard.keepFocusedVisible} onContentSizeChange={profileDetailsKeyboard.keepFocusedVisible} onScroll={profileDetailsKeyboard.onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
             <ProfileDetailsForm
               email={profile.email || session.email}
               onBack={() => setProfileDetailsVisible(false)}
@@ -4368,6 +4881,7 @@ function Appointments({
               profile={profile}
             />
           </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
     </KeyboardAvoidingView>
@@ -4897,6 +5411,7 @@ function Records({
   formOpen,
   openLatestRecordForEdit,
   onFormOpenChange,
+  onSavedRecordOpenChange,
   onOpenNotifications,
   onOpenPrivacyPolicy,
   onSubmit,
@@ -4909,6 +5424,7 @@ function Records({
   formOpen: boolean;
   openLatestRecordForEdit: boolean;
   onFormOpenChange: (open: boolean) => void;
+  onSavedRecordOpenChange: (open: boolean) => void;
   onOpenNotifications: () => void;
   onOpenPrivacyPolicy: () => void;
   onSubmit: (input: PatientMedicalRecordInput) => Promise<MedicalRecord | void>;
@@ -4934,6 +5450,8 @@ function Records({
   const [lastSubmitWasEdit, setLastSubmitWasEdit] = useState(false);
   const [statusPrintBusy, setStatusPrintBusy] = useState(false);
   const [recordSearch, setRecordSearch] = useState("");
+  const [medicalHistorySearch, setMedicalHistorySearch] = useState("");
+  const [selectedStatusRecordId, setSelectedStatusRecordId] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [personalInputFocused, setPersonalInputFocused] = useState(false);
   const [personalFieldErrors, setPersonalFieldErrors] = useState<Record<string, string>>({});
@@ -4956,8 +5474,31 @@ function Records({
   useEffect(() => {
     if (openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
   }, [openLatestRecordForEdit, latestRecord?.id]);
-  const statusRecord = statusRecordId
-    ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === statusRecordId || record.medicalRecordId === statusRecordId)) || latestRecord
+  const medicalHistorySearchQuery = medicalHistorySearch.trim().toLowerCase();
+  const submittedMedicalRecords = useMemo(
+    () => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || "")),
+    [records],
+  );
+  const medicalHistorySearchResults = medicalHistorySearchQuery
+    ? submittedMedicalRecords.filter((record) => {
+        const searchableValues = [
+          "student medical & physical examination",
+          "student medical and physical examination",
+          "smpe",
+          record.medicalRecordId || "",
+          record.status || "",
+          formatDate(record.submittedAt || record.recordedAt),
+          record.staffRemarks || "",
+          ...personalBackgroundFields.map(([key, label]) => `${label} ${record.personalBackground?.[key] || ""}`),
+          ...medicalHistoryQuestions.map(([key, label]) => `${label} ${record.medicalHistory?.[key] || ""} ${record.medicalHistoryDetails?.[key] || ""}`),
+          ...physicalAssessmentFields.map(([key, label]) => `${label} ${record.physicalAssessment?.[key] || ""}`),
+        ];
+        return searchableValues.some((value) => value.toLowerCase().includes(medicalHistorySearchQuery));
+      })
+    : [];
+  const effectiveStatusRecordId = selectedStatusRecordId || statusRecordId;
+  const statusRecord = effectiveStatusRecordId
+    ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || record.medicalRecordId === effectiveStatusRecordId)) || latestRecord
     : latestRecord;
   const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
   const openStatusPrintPreview = async () => {
@@ -4978,6 +5519,7 @@ function Records({
   };
 
   function openSavedRecord(record: MedicalRecord, startAtForm = false) {
+    onSavedRecordOpenChange(true);
     setActiveRecordId(record.id);
     setPersonalFieldErrors({});
     setMedicalHistoryErrors({});
@@ -5071,6 +5613,7 @@ function Records({
 
   const resetForm = () => {
     onFormOpenChange(false);
+    onSavedRecordOpenChange(false);
     setStep(0);
     setActiveRecordId(null);
     setPersonalFieldErrors({});
@@ -5106,10 +5649,49 @@ function Records({
     return <>
     <ScrollView
       contentContainerStyle={styles.recordStatusContent}
+      keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       style={styles.recordScrollView}
     >
-      {statusRecord ? <View style={styles.recordStatusCard}>
+      <View style={styles.recordSearchBox}>
+        <AppIcon name="search" size={21} color="#71827e" />
+        <TextInput
+          accessibilityLabel="Search medical history"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={setMedicalHistorySearch}
+          placeholder="Search by date, status, record ID, or detail..."
+          placeholderTextColor="#71827e"
+          returnKeyType="search"
+          style={styles.recordSearchInput}
+          value={medicalHistorySearch}
+        />
+        {!!medicalHistorySearch && <Pressable accessibilityLabel="Clear search" accessibilityRole="button" onPress={() => setMedicalHistorySearch("")} style={styles.recordSearchClear}>
+          <AppIcon name="x" size={18} color="#71827e" />
+        </Pressable>}
+      </View>
+      {medicalHistorySearchQuery ? <>
+        <Text style={styles.recordListSectionTitle}>Matching medical history</Text>
+        {medicalHistorySearchResults.length ? medicalHistorySearchResults.map((record) => <Pressable
+          accessibilityHint="Opens this saved medical record"
+          accessibilityRole="button"
+          key={record.id}
+          onPress={() => {
+            setSelectedStatusRecordId(record.id);
+            setStep(6);
+          }}
+          style={({ pressed }) => [styles.recordListItem, pressed && styles.recordListEditCuePressed]}
+        >
+          <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordListLogo} />
+          <View style={styles.recordListCopy}>
+            <Text numberOfLines={2} style={styles.recordListTitle}>Student Medical &amp; Physical Examination</Text>
+            <Text numberOfLines={2} style={styles.recordListText}>{formatDate(record.submittedAt || record.recordedAt)}{record.medicalRecordId ? ` · ${record.medicalRecordId}` : ""}</Text>
+          </View>
+          <View style={[styles.recordDetailStatusBadge, record.status === "Approved" && styles.recordStatusBadgeApproved, record.status === "Rejected" && styles.recordStatusBadgeRejected, record.status === "Needs Correction" && styles.recordStatusBadgeCorrection]}>
+            <Text numberOfLines={1} style={[styles.recordDetailStatus, record.status === "Approved" && styles.recordStatusTextApproved, record.status === "Rejected" && styles.recordStatusTextRejected, record.status === "Needs Correction" && styles.recordStatusTextCorrection]}>{record.status || "Pending Review"}</Text>
+          </View>
+        </Pressable>) : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical history matches that search.</Text></View>}
+      </> : statusRecord ? <View style={styles.recordStatusCard}>
         {showingSubmittedDetails ? <>
           <Pressable accessibilityRole="button" onPress={() => setStep(0)} style={styles.recordFlowBackButton}>
             <Text style={styles.recordFlowBackText}>Back to Medical History</Text>
@@ -5193,6 +5775,7 @@ function Records({
         openSavedRecord(latestRecord);
         return;
       }
+      onSavedRecordOpenChange(false);
       setActiveRecordId(null);
       setPersonalFieldErrors({});
       setMedicalHistoryErrors({});
@@ -5318,12 +5901,6 @@ function Records({
       style={styles.recordScrollView}
     >
       <View style={styles.recordFlowBody}>
-        <View style={styles.recordFormInlineHeader}>
-          <Pressable accessibilityLabel="Back to Medical Records" accessibilityRole="button" onPress={() => onFormOpenChange(false)} style={({ pressed }) => [styles.recordLandingBack, pressed && styles.recordLandingBackPressed]}>
-            <AppIcon name="chevron-left" size={25} color="#111827" />
-          </Pressable>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={styles.recordFormInlineTitle}>Save &amp; Edit your SMPE Form</Text>
-        </View>
     {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
       <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
         <View style={styles.recordSectionCopy}>
@@ -5824,6 +6401,7 @@ function Notifications({
 }
 
 function Profile({
+  detailsOpen,
   email,
   onLogout,
   onOpen,
@@ -5836,6 +6414,7 @@ function Profile({
   profile,
   profilePhotoUrl,
 }: {
+  detailsOpen: boolean;
   email: string;
   onLogout: () => void;
   onOpen: (screen: Screen) => void;
@@ -5850,15 +6429,14 @@ function Profile({
 }) {
   const displayName = patientName.trim() || "Patient";
   const homeAddressIncomplete = missingHomeAddressFields(profile).length > 0;
-  const [showDetails, setShowDetails] = useState(false);
   const profileScreenOffsetRef = useRef(0);
 
   return (
     <View onLayout={(event) => { profileScreenOffsetRef.current = event.nativeEvent.layout.y; }} style={styles.profileScreen}>
-      {showDetails ? (
+      {detailsOpen ? (
         <ProfileDetailsForm
           email={email}
-          onBack={() => { setShowDetails(false); onDetailsVisibleChange(false); }}
+          hideInlineHeader
           onScrollToFirstRequiredField={(y) => onScrollToRequiredField(profileScreenOffsetRef.current + y)}
           onSave={onSaveProfile}
           profile={{ ...profile, email, fullName: profile.fullName || patientName }}
@@ -5880,7 +6458,7 @@ function Profile({
 
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
-        <MenuRow attention={homeAddressIncomplete} divider onPress={() => { setShowDetails(true); onDetailsVisibleChange(true); }} text="Profile details" />
+        <MenuRow attention={homeAddressIncomplete} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
         <MenuRow divider onPress={() => onOpen("schedule")} text="Appointment Schedule" />
         <MenuRow onPress={() => onOpenMedicalHistory()} text="Medical History" />
       </View>
@@ -5928,13 +6506,15 @@ function profileDetailsSnapshot(profile: Partial<PatientProfile>) {
 
 function ProfileDetailsForm({
   email,
+  hideInlineHeader = false,
   onBack,
   onScrollToFirstRequiredField,
   onSave,
   profile,
 }: {
   email: string;
-  onBack: () => void;
+  hideInlineHeader?: boolean;
+  onBack?: () => void;
   onScrollToFirstRequiredField?: (y: number) => void;
   onSave: (profile: Partial<PatientProfile>) => Promise<void>;
   profile: PatientProfile;
@@ -6109,7 +6689,7 @@ function ProfileDetailsForm({
       if (key === "zipCode") {
         if (/^\d{4}$/.test(value.trim())) delete next[key];
         else next[key] = value.trim() ? "Enter a valid 4-digit ZIP code." : "This field is required.";
-      } else if (["fullName", "contactNumber", "houseNumber", "street"].includes(key) && !value.trim()) {
+      } else if (["fullName", "contactNumber", "houseNumber", "street", "village"].includes(key) && !value.trim()) {
         next[key] = "This field is required.";
       } else if (value.trim()) {
         delete next[key];
@@ -6212,6 +6792,7 @@ function ProfileDetailsForm({
     if (!contact) errors.contactNumber = "This field is required.";
     if (!draft.houseNumber?.trim()) errors.houseNumber = "This field is required.";
     if (!draft.street?.trim() && !(draft.address && !draft.city && !draft.province)) errors.street = "This field is required.";
+    if (!draft.village?.trim()) errors.village = "This field is required.";
     if (!draft.province?.trim()) errors.province = "This field is required.";
     if (!draft.city?.trim()) errors.city = "This field is required.";
     if (!draft.barangay?.trim()) errors.barangay = "This field is required.";
@@ -6229,7 +6810,7 @@ function ProfileDetailsForm({
     setFieldErrors(errors);
     setFormError("");
     if (Object.keys(errors).length) {
-      const firstInvalid = ["fullName", "email", "contactNumber", "houseNumber", "street", "province", "city", "barangay", "zipCode"].find((key) => errors[key]);
+      const firstInvalid = ["fullName", "email", "contactNumber", "houseNumber", "street", "village", "province", "city", "barangay", "zipCode"].find((key) => errors[key]);
       if (firstInvalid === "province" || firstInvalid === "city" || firstInvalid === "barangay") {
         setAutoOpenLocation(firstInvalid);
         setLocationOpenRequest((current) => current + 1);
@@ -6279,14 +6860,15 @@ function ProfileDetailsForm({
 
   return (
     <>
-    <View onLayout={(event) => setDetailsFormLayoutY(event.nativeEvent.layout.y)} style={styles.profileDetailsScreen}>
-      <View style={[styles.notificationHeader, styles.profileDetailsHeader]}>
-        <Pressable accessibilityLabel="Back from Profile details" accessibilityRole="button" onPress={onBack} style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}>
-          <AppIcon name="chevron-left" size={24} color="#111827" />
-        </Pressable>
-        <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationTitle}>Profile details</Text>
-      </View>
-
+    <View onLayout={(event) => setDetailsFormLayoutY(event.nativeEvent.layout.y)} style={[styles.profileDetailsScreen, hideInlineHeader && styles.profileDetailsScreenSticky]}>
+      {!hideInlineHeader && (
+        <View style={[styles.notificationHeader, styles.profileDetailsHeader]}>
+          <Pressable accessibilityLabel="Back from Profile details" accessibilityRole="button" onPress={() => onBack?.()} style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}>
+            <AppIcon name="chevron-left" size={24} color="#111827" />
+          </Pressable>
+          <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationTitle}>Profile details</Text>
+        </View>
+      )}
       <View onLayout={(event) => setDetailsCardLayoutY(event.nativeEvent.layout.y)} style={styles.profileDetailsCard}>
         <Text allowFontScaling={false} style={styles.profileDetailsSectionTitle}>Personal details</Text>
         <Field floatingLabel error={fieldErrors.fullName} inputRef={(input) => { detailInputRefs.current.fullName = input; }} label="Full name" onChangeText={(value) => setField("fullName", value)} autoCapitalize="words" placeholder="Enter your full name" value={draft.fullName || ""} />
@@ -6300,17 +6882,15 @@ function ProfileDetailsForm({
         <Text allowFontScaling={false} style={[styles.profileDetailsSectionTitle, styles.profileDetailsAddressTitle]}>Home address</Text>
         <Field floatingLabel error={fieldErrors.houseNumber} inputRef={(input) => { detailInputRefs.current.houseNumber = input; }} onLayout={firstInvalidAddressFieldRef.current === "houseNumber" ? captureAddressFieldLayout : undefined} label="House no. / floor / unit" onChangeText={(value) => setField("houseNumber", value)} placeholder="e.g. Unit 2, House 15" value={draft.houseNumber || ""} />
         <Field floatingLabel error={fieldErrors.street} inputRef={(input) => { detailInputRefs.current.street = input; }} onLayout={firstInvalidAddressFieldRef.current === "street" ? captureAddressFieldLayout : undefined} label="Street" onChangeText={(value) => setField("street", value)} placeholder="Street name" value={draft.street || (!draft.city && !draft.province ? draft.address : "") || ""} />
-        <Field floatingLabel label="Village / Subdivision (optional)" onChangeText={(value) => setField("village", value)} autoCapitalize="words" placeholder="e.g. Kasiglahan Village" value={draft.village || ""} />
+        <Field floatingLabel error={fieldErrors.village} inputRef={(input) => { detailInputRefs.current.village = input; }} onLayout={firstInvalidAddressFieldRef.current === "village" ? captureAddressFieldLayout : undefined} label="Village / Subdivision" onChangeText={(value) => setField("village", value)} autoCapitalize="words" placeholder="e.g. Kasiglahan Village" value={draft.village || ""} />
         <Field floatingLabel label="Landmark (optional)" onChangeText={(value) => setField("landmark", value)} placeholder="Nearby landmark" value={draft.landmark || ""} />
         <ProfileLocationField autoOpenRequest={autoOpenLocation === "province" ? locationOpenRequest : 0} disabled={false} error={locationError} fieldError={fieldErrors.province} onLayout={firstInvalidAddressFieldRef.current === "province" ? captureAddressFieldLayout : undefined} label="Province / State" loading={loadingProvinces} onSelect={chooseProvince} options={provinces} value={draft.province || ""} />
         <ProfileLocationField key={`city-${draft.provinceCode}-${draft.province}`} autoOpenRequest={autoOpenLocation === "city" ? locationOpenRequest : 0} disabled={!draft.province || loadingCities} error={locationError} fieldError={fieldErrors.city} onLayout={firstInvalidAddressFieldRef.current === "city" ? captureAddressFieldLayout : undefined} label="City / Municipality" loading={loadingCities} onSelect={chooseCity} options={currentCities} value={draft.city || ""} />
         <ProfileLocationField key={`barangay-${draft.cityCode}-${draft.city}`} autoOpenRequest={autoOpenLocation === "barangay" ? locationOpenRequest : 0} disabled={!draft.city || loadingBarangays} error={locationError} fieldError={fieldErrors.barangay} onLayout={firstInvalidAddressFieldRef.current === "barangay" ? captureAddressFieldLayout : undefined} label="Barangay" loading={loadingBarangays} onSelect={chooseBarangay} options={currentBarangays} value={draft.barangay || ""} />
         <Field floatingLabel error={fieldErrors.zipCode} inputRef={(input) => { detailInputRefs.current.zipCode = input; }} onLayout={firstInvalidAddressFieldRef.current === "zipCode" ? captureAddressFieldLayout : undefined} label="ZIP code" keyboardType="number-pad" maxLength={4} onChangeText={(value) => setField("zipCode", value.replace(/\D/g, ""))} placeholder="4-digit postal code" value={draft.zipCode || ""} />
-        <Text style={styles.profileDetailsPostalHint}>{postalMatch.zipCode
-          ? `Suggested ZIP: ${postalMatch.zipCode} for ${postalMatch.scope === "locality" ? "your selected locality" : draft.city}. You can correct it if your postal area uses a different code.`
-          : postalMatch.scope === "ambiguous"
+        {!postalMatch.zipCode && <Text style={styles.profileDetailsPostalHint}>{postalMatch.scope === "ambiguous"
             ? "This city has several postal areas. Add your barangay and village, or enter the ZIP confirmed for your address."
-            : "Select your province and city for a ZIP suggestion. If none is available, enter the 4-digit ZIP for your postal area."}</Text>
+            : "Select your province and city for a ZIP suggestion. If none is available, enter the 4-digit ZIP for your postal area."}</Text>}
         {locationError ? <Text allowFontScaling={false} style={styles.profileDetailsLocationError}>{locationError} You can still choose “Enter manually” in a location field.</Text> : null}
         {formError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsError}>{formError}</Text> : null}
         <PrimaryButton disabled={!hasProfileChanges || saving || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
@@ -6475,13 +7055,7 @@ function ProfileLocationField({
   );
 }
 
-function PrivacyPolicy({
-  backLabel,
-  onBack,
-}: {
-  backLabel: string;
-  onBack: () => void;
-}) {
+function PrivacyPolicy() {
   const { width } = useWindowDimensions();
   // Keep the first title line beside the logo, including on narrow mobile web screens.
   const titleFontSize = Math.min(24, Math.max(16, (width - 140) / 9.2));
@@ -6528,17 +7102,6 @@ function PrivacyPolicy({
 
   return (
     <View style={styles.privacyPolicyPage}>
-      <View style={styles.privacyPolicyBackRow}>
-        <Pressable
-          accessibilityLabel={backLabel}
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onBack}
-          style={({ pressed }) => [styles.privacyPolicyBackButton, pressed && styles.privacyPolicyBackButtonPressed]}
-        >
-          <AppIcon name="chevron-left" size={24} color="#111827" />
-        </Pressable>
-      </View>
       <View style={styles.privacyBrandRow}>
         <Image
           accessibilityLabel="Alphastar Laboratory logo"
@@ -6639,6 +7202,7 @@ function Chat({
   const latestAppointmentRef = useRef(initialConversation?.latestAppointment ?? "");
   const lastQueueSummaryRef = useRef<string | null>(initialConversation?.lastQueueSummary ?? null);
   const lastStatusTopicRef = useRef<"appointment" | "queue">(initialConversation?.lastStatusTopic ?? "appointment");
+  const lastClinicTopicRef = useRef<ClinicAssistantTopic>(initialConversation?.lastClinicTopic ?? "unknown");
   const [assistantLanguage, setAssistantLanguage] = useState<AssistantLanguage>(initialConversation?.assistantLanguage ?? "english");
   const [bookingDraft, setBookingDraft] = useState<AssistantBookingDraft>(
     () => initialConversation?.bookingDraft ?? blankAssistantBookingDraft(),
@@ -6670,9 +7234,10 @@ function Chat({
   }, [patientName]);
 
   useEffect(() => {
+    if (welcomeTopicsReady) return;
     const timer = setTimeout(() => setWelcomeTopicsReady(true), 3000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [welcomeTopicsReady]);
 
   useEffect(
     () => () => {
@@ -6867,12 +7432,12 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        `Services offered in the Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPlease confirm availability, prices, and preparation instructions with clinic staff.`,
-        `Mga serbisyong nakalista sa Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPakikumpirma sa clinic staff ang availability, presyo, at mga kailangang paghahanda.`,
-        `Services offered sa Alphastar app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nPlease confirm po ang availability, prices, at preparation instructions with clinic staff.`,
+        `AlphaStar's website lists medical consultations, laboratory tests (including CBC and urinalysis), X-ray, ultrasound, ECG, and drug testing. This is not a promise that every service is available at home.\n\nHome-service options listed in this app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nOpen Book Appointment for current bookable options. Staff must confirm availability, prices, and preparation.`,
+        `Nakalista sa AlphaStar website ang medical consultation, laboratory tests (kabilang ang CBC at urinalysis), X-ray, ultrasound, ECG, at drug testing. Hindi ibig sabihin na lahat ay available sa bahay.\n\nHome-service options sa app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nTingnan ang Book Appointment para sa kasalukuyang puwedeng i-request. Kumpirmahin sa staff ang availability, presyo, at paghahanda.`,
       ),
       [
         { id: "book", kind: "quick", label: "Book an Appointment" },
+        { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
         { id: "staff", kind: "staff", label: "Talk to Agent Support" },
         { id: "about", kind: "quick", label: "Back to About Alphastar" },
       ],
@@ -6883,9 +7448,8 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "For appointments, please prepare your full name, contact number, email, chosen service, preferred date, and one-hour time slot. Some laboratory tests may need special preparation; Alphastar staff will confirm after booking.",
-        "Para sa appointment, ihanda po ang buong pangalan, contact number, email, service, preferred date, at one-hour time slot. May tests na may special preparation; iko-confirm po ito ng Alphastar staff.",
-        "For appointment po, prepare your full name, contact number, email, selected service, preferred date, and one-hour time slot. Some tests may need special preparation; staff will confirm.",
+        "Before requesting a home-service appointment, complete your name, contact details, and home address in Profile > Profile details. Then open Book Appointment, choose one service, an available date and time, and review your request. If the app asks you to complete an SMPE form, do that before submitting. Staff must confirm the request. Ask them about any service-specific requirements.",
+        "Bago humiling ng home-service appointment, kumpletuhin ang pangalan, contact details, at address sa Profile > Profile details. Buksan ang Book Appointment, pumili ng isang serbisyo at available na petsa at oras, at suriin ang request. Kung hinihingi ng app ang SMPE form, kumpletuhin muna ito bago mag-submit. Kailangan pa rin ng kumpirmasyon ng staff. Itanong sa kanila ang requirements ng napiling serbisyo.",
       ),
       [
         { id: "book", kind: "quick", label: "Book an Appointment" },
@@ -6933,7 +7497,7 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Need help using the Alphastar app? Choose a guide below. Each guide lets you open the page or ask our support agent.",
+        "Need help using the Alphastar app? Choose a guide below for home-service booking, medical records, login, or your profile and address. You can also ask clinic staff.",
         "Kailangan ng tulong sa Alphastar app? Pumili ng gabay sa ibaba. Mula roon, maaari ninyong buksan ang page o magtanong sa support agent.",
         "Need help po using the Alphastar app? Choose a guide below. You can open the page or ask our support agent.",
       ),
@@ -6945,9 +7509,8 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Mobile is for home-service appointments only. We currently do not offer in-person or walk-in services through the app.\n\nTo request a home-service appointment:\n1. Open Book Appointment.\n2. Choose one service.\n3. Select your preferred date, then choose an available time.\n4. Add your complete home address and any helpful details in Notes.\n5. Review your request and submit it.\n\nYour appointment is subject to staff confirmation and home-service availability.",
-        "Sa Alphastar Mobile, home-service appointment requests lamang ang available. Wala kaming in-person o walk-in services sa app sa ngayon.\n\nPara humiling ng home-service appointment:\n1. Buksan ang Book Appointment.\n2. Pumili ng isang serbisyo.\n3. Piliin ang gustong petsa, pagkatapos ay pumili ng available na oras.\n4. Ilagay sa Notes ang kumpletong address ng bahay at iba pang mahalagang detalye.\n5. Suriin at i-submit ang request.\n\nKailangan pa rin itong kumpirmahin ng staff at nakadepende sa availability ng home service.",
-        "Sa Alphastar Mobile po, home-service appointment requests lang ang available. Wala kaming in-person o walk-in services sa app sa ngayon.\n\nPara mag-request ng home-service appointment:\n1. Open Book Appointment.\n2. Choose one service.\n3. Piliin ang preferred date, then choose an available time.\n4. Ilagay sa Notes ang complete home address at iba pang helpful details.\n5. Review your request and submit it.\n\nSubject pa rin po ito sa staff confirmation at home-service availability.",
+        "To book an appointment for home service:\n1. Complete your contact details and home address in Profile > Profile details.\n2. Open Book Appointment and complete any requirements shown.\n3. Choose one service and an available date and time.\n4. Use Notes for extra directions or questions, not as a replacement for your saved address.\n5. Review and submit your request.\n\nThe clinic must confirm availability and coverage. In-person or walk-in visits are not booked through this app.",
+        "Para mag-book ng home-service appointment:\n1. Kumpletuhin ang contact details at address sa Profile > Profile details.\n2. Buksan ang Book Appointment at kumpletuhin ang requirements na ipinapakita.\n3. Pumili ng isang serbisyo at available na petsa at oras.\n4. Gamitin ang Notes para sa dagdag na direksyon o tanong, hindi kapalit ng naka-save na address.\n5. Suriin at i-submit ang request.\n\nKailangang kumpirmahin ng clinic ang availability at coverage. Hindi sa app bina-book ang in-person o walk-in visit.",
       ),
       [
         { id: "book", kind: "quick", label: "Go to Book Appointment" },
@@ -6990,7 +7553,7 @@ function Chat({
     );
   }
 
-  // Kasiglahan hours/address: https://alphastarlabclinic.com/ (checked 2026-09-25).
+  // Kasiglahan hours/address: https://alphastarlabclinic.com/ (checked 2026-10-04).
   function showHoursAndLocation(language = assistantLanguage) {
     queueAssistantMessage(
       replyForLanguage(
@@ -7027,9 +7590,8 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Mobile accepts home-service appointment requests only; in-person and walk-in visits are not booked through the app. Add your complete home address in the appointment Notes. Clinic staff must confirm whether your area and chosen service are covered, along with the date and any fees. Not every service can be provided at home.",
-        "Home-service appointment request lamang ang tinatanggap sa Alphastar Mobile; hindi dito bina-book ang in-person o walk-in visit. Ilagay ang kumpletong address ng bahay sa appointment Notes. Kumpirmahin muna sa clinic staff kung sakop ang lugar at napiling serbisyo, pati ang petsa at anumang bayad. Hindi lahat ng serbisyo ay maaaring gawin sa bahay.",
-        "Home-service appointment requests lang po ang tinatanggap sa Alphastar Mobile; hindi sa app bina-book ang in-person o walk-in visits. Ilagay ang complete home address sa appointment Notes. Staff ang magkukumpirma kung covered ang area at service, pati date at fees. Hindi lahat ng services ay puwedeng gawin sa bahay.",
+        "Alphastar Mobile accepts home-service appointment requests. Save your complete address in Profile > Profile details before booking. Clinic staff must confirm service availability, area coverage, the date, and any fees. A request is not a confirmed booking. Not every clinic service is available at home; in-person and walk-in visits are not booked through this app.",
+        "Tumatanggap ang Alphastar Mobile ng home-service appointment requests. I-save ang kumpletong address sa Profile > Profile details bago mag-book. Staff ang magkukumpirma ng availability, sakop na lugar, petsa, at bayad. Hindi pa kumpirmadong booking ang request. Hindi lahat ng serbisyo ay puwede sa bahay; hindi sa app bina-book ang in-person at walk-in visit.",
       ),
       [
         { id: "staff", kind: "staff", label: "Ask About Home Service" },
@@ -7091,6 +7653,50 @@ function Chat({
     );
   }
 
+  function showClinicHelp(topic: ClinicAssistantTopic, language = assistantLanguage) {
+    const answers: Partial<Record<ClinicAssistantTopic, [string, string]>> = {
+      identity: [
+        "I'm AlphaStar's automated clinic assistant, not a staff member or a doctor. I use built-in clinic and app guides, not a generative AI service. I can explain services, guide booking and app steps, and show the appointment or queue information available in your signed-in account. I cannot diagnose, reveal passwords, or confirm a booking for the clinic.",
+        "Ako ang automated clinic assistant ng AlphaStar, hindi staff o doktor. Gumagamit ako ng built-in clinic at app guides, hindi generative AI service. Makakatulong ako sa serbisyo, pag-book, paggamit ng app, at appointment o queue information sa inyong account. Hindi ako nagbibigay ng diagnosis, password, o kumpirmasyon ng clinic.",
+      ],
+      "account-help": [
+        "For email login, use the email registered to your patient account. If you forgot your password, use Forgot password on the login screen and follow its verification steps.\n\nIf an OTP email is missing, check the email spelling and Spam/Junk folder, then use Resend when the timer allows. Google sign-in uses your selected Google account. Never send your password or OTP in this chat. If it still fails, contact Agent Support; I cannot retrieve or send verification codes.",
+        "Para sa email login, gamitin ang email ng inyong patient account. Kung nakalimutan ang password, pindutin ang Forgot password sa login screen at sundin ang verification steps.\n\nKung walang OTP email, tingnan ang spelling ng email at Spam/Junk folder. Gamitin ang Resend kapag puwede na sa timer. Ang Google sign-in ay gumagamit ng napiling Google account. Huwag ipadala sa chat ang password o OTP. Kung hindi pa rin gumana, humingi ng tulong sa Agent Support; hindi ako nakakakuha o nagpapadala ng code.",
+      ],
+      "profile-help": [
+        "Open Profile > Profile details. Enter your house/unit number, street, village or subdivision, province, city/municipality, barangay, and 4-digit ZIP. All address fields are required. Select the province before the city. Check the ZIP for your actual postal area; house numbers alone do not determine it. Tap Save profile details after changing a field. The button stays disabled if nothing changed. Your saved address is used for home-service requests.",
+        "Buksan ang Profile > Profile details. Ilagay ang house/unit number, street, village o subdivision, province, city/municipality, barangay, at 4-digit ZIP. Required ang lahat ng address fields. Piliin muna ang province bago ang city. Tiyakin ang ZIP para sa inyong postal area; hindi ito base sa house number lamang. Pindutin ang Save profile details kapag may binago. Disabled ang button kung walang pagbabago. Ginagamit ang address sa home-service requests.",
+      ],
+      reschedule: [
+        "Open your Appointment Schedule and select the appointment you want to change. If Reschedule is available, open it, choose an available new date and time, then review and submit. Follow the status shown afterward; the clinic may need to confirm the request. I have not changed your appointment. If the option is missing, ask clinic staff.",
+        "Buksan ang Appointment Schedule at piliin ang appointment na babaguhin. Kung available ang Reschedule, pumili ng bagong available na petsa at oras, suriin, at i-submit. Tingnan ang status pagkatapos; maaaring kailangan pa ng kumpirmasyon ng clinic. Wala akong binago sa appointment ninyo. Kung walang option, magtanong sa staff.",
+      ],
+      cancel: [
+        "To cancel, open your Appointment Schedule, select the appointment, and use Cancel if available. Read and confirm the cancellation in that form. This chat has not cancelled anything. Cancelled or completed appointments can be found in schedule history. If you only want a new date, use Reschedule instead.",
+        "Para magkansela, buksan ang Appointment Schedule, piliin ang appointment, at gamitin ang Cancel kung available. Basahin at kumpirmahin ang cancellation sa form. Walang kinansela ang chat na ito. Makikita ang cancelled o completed appointments sa schedule history. Kung petsa lang ang babaguhin, gamitin ang Reschedule.",
+      ],
+      prices: [
+        "I do not have a verified final price quote. Check any price shown for the selected service in Book Appointment, then confirm the total with clinic staff, including home-service fees and area coverage. Tell staff which service you need. I will not invent a price, discount, or payment requirement.",
+        "Wala akong verified na final price quote. Tingnan ang presyong ipinapakita para sa napiling serbisyo sa Book Appointment at kumpirmahin sa staff ang kabuuang bayad, home-service fees, at sakop na lugar. Sabihin kung anong serbisyo ang kailangan. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
+      ],
+      results: [
+        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMPE form and its review status, use Medical Records and Profile > Medical History.",
+        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMPE form at review status, gamitin ang Medical Records at Profile > Medical History.",
+      ],
+      preparation: [
+        "Preparation depends on the exact service or test. Ask clinic staff for the instructions before your appointment. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions. Follow the instructions from your clinician; I can help you find booking and support options.",
+        "Depende sa eksaktong serbisyo o test ang paghahanda. Hingin muna sa clinic staff ang instructions bago ang appointment. Hindi ako pipili ng oras ng fasting, magpapahinto ng gamot, o magbibigay ng vaccine o treatment instructions. Sundin ang clinician; makakatulong ako sa booking at support options.",
+      ],
+    };
+    const answer = answers[topic];
+    if (!answer) return;
+    queueAssistantMessage(replyForLanguage(language, answer[0], answer[1]), [
+      ...(topic === "identity" ? [{ id: "about", kind: "quick" as const, label: "About Alphastar" }] : []),
+      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
+    ]);
+  }
+
   function startStaffHandoff(handoffMessages = messages) {
     setBookingStep("idle");
     const summary = buildTawkHistorySummary(handoffMessages);
@@ -7099,7 +7705,7 @@ function Chat({
       "Would you like me to connect you with an Alphastar Clinic staff member?",
       [
         { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
-        { id: "continue-ai", kind: "quick", label: "Continue with AI Assistant" },
+        { id: "continue-ai", kind: "quick", label: "Continue with AlphaStar Assistant" },
       ],
     );
   }
@@ -7107,10 +7713,12 @@ function Chat({
   function handleUnknown(language: AssistantLanguage) {
     setPendingHandoffSummary(buildTawkHistorySummary(messages));
     queueAssistantMessage(
-      "I'm sorry, I may not have enough information to answer that accurately.\n\nWould you like me to connect you with one of our clinic staff members?",
+      replyForLanguage(language,
+        "I don't have a reliable answer for that yet. I can help with AlphaStar services, clinic hours, booking, your schedule, records, or login and address steps. Try a specific question such as 'How do I book?' or choose a topic. You can also ask clinic staff.",
+        "Wala pa akong maaasahang sagot diyan. Makakatulong ako sa AlphaStar services, oras, booking, schedule, records, login, at address. Subukang magtanong nang mas tiyak, gaya ng 'Paano mag-book?', o pumili ng topic. Maaari ring magtanong sa clinic staff."),
       [
         { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
-        { id: "continue-ai", kind: "quick", label: "Continue with AI Assistant" },
+        { id: "main-menu", kind: "quick", label: "Show Clinic Topics" },
       ],
     );
   }
@@ -7120,8 +7728,6 @@ function Chat({
     language: AssistantLanguage,
     handoffSeed?: AssistantMessage,
   ) {
-    const lower = text.toLowerCase();
-
     if (isUrgentMedicalConcern(text)) {
       queueAssistantMessage(
         replyForLanguage(
@@ -7147,7 +7753,11 @@ function Chat({
       return;
     }
 
-    if (/password|otp|verification code|code|staff info|other patient|record of/i.test(lower)) {
+    const topic = resolveClinicAssistantTopic(text, lastClinicTopicRef.current);
+    if (topic === "unknown" || topic === "greeting") lastClinicTopicRef.current = "unknown";
+    else if (topic !== "thanks" && topic !== "status-update") lastClinicTopicRef.current = topic;
+
+    if (topic === "privacy-refusal") {
       queueAssistantMessage(
         replyForLanguage(
           language,
@@ -7160,88 +7770,91 @@ function Chat({
     }
 
 
-    if (/\b(help|staff|human|agent|support|tao|kausap)\b/i.test(lower)) {
+    if (topic === "staff") {
       startStaffHandoff(handoffSeed ? [...messages, handoffSeed] : messages);
       return;
     }
-    if (/(how to|how do i|paano).*\b(book|appointment|mag-?book)\b/i.test(lower)) {
+    if (["account-help", "profile-help", "identity", "reschedule", "cancel", "prices", "results", "preparation"].includes(topic)) {
+      showClinicHelp(topic, language);
+      return;
+    }
+    if (topic === "privacy") {
+      showPrivacyPolicyOverview(language);
+      return;
+    }
+    if (topic === "booking-guide") {
       showBookingGuide(language);
       return;
     }
-    if (/(how to|how do i|paano).*\b(medical records?|records?)\b/i.test(lower)) {
+    if (topic === "records-guide") {
       showMedicalRecordsGuide(language);
       return;
     }
-    if (/(how to|how do i|paano).*\b(queue|pila)\b/i.test(lower)) {
+    if (topic === "queue-guide") {
       showQueueGuide(language);
       return;
     }
-    if (/\b(home service|home-service|home visit|house call|at home|walk[ -]?in|in[ -]?person)\b|\b(serbisyo sa bahay|sa bahay|walk[ -]?in)\b/i.test(lower)) {
+    if (topic === "home-service") {
       showHomeService(language);
       return;
     }
-    if (/\b(legit|legitimate|licensed|license|licence|doh|fda|lisensyado|lisensya)\b/i.test(lower)) {
+    if (topic === "license") {
       showClinicLicense(language);
       return;
     }
-    if (/\b(parking|park|motorcycle|motorbike|motor|kotse|sasakyan|paradahan)\b/i.test(lower)) {
+    if (topic === "parking") {
       showParking(language);
       return;
     }
-    if (/\b(about|who is|what is|tell me about|sino|ano ang|tungkol sa)\b.*\b(alpha[ -]?star|clinic|klinika)\b|\b(alpha[ -]?star)\b.*\b(about|clinic|klinika|legit|licensed|services?)\b/i.test(lower)) {
+    if (topic === "about") {
       showAboutAlphastar(language);
       return;
     }
-    if (/\babout (our |the )?app\b/i.test(lower)) {
+    if (topic === "app") {
       showAboutOurApp(language);
       return;
     }
-    if (/\b(queue|line|waiting|wait time|turn|pila|numero)\b|how long/i.test(lower)) {
+    if (topic === "queue-status") {
       showQueueStatus();
       return;
     }
-    if (/^(and now|what about now|any update|update|latest|status)[?!. ]*$/i.test(lower)) {
+    if (topic === "status-update") {
       if (lastStatusTopicRef.current === "queue") showQueueStatus();
       else showAppointmentStatus(language);
       return;
     }
-    if (/\b(status|pending|confirmed|my appointment|my schedule|appointment schedule)\b/i.test(lower)) {
+    if (topic === "appointment-status") {
       showAppointmentStatus(language);
       return;
     }
-    if (/requirement|prepare|preparation|bring|kailangan|fasting/i.test(lower)) {
+    if (topic === "requirements") {
       showRequirements(language);
       return;
     }
-    if (/\b(hours?|open|close|location|address|oras|saan|clinic schedule)\b/i.test(lower)) {
+    if (topic === "hours") {
       showHoursAndLocation(language);
       return;
     }
-    if (/\b(prices?|cost|fees?|magkano|hm|results?|cancel|reschedule)\b/i.test(lower)) {
-      queueAssistantMessage("Clinic staff can confirm prices, result availability, and changes to existing appointments. Please share the service or appointment with them.",
-        [{ id: "staff", kind: "staff", label: "Talk to Agent Support" }]);
-      return;
-    }
-    if (
-      /service|laboratory|test|package|offer|cbc|urinalysis|x-ray|ultrasound/i.test(lower) &&
-      !/\b(book|appointment|schedule|reserve|magpa)\b/i.test(lower)
-    ) {
+    if (topic === "services") {
       showServices(language);
       return;
     }
-    if (/book|appointment|schedule|pa-?schedule|magpa|reserve/i.test(lower)) {
-      onOpenBooking();
+    if (topic === "book") {
+      // Explain first; only the patient's explicit button tap opens the form.
+      showBookingGuide(language);
       return;
     }
-    if (/\b(hi|hello|hey|menu|topics)\b|good morning|good afternoon/i.test(lower)) {
-      queueAssistantMessage("Hello! Please choose a topic below.", assistantQuickActions);
+    if (topic === "greeting") {
+      queueAssistantMessage(replyForLanguage(language,
+        "Hello! I'm here to help with AlphaStar clinic and app questions. What would you like to know?",
+        "Kumusta! Nandito ako para tumulong sa mga tanong tungkol sa AlphaStar clinic at app. Ano ang gusto ninyong malaman?"), assistantQuickActions);
       return;
     }
-    if (/faq|question|tanong/i.test(lower)) {
+    if (topic === "faq") {
       showFaq(language);
       return;
     }
-    if (/thank|thanks|salamat/i.test(lower)) {
+    if (topic === "thanks") {
       queueAssistantMessage(
         replyForLanguage(
           language,
@@ -7450,6 +8063,7 @@ function Chat({
         latestAppointment: latestAppointmentRef.current,
         lastQueueSummary: lastQueueSummaryRef.current,
         lastStatusTopic: lastStatusTopicRef.current,
+        ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
         // Replies waiting on the typing animation must not be lost on unmount.
         messages: [...messages, ...pendingAssistantMessagesRef.current],
         pendingHandoffSummary,
@@ -7460,6 +8074,19 @@ function Chat({
 
     const language = assistantLanguage;
     const patientMessage = appendPatientMessage(action.label);
+    const actionTopics: Partial<Record<string, ClinicAssistantTopic>> = {
+      about: "about", app: "app", "how-to-book": "booking-guide", "about-records": "records-guide",
+      "about-queue": "queue-guide", "queue-status": "queue-status", hours: "hours", services: "services",
+      "account-help": "account-help", "profile-help": "profile-help", requirements: "requirements",
+      parking: "parking", "home-service": "home-service", license: "license", "privacy-policy": "privacy",
+      status: "appointment-status",
+    };
+    if (actionTopics[action.id]) lastClinicTopicRef.current = actionTopics[action.id]!;
+
+    if (action.id === "account-help" || action.id === "profile-help") {
+      showClinicHelp(action.id, language);
+      return;
+    }
 
     if (action.id === "edit-smpe") {
       onOpenMedicalRecordEditor({
@@ -7470,6 +8097,7 @@ function Chat({
         latestAppointment: latestAppointmentRef.current,
         lastQueueSummary: lastQueueSummaryRef.current,
         lastStatusTopic: lastStatusTopicRef.current,
+        ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
         messages: [...messages, patientMessage, ...pendingAssistantMessagesRef.current],
         pendingHandoffSummary,
         welcomeTopicsReady,
@@ -7498,6 +8126,7 @@ function Chat({
       return;
     }
     if (action.id === "main-menu") {
+      lastClinicTopicRef.current = "unknown";
       queueAssistantMessage("What would you like help with? Choose a topic below.", assistantQuickActions);
       return;
     }
@@ -7540,7 +8169,7 @@ function Chat({
     if (action.id === "connect-human") {
       const summary = pendingHandoffSummary || buildTawkHistorySummary([...messages, patientMessage]);
       queueAssistantMessage(
-        "You're now in line to chat with an Alphastar Clinic Support Specialist.\n\nOur team will respond as soon as possible. Response times may be longer when we are experiencing a high volume of inquiries.\n\nPlease briefly describe your concern in Agent Support.",
+        "Opening AlphaStar Agent Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.",
         undefined,
         180,
       );
@@ -7660,6 +8289,7 @@ function Chat({
             editable={!isSubmittingBooking}
             multiline
             onChangeText={setComposerText}
+            onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
             placeholder="Type your message..."
             placeholderTextColor="#7f9c98"
             style={styles.assistantInput}
@@ -7714,6 +8344,9 @@ function HumanSupport({
   const [tawkAuthError, setTawkAuthError] = useState("");
   const [isTakingLong, setIsTakingLong] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [supportStatus, setSupportStatus] = useState("");
+  const [supportActivity, setSupportActivity] = useState("");
+  const [handoffFailed, setHandoffFailed] = useState(false);
   const tawkHtml = useMemo(
     () => patientIdentity
       ? buildTawkChatHtml(tawkConfig, patientName, patientEmail, patientIdentity, handoffSummary)
@@ -7726,6 +8359,12 @@ function HumanSupport({
     setPatientIdentity(null);
     setIdentityError("");
     setIdentityLoading(true);
+    setIsLoading(true);
+    setTawkAuthError("");
+    setHasError(false);
+    setSupportStatus("");
+    setSupportActivity("");
+    setHandoffFailed(false);
 
     loadTawkPatientIdentity(session).then((identity) => {
       if (!active) return;
@@ -7756,10 +8395,24 @@ function HumanSupport({
     return () => clearTimeout(timeout);
   }, [identityLoading, isLoading, reloadKey]);
 
+  useEffect(() => {
+    if (identityLoading || !patientIdentity || !isLoading || identityError || tawkAuthError || hasError) return;
+
+    // The WebView's own timeout cannot run if its HTML or message bridge stalls.
+    const timeout = setTimeout(() => {
+      setHasError(true);
+      setIsLoading(false);
+    }, 35_000);
+    return () => clearTimeout(timeout);
+  }, [hasError, identityError, identityLoading, isLoading, patientIdentity, reloadKey, tawkAuthError]);
+
   function retrySupport() {
     setHasError(false);
     setTawkAuthError("");
     setIsTakingLong(false);
+    setSupportStatus("");
+    setSupportActivity("");
+    setHandoffFailed(false);
     if (identityError) {
       setIdentityLoading(true);
       setIdentityRetryKey((current) => current + 1);
@@ -7769,9 +8422,31 @@ function HumanSupport({
     setReloadKey((current) => current + 1);
   }
 
+  const supportNotice = supportActivity === "tawk-offline-submitted"
+    ? "Your message was submitted. The clinic can reply when available."
+    : supportActivity === "tawk-message-sent"
+      ? "Message sent. Waiting for a reply from the clinic. Replies may not be immediate."
+      : supportActivity === "tawk-agent-replied"
+        ? "A reply has arrived. You can continue your conversation below."
+        : supportActivity === "tawk-agent-joined"
+          ? "Support has joined your conversation."
+          : supportStatus === "offline"
+            ? "Support is offline. Use the chat's message form to contact the clinic."
+            : supportStatus === "away"
+              ? "Support is currently away. You can send a message, but replies may be delayed."
+              : "Send your message below to contact the clinic. Replies may not be immediate.";
+
   return (
     <View style={[styles.tawkScreen, { height: chatHeight }]}>
       <View style={[styles.humanSupportBody, { height: chatHeight }]}>
+        {!identityLoading && !identityError && !tawkAuthError && !hasError && !isLoading && (
+          <View pointerEvents="none" style={styles.humanSupportNotice}>
+            <Text accessibilityLiveRegion="polite" allowFontScaling={false} style={styles.humanSupportNoticeText}>
+              {supportNotice}
+              {handoffFailed ? " Your previous chat summary could not be shared. Please type your question below." : ""}
+            </Text>
+          </View>
+        )}
         <View style={styles.tawkWebViewShell}>
           {identityLoading ? (
             <View style={styles.tawkLoading}>
@@ -7817,6 +8492,16 @@ function HumanSupport({
                     setIsLoading(false);
                   }
 
+                  if (["tawk-status-online", "tawk-status-away", "tawk-status-offline"].includes(event.nativeEvent.data)) {
+                    setSupportStatus(event.nativeEvent.data.replace("tawk-status-", ""));
+                  }
+                  if (["tawk-message-sent", "tawk-agent-replied", "tawk-agent-joined", "tawk-offline-submitted"].includes(event.nativeEvent.data)) {
+                    setSupportActivity(event.nativeEvent.data);
+                  }
+                  if (event.nativeEvent.data === "tawk-handoff-error") {
+                    setHandoffFailed(true);
+                  }
+
                   if (event.nativeEvent.data === "tawk-auth-error") {
                     setTawkAuthError("The secure Tawk session could not be verified. Please contact the clinic to check its private support setup.");
                     setIsLoading(false);
@@ -7835,10 +8520,6 @@ function HumanSupport({
                 onError={() => {
                   setHasError(true);
                   setIsLoading(false);
-                }}
-                onLoadStart={() => {
-                  setHasError(false);
-                  setIsLoading(true);
                 }}
               />
               {isLoading && (
@@ -8038,12 +8719,14 @@ function UserBubble({ text }: { text: string }) {
 }
 
 function AuthField(props: {
+  accessibilityLabel?: string;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
   error?: string;
   featherIcon?: AppIconName;
   icon: string;
   keyboardType?: TextInputProps["keyboardType"];
   maxLength?: number;
+  onBlur?: TextInputProps["onBlur"];
   onChangeText: (value: string) => void;
   placeholder?: string;
   secureTextEntry?: boolean;
@@ -8053,6 +8736,24 @@ function AuthField(props: {
   const isLogin = props.variant === "login";
   const featherIcon = props.featherIcon || (props.secureTextEntry ? "lock" : "mail");
   const [passwordHidden, setPasswordHidden] = useState(Boolean(props.secureTextEntry));
+  useEffect(() => {
+    if (!props.secureTextEntry || props.value.length > 0) return;
+    setPasswordHidden(true);
+  }, [props.secureTextEntry, props.value]);
+
+  function handleChangeText(value: string) {
+    props.onChangeText(value);
+    if (props.secureTextEntry && !value) setPasswordHidden(true);
+  }
+
+  function togglePasswordVisibility() {
+    if (!props.value) {
+      setPasswordHidden(true);
+      return;
+    }
+    setPasswordHidden((current) => !current);
+  }
+
   return (
     <Fragment>
       <View style={[styles.authInputShell, isLogin && styles.loginInputShell, props.error && styles.authInputShellError]}>
@@ -8065,27 +8766,63 @@ function AuthField(props: {
             />
           </View>
         ) : <AppIcon name={featherIcon} color={colors.muted} />}
-        <TextInput
-          allowFontScaling={false}
-          autoCapitalize={props.autoCapitalize}
-          keyboardType={props.keyboardType}
-          maxLength={props.maxLength}
-          onChangeText={props.onChangeText}
-          placeholder={props.placeholder}
-          placeholderTextColor={isLogin ? "#78928d" : "#7f9c98"}
-          secureTextEntry={props.secureTextEntry ? passwordHidden : false}
-          style={[
-            styles.authInput,
-            isLogin && styles.loginInput,
-          ]}
-          value={props.value}
-        />
+        {props.secureTextEntry ? (
+          <View style={styles.authPasswordInputWrap}>
+            <TextInput
+              accessibilityLabel={props.accessibilityLabel}
+              allowFontScaling={false}
+              autoCapitalize="none"
+              autoCorrect={false}
+              caretHidden={false}
+              cursorColor="#0f8f82"
+              disableFullscreenUI
+              keyboardType={!passwordHidden && Platform.OS === "android" ? "visible-password" : props.keyboardType}
+              maxLength={props.maxLength}
+              // The Android privacy mask targets only the hidden field. A
+              // distinct ID plus visible-password input type lets the eye
+              // button reveal actual text instead of retaining the mask.
+              nativeID={passwordHidden ? "alphastar-password" : "alphastar-password-visible"}
+              onBlur={props.onBlur}
+              onChangeText={handleChangeText}
+              placeholder={props.placeholder}
+              placeholderTextColor={isLogin ? "#78928d" : "#7f9c98"}
+              secureTextEntry={passwordHidden}
+              selectionColor="#0f8f82"
+              selectionHandleColor="#0f8f82"
+              spellCheck={false}
+              style={[styles.authInput, isLogin && styles.loginInput, styles.authPasswordInput]}
+              underlineColorAndroid="transparent"
+              value={props.value}
+            />
+          </View>
+        ) : (
+          <TextInput
+            accessibilityLabel={props.accessibilityLabel}
+            allowFontScaling={false}
+            autoCapitalize={props.autoCapitalize}
+            cursorColor="#0f8f82"
+            keyboardType={props.keyboardType}
+            maxLength={props.maxLength}
+            onBlur={props.onBlur}
+            onChangeText={handleChangeText}
+            placeholder={props.placeholder}
+            placeholderTextColor={isLogin ? "#78928d" : "#7f9c98"}
+            selectionColor="#0f8f82"
+            selectionHandleColor="#0f8f82"
+            style={[
+              styles.authInput,
+              isLogin && styles.loginInput,
+            ]}
+            underlineColorAndroid="transparent"
+            value={props.value}
+          />
+        )}
         {props.secureTextEntry && (
           <Pressable
             accessibilityLabel={passwordHidden ? "Show password" : "Hide password"}
             accessibilityRole="button"
             hitSlop={8}
-            onPress={() => setPasswordHidden((current) => !current)}
+            onPress={togglePasswordVisibility}
             style={isLogin ? styles.loginInputEyeBox : styles.authInputIconButton}
           >
             <AppIcon
@@ -8348,7 +9085,7 @@ function friendlyErrorMessage(error: unknown) {
     normalized.includes("YOUR EMAIL IS NOT REGISTERED") ||
     normalized.includes("THIS EMAIL IS NOT REGISTERED")
   ) {
-    return "Your email is not registered. This account does not exist in the Alphastar mobile app.";
+    return "This email is not registered. Create an account to sign in.";
   }
 
   if (
@@ -8655,7 +9392,10 @@ const styles = StyleSheet.create({
     fontSize: 21,
     minHeight: 62,
     paddingHorizontal: 18,
+    textAlignVertical: "center",
   },
+  authPasswordInputWrap: { flex: 1, minWidth: 0, justifyContent: "center" },
+  authPasswordInput: { includeFontPadding: false, lineHeight: sf(48), minWidth: 0, textAlignVertical: "center" },
   authInputIcon: {
     color: "#159b89",
     fontSize: 24,
@@ -9940,7 +10680,8 @@ const styles = StyleSheet.create({
   },
   tawkWebViewShell: {
     backgroundColor: "#ffffff",
-    flexGrow: 1,
+    flex: 1,
+    minHeight: 0,
     overflow: "hidden",
     width: "100%",
   },
@@ -10634,7 +11375,7 @@ const styles = StyleSheet.create({
   privacyPolicyHeaderTitle: {
     color: "#111827",
   },
-  smpeHeaderTitle: { fontSize: 18, lineHeight: 24 },
+  smpeHeaderTitle: { flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
   appointmentScheduleHeaderTitle: { fontSize: 22, lineHeight: 30, minWidth: 0 },
   bookAppointmentHeaderTitle: { flex: 1, fontSize: 22, lineHeight: 30, minWidth: 0, textAlign: "center" },
   notificationUnreadCard: {
@@ -10935,19 +11676,9 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
     paddingTop: 12,
   },
-  privacyPolicyBackRow: {
-    alignItems: "flex-start",
-    marginBottom: 4,
-  },
-  privacyPolicyBackButton: {
-    alignItems: "center",
-    borderRadius: 22,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
-  privacyPolicyBackButtonPressed: {
-    backgroundColor: "#eaf5f1",
+  privacyPolicyFixedHeader: {
+    flexShrink: 0,
+    height: 54,
   },
   privacyBrandRow: {
     alignItems: "center",
@@ -11205,10 +11936,9 @@ const styles = StyleSheet.create({
   profileDetailsAddressTitle: {
     marginTop: 22,
   },
-  profileDetailsHeader: {
-    marginBottom: 14,
-    paddingHorizontal: 0,
-  },
+  profileDetailsFixedHeader: { flexShrink: 0, minHeight: 54 },
+  profileDetailsFixedTitle: { flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
+  profileDetailsHeader: { marginBottom: 14, paddingHorizontal: 0 },
   profileDetailsCard: {
     backgroundColor: "transparent",
     borderColor: "transparent",
@@ -11300,6 +12030,7 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
     width: "100%",
   },
+  profileDetailsScreenSticky: { paddingTop: 14 },
   profileDetailsSectionTitle: {
     ...typography.section,
     color: "#082f2c",
@@ -11630,8 +12361,6 @@ const styles = StyleSheet.create({
   recordLandingArt: { bottom: -14, height: 128, position: "absolute", right: -8, width: 128 },
   recordLandingArtImage: { height: "100%", opacity: 0.48, width: "100%" },
   recordLandingSubtitle: { ...typography.body, color: "#687f7a", fontSize: 14, lineHeight: 20, marginLeft: 4, marginTop: 4, maxWidth: "76%" },
-  recordFormInlineHeader: { alignItems: "center", backgroundColor: "transparent", flexDirection: "row", marginBottom: 6, minHeight: 46, paddingHorizontal: 0 },
-  recordFormInlineTitle: { ...typography.sectionLarge, color: "#111827", flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
   recordSearchInput: { color: "#173f3c", flex: 1, fontSize: 15, lineHeight: 21, minWidth: 0, paddingHorizontal: 12, paddingVertical: 0 },
   recordSearchClear: { alignItems: "center", height: 32, justifyContent: "center", width: 32 },
   recordSearchEmpty: { alignItems: "center", backgroundColor: "#effaf7", borderColor: "#bde4da", borderRadius: 14, borderWidth: 1, marginBottom: 14, paddingHorizontal: 16, paddingVertical: 18 },

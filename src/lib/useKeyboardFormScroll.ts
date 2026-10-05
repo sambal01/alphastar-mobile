@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Keyboard, type KeyboardEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView, type TextInput } from "react-native";
+import { Keyboard, TextInput, type KeyboardEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from "react-native";
 
 /** Move only obscured fields, preserving the patient's scroll position otherwise. */
 export function keyboardScrollTarget({ scrollY, viewportTop, viewportHeight, inputTop, inputHeight, keyboardTop }: {
@@ -71,6 +71,17 @@ export function useKeyboardFormScroll(resetKey: string) {
     cancelPending();
   }, [cancelPending]);
 
+  // TextInput focus events bubble through the containing ScrollView. This also
+  // handles wrapped password inputs, OTP boxes, and switching fields while the
+  // keyboard is already open, without wiring every individual input by hand.
+  const onFocus = useCallback(() => {
+    focusInput(TextInput.State.currentlyFocusedInput() as TextInput | null);
+  }, [focusInput]);
+  const onBlur = useCallback(() => {
+    const input = focusedInput.current;
+    if (input && !input.isFocused()) blurInput(input);
+  }, [blurInput]);
+
   useEffect(() => {
     const show = (event: KeyboardEvent) => {
       keyboardTop.current = event.endCoordinates.screenY;
@@ -102,5 +113,5 @@ export function useKeyboardFormScroll(resetKey: string) {
     scrollY.current = event.nativeEvent.contentOffset.y;
   }, []);
 
-  return { scrollRef, focusInput, blurInput, keepFocusedVisible, onScroll };
+  return { scrollRef, focusInput, blurInput, keepFocusedVisible, onScroll, onFocus, onBlur };
 }

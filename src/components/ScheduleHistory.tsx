@@ -7,6 +7,7 @@ import type { Appointment, QueueEntry, Session } from "../lib/api";
 import { readCache, writeCache } from "../lib/cache";
 
 const scheduleIllustration = require("../../assets/schedule.png");
+const alphastarLogo = require("../../assets/alphastarlogo.png");
 
 type HistoryCategory = "completed" | "cancelled" | "expired" | "other";
 
@@ -127,34 +128,35 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
   const filteredHistory = history.filter(matchesSearch);
   const filteredAppointments = ordered.filter(matchesSearch);
   const visible = expanded ? filteredAppointments : filteredAppointments.slice(0, 3);
-  const onHistoryIconPress = () => {
-    acknowledgeHistory();
-    onHistoryOpenChange(!historyOpen);
-  };
   const searchBar = <View style={styles.searchBar}>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={historyOpen ? "Close appointment history" : `Appointment history${hasUnreadHistory ? ", unread updates" : ""}`}
-      accessibilityHint={historyOpen ? "Returns to upcoming appointments and marks history updates as seen" : "Opens appointment history and marks new updates as seen"}
-      onPress={onHistoryIconPress}
-      style={({ pressed }) => [styles.historySearchButton, pressed && styles.pressed]}
-    >
-      <History size={25} color={colors.accent} />
-      {hasUnreadHistory && <View accessibilityLabel="Unread appointment update" style={styles.unreadDot} />}
-    </Pressable>
     <Search size={21} color={colors.muted} />
     <TextInput
       accessibilityLabel="Search appointments, date, or service"
+      allowFontScaling={false}
       autoCapitalize="none"
       autoCorrect={false}
       clearButtonMode="while-editing"
+      multiline={false}
       onChangeText={value => { setSearchQuery(value); setExpanded(false); }}
-      placeholder="Search appointments, date, or service..."
+      placeholder="Search date or service"
       placeholderTextColor="#718b83"
       returnKeyType="search"
       style={styles.searchInput}
       value={searchQuery}
     />
+    {!historyOpen && <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Appointment history${hasUnreadHistory ? ", unread updates" : ""}`}
+      accessibilityHint="Opens appointment history and marks new updates as seen"
+      onPress={() => {
+        acknowledgeHistory();
+        onHistoryOpenChange(true);
+      }}
+      style={({ pressed }) => [styles.historySearchButton, pressed && styles.pressed]}
+    >
+      <History size={25} color={colors.accent} />
+      {hasUnreadHistory && <View accessibilityLabel="Unread appointment update" style={styles.unreadDot} />}
+    </Pressable>}
   </View>;
   const destinationFor = (appointment: Appointment) => {
     const assignedRoom = appointment.destinationRoom || appointment.destinationDepartment;
@@ -162,11 +164,15 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
   };
   if (historyOpen) {
     return <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.historyPageTitle}>Appointment History</Text>
       {searchBar}
       <View style={styles.historyCountRow}><Text style={styles.count}>{filteredHistory.length} {filteredHistory.length === 1 ? "appointment" : "appointments"}</Text></View>
       {!filteredHistory.length && <View style={styles.emptyCard}>
-        <View style={styles.emptyIcon}><History size={24} color={colors.accent} /></View>
+        {!query && <Image
+          accessibilityLabel="AlphaStar logo"
+          resizeMode="contain"
+          source={alphastarLogo}
+          style={styles.historyEmptyLogo}
+        />}
         <Text style={styles.emptyTitle}>{query ? "No matching appointments" : "No appointment history yet"}</Text>
         <Text style={styles.emptyText}>{stale ? "Appointment history is temporarily unavailable. Please check again shortly." : query ? "Try another service, date, or search term." : "Previous appointment records will appear here."}</Text>
       </View>}
@@ -264,15 +270,26 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   pressed: { opacity: 0.8 },
-  searchBar: { ...cardSurface, alignItems: "center", flexDirection: "row", gap: 11, minHeight: 62, borderRadius: 999, paddingHorizontal: 14, marginBottom: 20 },
+  searchBar: { ...cardSurface, alignItems: "center", flexDirection: "row", gap: 8, height: 62, borderRadius: 999, paddingHorizontal: 14, marginBottom: 20 },
   historySearchButton: { alignItems: "center", height: 44, justifyContent: "center", position: "relative", width: 38 },
   unreadDot: { backgroundColor: "#e04444", borderColor: colors.surface, borderRadius: 6, borderWidth: 1.5, height: 12, position: "absolute", right: 0, top: 2, width: 12 },
-  searchInput: { ...typography.input, color: colors.text, flex: 1, minWidth: 0, paddingVertical: 8 },
+  searchInput: {
+    ...typography.input,
+    color: colors.text,
+    flex: 1,
+    fontSize: 14,
+    height: 44,
+    includeFontPadding: false,
+    lineHeight: 20,
+    minWidth: 0,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    textAlignVertical: "center",
+  },
   listHeading: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between", gap: 8, marginBottom: 12 },
   listTitle: { ...typography.section, color: colors.text, flexShrink: 1 },
   count: { ...typography.bodySmall, color: colors.muted, fontSize: 12 },
   historyCountRow: { alignItems: "center", flexDirection: "row", justifyContent: "flex-end", marginBottom: 12 },
-  historyPageTitle: { ...typography.sectionLarge, color: colors.text, marginBottom: 8 },
   card: { ...cardSurface, padding: 18, marginBottom: 16 },
   historyCard: { ...cardSurface, padding: 18, marginBottom: 12 },
   activeCard: { borderColor: "#0f8f82", borderWidth: 2 },
@@ -336,6 +353,7 @@ const styles = StyleSheet.create({
   emptyCard: { ...cardSurface, alignItems: "center", borderRadius: 24, minHeight: 350, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 30 },
   emptyIcon: { alignItems: "center", backgroundColor: colors.accentSoft, borderRadius: 24, height: 48, justifyContent: "center", marginBottom: 12, width: 48 },
   scheduleEmptyIllustration: { alignSelf: "center", height: 190, marginBottom: 18, width: 210 },
+  historyEmptyLogo: { alignSelf: "center", height: 100, marginBottom: 14, width: 100 },
   emptyTitle: { ...typography.sectionLarge, color: colors.text, textAlign: "center" },
   emptyText: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: 10, maxWidth: 500 },
   inlineLink: { ...typography.medium, color: colors.accent, textDecorationLine: "underline" },

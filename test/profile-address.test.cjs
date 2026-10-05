@@ -215,10 +215,14 @@ test('a barangay from another city is rejected and selecting the current parents
   assert.equal(r.saved.length, 1);
 });
 
-test('the village is optional, persisted separately, and included in the complete address', async () => {
+test('the village is required, persisted separately, and included in the complete address', async () => {
   const r = componentRuntime();
   await r.loadComplete();
-  r.field('Village / Subdivision (optional)').onChangeText('  Green Meadows  ');
+  const villageField = r.field('Village / Subdivision');
+  assert.equal(villageField.floatingLabel, true);
+  assert.doesNotMatch(villageField.label, /\(required\)|\(optional\)/i);
+  assert.doesNotMatch(villageField.placeholder || '', /\(required\)/i);
+  villageField.onChangeText('  Green Meadows  ');
   r.field('Landmark (optional)').onChangeText('Health center');
   r.submit().onPress();
   await r.flush();
@@ -227,12 +231,19 @@ test('the village is optional, persisted separately, and included in the complet
   assert.equal(r.saved[0].address, '15, Mabini Street, Green Meadows, Near Health center, San Jose, Rodriguez, Rizal, 1860');
   assert.equal(r.saved[0].email, 'patient@example.test');
 
-  r.field('Village / Subdivision (optional)').onChangeText('');
+  r.field('Village / Subdivision').onChangeText('   ');
+  assert.equal(r.field('Village / Subdivision').error, 'This field is required.');
+  r.submit().onPress();
+  await r.flush();
+  assert.equal(r.saved.length, 1);
+
+  r.field('Village / Subdivision').onChangeText('Blue Meadows');
+  assert.equal(r.field('Village / Subdivision').error, undefined);
   r.submit().onPress();
   await r.flush();
   assert.equal(r.saved.length, 2);
-  assert.equal(r.saved[1].village, '');
-  assert.doesNotMatch(r.saved[1].address, /Green Meadows|, ,/);
+  assert.equal(r.saved[1].village, 'Blue Meadows');
+  assert.match(r.saved[1].address, /Blue Meadows/);
 });
 
 test('a manually corrected ZIP survives street and village edits but changing city resets it', async () => {
@@ -240,7 +251,7 @@ test('a manually corrected ZIP survives street and village edits but changing ci
   await r.loadComplete();
   r.field('ZIP code').onChangeText('1999');
   r.field('Street').onChangeText('New Street');
-  r.field('Village / Subdivision (optional)').onChangeText('Another Village');
+  r.field('Village / Subdivision').onChangeText('Another Village');
   r.field('Barangay').onSelect(barangay);
   assert.equal(r.field('ZIP code').value, '1999');
   r.submit().onPress();
@@ -283,10 +294,20 @@ test('unchanged profile stays disabled through lookups, whitespace edits and rev
   assert.equal(r.saved.length, 0);
   r.field('Full name').onChangeText(`  ${completeProfile.fullName}  `);
   assert.equal(r.submit().disabled, true);
-  r.field('Village / Subdivision (optional)').onChangeText('New Village');
+  r.field('Village / Subdivision').onChangeText('New Village');
   assert.equal(r.submit().disabled, false);
-  r.field('Village / Subdivision (optional)').onChangeText(completeProfile.village);
+  r.field('Village / Subdivision').onChangeText(completeProfile.village);
   assert.equal(r.submit().disabled, true);
+});
+
+test('known ZIP keeps its value and remains editable without the suggestion explanation', async () => {
+  const r = componentRuntime();
+  await r.loadComplete();
+  assert.equal(r.field('ZIP code').value, '1860');
+  const text = r.render().filter(node => node.type === 'Text').map(node => node.props.children).join(' ');
+  assert.doesNotMatch(text, /Suggested ZIP|You can correct it if your postal area/);
+  r.field('ZIP code').onChangeText('1999');
+  assert.equal(r.field('ZIP code').value, '1999');
 });
 
 test('saving establishes the new baseline and prevents repeat saves or rapid double taps', async () => {

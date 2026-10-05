@@ -170,6 +170,7 @@ function patientApi() {
   };
   const api = load('api.ts', {
     './booking': booking, './patientSync': { subscribeToPatientChanges() {} },
+    './registrationPhone': load('registrationPhone.ts'),
     './cache': { patientDataCacheKey: uid => uid, readCache: async key => structuredClone(cache.get(key) || null), writeCache: async (key, value) => cache.set(key, structuredClone(value)) },
     './firebase': { firebaseConfig: { databaseURL: 'https://database.test', projectId: 'test' }, alphastarApiBaseUrl: 'http://api.test/api', alphastarApiBaseUrlCandidates: ['http://api.test/api'] },
   }, {

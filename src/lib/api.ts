@@ -1,6 +1,7 @@
 import { bookingRequest } from "./booking";
 import { patientDataCacheKey, readCache, writeCache } from "./cache";
 import { subscribeToPatientChanges } from "./patientSync";
+import { registrationPhoneError } from "./registrationPhone";
 import {
   alphastarApiBaseUrl,
   alphastarApiBaseUrlCandidates,
@@ -339,6 +340,7 @@ type FirebaseStorageObject = {
 
 const FIRESTORE_DATABASE = "(default)";
 const PUBLIC_API_TIMEOUT_MS = 15000;
+const SIGNUP_MIRROR_TIMEOUT_MS = 5000;
 // Render's free web service can take about a minute to wake after idling.
 // Keep clinic-backend requests alive long enough for that cold start.
 const RENDER_COLD_START_TIMEOUT_MS = 75000;
@@ -1359,6 +1361,8 @@ export async function completeGooglePatientProfile(
   session: Session,
   input: { fullName: string; phone: string },
 ): Promise<Session> {
+  const phoneError = registrationPhoneError(input.phone);
+  if (phoneError) throw new Error(phoneError);
   await authenticatedApiRequest<{ ok?: boolean }>("/patient-auth/google/complete", session, {
     fullName: input.fullName.trim(),
     phone: input.phone.trim(),
@@ -1384,10 +1388,14 @@ function assertStrongPassword(password: string) {
 export async function requestPatientSignupCode(input: {
   email: string;
   fullName: string;
+  phone: string;
 }): Promise<SignupCodeStartResult> {
+  const phoneError = registrationPhoneError(input.phone);
+  if (phoneError) throw new Error(phoneError);
   const result = await publicApiRequest<SignupCodeStartResult>("/patient-auth/signup-code/start", {
     email: input.email.trim().toLowerCase(),
     fullName: input.fullName.trim(),
+    phone: input.phone.trim(),
   });
 
   if (!result?.challengeToken) {
@@ -1463,6 +1471,9 @@ export async function signUp(
   registrationToken = "",
 ): Promise<Session> {
   assertStrongPassword(password);
+  const phoneError = registrationPhoneError(phone);
+  if (phoneError) throw new Error(phoneError);
+  const contactNumber = phone.trim();
   const normalizedEmail = normalizeEmail(email);
   const result = await publicApiRequest<{
     email: string;
@@ -1475,11 +1486,10 @@ export async function signUp(
     email: normalizedEmail,
     fullName,
     password,
-    phone,
+    phone: contactNumber,
     registrationToken,
   });
   const now = new Date().toISOString();
-  const contactNumber = phone.trim();
   const phoneDigits = contactNumber.replace(/\D/g, "");
   const session = {
     email: result.email,
@@ -1487,7 +1497,10 @@ export async function signUp(
     refreshToken: result.refreshToken,
     uid: result.localId,
   };
-  await patch(`users/${session.uid}`, session.idToken, {
+  // The backend already writes the user and patient profile. These client
+  // mirrors are best-effort fallbacks; bound and parallelize them so a stalled
+  // Realtime Database request cannot strand the patient on PIN confirmation.
+  await Promise.allSettled([patch(`users/${session.uid}`, session.idToken, {
     accountStatus: "active",
     authProviderId: "password",
     email: session.email,
@@ -1502,8 +1515,7 @@ export async function signUp(
     phoneDigits,
     role: "patient",
     updatedAt: now,
-  });
-  await patch(`patientProfiles/${session.uid}`, session.idToken, {
+  }, SIGNUP_MIRROR_TIMEOUT_MS), patch(`patientProfiles/${session.uid}`, session.idToken, {
     contactNumber,
     contactPhone: contactNumber,
     email: session.email,
@@ -1514,8 +1526,7 @@ export async function signUp(
     phoneDigits,
     updatedAt: now,
     userId: session.uid,
-  });
-  await post("auditLogs", session.idToken, {
+  }, SIGNUP_MIRROR_TIMEOUT_MS), post("auditLogs", session.idToken, {
     action: "patient_account_created",
     actorEmail: session.email,
     actorId: session.uid,
@@ -1528,7 +1539,7 @@ export async function signUp(
     targetId: session.uid,
     targetType: "users",
     type: "patient_account_created",
-  });
+  }, SIGNUP_MIRROR_TIMEOUT_MS)]);
 
   return session;
 }
@@ -1598,11 +1609,12 @@ export async function patch<T>(
   path: string,
   idToken: string,
   value: Partial<T>,
+  timeoutMs = 0,
 ): Promise<T> {
   return jsonRequest<T>(databaseUrl(path, idToken), {
     body: JSON.stringify(value),
     method: "PATCH",
-  });
+  }, timeoutMs);
 }
 
 export async function removePath(path: string, idToken: string): Promise<null> {
@@ -1615,11 +1627,12 @@ export async function post<T>(
   path: string,
   idToken: string,
   value: Partial<T>,
+  timeoutMs = 0,
 ): Promise<{ name: string }> {
   return jsonRequest<{ name: string }>(databaseUrl(path, idToken), {
     body: JSON.stringify(value),
     method: "POST",
-  });
+  }, timeoutMs);
 }
 
 export async function loadCachedPatientData(session: Session): Promise<PatientData | null> {

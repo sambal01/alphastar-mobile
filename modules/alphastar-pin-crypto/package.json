@@ -1,0 +1,6 @@
+{
+  "name": "alphastar-pin-crypto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native background PBKDF2 for the AlphaStar device PIN"
+}

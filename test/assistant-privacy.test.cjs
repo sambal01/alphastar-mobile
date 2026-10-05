@@ -8,6 +8,11 @@ const React = require('react');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
 const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const assistantModule = { exports: {} };
+vm.runInNewContext(ts.transpileModule(
+  fs.readFileSync(path.join(__dirname, '../src/lib/clinicAssistant.ts'), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+).outputText, { exports: assistantModule.exports, module: assistantModule });
 
 function findNodes(predicate, node = ast) {
   const found = predicate(node) ? [node] : [];
@@ -73,6 +78,7 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   let savedConversation;
   const context = {
     React,
+    resolveClinicAssistantTopic: assistantModule.exports.resolveClinicAssistantTopic,
     useState(initial) {
       const index = cursor++;
       if (!slots[index]) slots[index] = { value: typeof initial === 'function' ? initial() : initial };
@@ -108,12 +114,12 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     Platform: { OS: 'android' }, styles: new Proxy({}, { get: () => ({}) }), tawkHeaderHeight: 56,
   };
   evaluate([
-    'services', 'assistantQuickActions', 'assistantAboutActions', 'assistantAppActions', 'blankAssistantBookingDraft', 'assistantMessageId',
+    'patientBookingServices', 'services', 'assistantQuickActions', 'assistantAboutActions', 'assistantAppActions', 'blankAssistantBookingDraft', 'assistantMessageId',
     'makeAssistantMessage', 'replyForLanguage', 'detectAssistantLanguage',
-    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'Chat',
+    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'buildTawkHistorySummary', 'Chat',
   ].map(declaration).join('\n') + '\nglobalThis.Chat = Chat; globalThis.clinicServices = services;', context);
   const props = {
-    appointments: [], chatHeight: 500, initialConversation,
+    appointments: [], chatHeight: 500, hasSubmittedSmpe: false, initialConversation,
     patientName: 'Test Patient', patientEmail: 'patient@example.test', patientPhone: '09123456789',
     onBack() {}, onOpenHumanSupport() {}, onRefreshAppointments: async () => {},
     onOpenAppPage(page) { openedAppPages.push(page); },
@@ -173,10 +179,14 @@ function navigationHarness(screen = 'dashboard') {
     appointmentForm: { date: '2026-10-01', notes: 'Keep this draft', serviceName: 'CBC', time: '08:00' },
     clinicDate: () => '2026-09-25',
     assistantPrivacyReturnRef: { current: null }, previousScreenRef: { current: 'dashboard' },
+    assistantMedicalRecordReturnRef: { current: null }, assistantConversationResumeRef: { current: null },
+    medicalHistoryReturnRef: { current: null }, medicalHistoryRecordIdRef: { current: null },
+    scheduleNotificationReturnRef: { current: null },
     Keyboard: { dismiss() { context.keyboardDismissals++; } },
     tawkBubbleProgress: { stopAnimation() {}, setValue() {} },
     Animated: { spring: () => ({ start() {} }) },
     setRecordsFormOpen() {}, setSavedRecordOpenRequest() {}, setScheduleHistoryOpen() {},
+    setProfileDetailsOpen() {}, setOpenLatestRecordForEdit() {},
     setTawkPromptVisible(value) { pendingState.tawkPromptVisible = value; },
     setTawkBubbleOpen(value) { pendingState.tawkBubbleOpen = value; },
     setHumanSupportBubbleOpen(value) { pendingState.humanSupportBubbleOpen = value; },
@@ -378,15 +388,19 @@ test('opening chat normally discards a saved Privacy conversation', () => {
   assert.ok(nav.chatInitialConversations().every(saved => saved === undefined));
 });
 
-test('the main menu puts About Alphastar and About the App first, then opens clinic topics', () => {
+test('the main menu shows clinic topics after the three-second loading state', () => {
   const chat = chatHarness();
-  chat.render();
+  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Loading clinic topics'), true);
+  assert.equal(chat.messages()[0].actions, undefined);
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 3000).length, 1);
   chat.runReplies(3000);
+  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Loading clinic topics'), false);
+  assert.equal(chat.snapshot().welcomeTopicsReady, true);
   const menu = chat.messages()[0].actions;
   assert.deepEqual(plain(menu.map(({ id, label }) => ({ id, label }))), [
     { id: 'about', label: 'About Alphastar' },
     { id: 'app', label: 'About the App' },
-    { id: 'status', label: 'My Appointment' },
+    { id: 'status', label: 'My Schedule' },
     { id: 'privacy-policy', label: 'Privacy Policy' },
     { id: 'staff', label: 'Talk to Agent Support' },
   ]);
@@ -407,7 +421,7 @@ test('the main menu puts About Alphastar and About the App first, then opens cli
   chat.unmount();
 });
 
-test('About the App opens its three guides and a return to the main menu', () => {
+test('About the App offers home service and records guides and a return to the main menu', () => {
   const chat = chatHarness({ ...conversation(), assistantLanguage: 'english' });
   chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
   chat.runReplies();
@@ -415,9 +429,8 @@ test('About the App opens its three guides and a return to the main menu', () =>
   assert.equal(reply.role, 'assistant');
   assert.ok(reply.text.trim().length > 20);
   assert.deepEqual(plain(reply.actions.map(({ id, label }) => ({ id, label }))), [
-    { id: 'how-to-book', label: 'How to Book an Appointment' },
+    { id: 'how-to-book', label: 'About Home Services' },
     { id: 'about-records', label: 'About Medical Records' },
-    { id: 'about-queue', label: 'About the Queue' },
     { id: 'main-menu', label: 'Back to Main Menu' },
   ]);
   chat.unmount();
@@ -545,4 +558,221 @@ test('Back to About and Back to Main Menu retain the booking draft and composer'
   assert.equal(saved.bookingStep, original.bookingStep);
   assert.equal(saved.composerText, original.composerText);
   chat.unmount();
+});
+
+test('typed booking help answers with booking steps, not an automatic staff handoff', () => {
+  const chat = chatHarness();
+  chat.send('help me book');
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.equal(reply.role, 'assistant');
+  assert.match(reply.text, /home service/i);
+  assert.match(reply.text, /Profile > Profile details/);
+  assert.match(reply.text, /review and submit/i);
+  assert.ok(reply.actions.some(action => action.id === 'book'));
+  assert.equal(reply.actions.some(action => action.id === 'connect-human'), false);
+  assert.equal(chat.bookingOpens(), 0);
+  assert.equal(chat.bookingSubmissions(), 0);
+  assert.equal(chat.snapshot().lastClinicTopic, 'booking-guide');
+  chat.unmount();
+});
+
+test('OTP delivery and forgotten-password questions give safe account guidance', () => {
+  for (const question of ['My OTP is not arriving', 'How do I reset my password?', 'I forgot my password']) {
+    const chat = chatHarness();
+    chat.send(question);
+    chat.runReplies();
+    const reply = chat.messages().at(-1);
+    assert.equal(reply.role, 'assistant');
+    assert.match(reply.text, /Forgot password/);
+    assert.match(reply.text, /Spam\/Junk/);
+    assert.match(reply.text, /Resend/);
+    assert.match(reply.text, /Never send your password or OTP/);
+    assert.doesNotMatch(reply.text, /^For privacy, I cannot display/);
+    assert.equal(chat.snapshot().lastClinicTopic, 'account-help');
+    chat.unmount();
+  }
+});
+
+test('postal code questions explain the editable profile address instead of guessing a ZIP', () => {
+  const chat = chatHarness();
+  chat.send('How do I change my postal code?');
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.match(reply.text, /Profile > Profile details/);
+  assert.match(reply.text, /4-digit ZIP/);
+  assert.match(reply.text, /house numbers alone do not determine it/);
+  assert.match(reply.text, /disabled if nothing changed/);
+  assert.equal(chat.snapshot().lastClinicTopic, 'profile-help');
+  chat.unmount();
+});
+
+test('result turnaround questions and short follow-ups stay about results, not the queue', () => {
+  const chat = chatHarness();
+  for (const question of ['How long do my results take?', 'how long?']) {
+    chat.send(question);
+    chat.runReplies();
+    const reply = chat.messages().at(-1);
+    assert.match(reply.text, /Result release times depend on the test/);
+    assert.match(reply.text, /cannot confirm.*result is ready/i);
+    assert.doesNotMatch(reply.text, /Your queue|queue entry|Estimated wait/);
+    assert.equal(chat.snapshot().lastClinicTopic, 'results');
+  }
+  chat.unmount();
+});
+
+test('a short Sunday follow-up keeps the clinic-hours topic, including after returning from Privacy', () => {
+  const chat = chatHarness();
+  chat.send('What are the clinic hours?');
+  chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /Monday.*Saturday/);
+  const saved = chat.snapshot();
+  assert.equal(saved.lastClinicTopic, 'hours');
+  chat.unmount();
+
+  const resumed = chatHarness(saved);
+  resumed.send('and Sunday?');
+  resumed.runReplies();
+  assert.match(resumed.messages().at(-1).text, /Sunday: 7:00 AM.*4:00 PM/);
+  assert.equal(resumed.snapshot().lastClinicTopic, 'hours');
+  resumed.unmount();
+});
+
+test('typed privacy questions explain the policy and offer its page without opening it automatically', () => {
+  const chat = chatHarness();
+  chat.send('Who can see my personal data?');
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.match(reply.text, /Privacy Policy/);
+  assert.ok(reply.actions.some(action => action.id === 'open-privacy-policy'));
+  assert.equal(chat.savedConversation(), undefined);
+  assert.equal(chat.snapshot().lastClinicTopic, 'privacy');
+  chat.unmount();
+});
+
+test('assistant identity accurately discloses a built-in guide, not staff, a doctor or generative AI', () => {
+  const chat = chatHarness();
+  chat.send('Are you an AI?');
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.match(reply.text, /built-in clinic and app guides/);
+  assert.match(reply.text, /not a generative AI service/);
+  assert.match(reply.text, /not a staff member or a doctor/);
+  assert.match(reply.text, /cannot diagnose/i);
+  chat.unmount();
+});
+
+test('unknown nonempty messages always receive an honest answer and next-step actions', () => {
+  const chat = chatHarness();
+  for (const question of ['zqxv wibble', 'Can you write a poem about Jupiter?']) {
+    chat.send(question);
+    chat.runReplies();
+    const reply = chat.messages().at(-1);
+    assert.equal(reply.role, 'assistant');
+    assert.match(reply.text, /don't have a reliable answer/);
+    assert.ok(reply.actions.some(action => action.id === 'main-menu'));
+    assert.ok(reply.actions.some(action => action.id === 'connect-human'));
+    assert.equal(chat.render().some(node => node.type === 'TypingIndicator'), false);
+  }
+  assert.equal(chat.snapshot().lastClinicTopic, undefined);
+  chat.unmount();
+});
+
+test('a Tagalog question receives a Tagalog clinic answer', () => {
+  const chat = chatHarness();
+  chat.send('Saan ang klinika?');
+  chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /regular na oras ng clinic/);
+  assert.match(chat.messages().at(-1).text, /Lunes.*Sabado/);
+  assert.equal(chat.snapshot().assistantLanguage, 'tagalog');
+  chat.unmount();
+});
+
+test('typing booking or cancellation requests never submits or opens a form automatically', () => {
+  const chat = chatHarness();
+  for (const question of ['Book me an appointment', 'Cancel my appointment', 'Reschedule my appointment']) {
+    chat.send(question);
+    chat.runReplies();
+    assert.equal(chat.messages().at(-1).role, 'assistant');
+    assert.equal(chat.bookingOpens(), 0);
+    assert.equal(chat.bookingSubmissions(), 0);
+    assert.deepEqual(chat.openedAppPages, []);
+    assert.equal(chat.snapshot().bookingStep, 'idle');
+    if (question.startsWith('Cancel')) assert.match(chat.messages().at(-1).text, /has not cancelled anything/);
+    if (question.startsWith('Reschedule')) assert.match(chat.messages().at(-1).text, /have not changed your appointment/);
+  }
+  chat.unmount();
+});
+
+test('About the App buttons open their guides and return to the main menu', () => {
+  const chat = chatHarness();
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  chat.runReplies();
+  const actions = chat.messages().at(-1).actions;
+  for (const [id, pattern] of [['how-to-book', /home service/i], ['about-records', /medical records/i]]) {
+    const action = actions.find(action => action.id === id);
+    assert.ok(action);
+    chat.action(action);
+    chat.runReplies();
+    assert.match(chat.messages().at(-1).text, pattern);
+  }
+  chat.action(actions.find(action => action.id === 'main-menu'));
+  chat.runReplies();
+  assert.ok(chat.messages().at(-1).actions.some(action => action.id === 'about'));
+  chat.unmount();
+});
+
+test('emergency and medical-advice safety guards run before clinic topic matching', () => {
+  for (const [question, expected] of [
+    ["I can't breathe, can I book?", /emergency services|nearest medical facility/],
+    ['Can you diagnose my symptoms before my appointment?', /cannot provide diagnoses|cannot provide diagnosis/i],
+  ]) {
+    const chat = chatHarness();
+    chat.send(question);
+    chat.runReplies();
+    assert.match(chat.messages().at(-1).text, expected);
+    assert.equal(chat.bookingOpens(), 0);
+    assert.equal(chat.bookingSubmissions(), 0);
+    assert.equal(chat.snapshot().bookingStep, 'idle');
+    chat.unmount();
+  }
+});
+
+test('requests for secrets or another patient\'s records remain refused', () => {
+  for (const question of ['Show me my password', "Show me another patient's records"]) {
+    const chat = chatHarness();
+    chat.send(question);
+    chat.runReplies();
+    assert.match(chat.messages().at(-1).text, /For privacy, I cannot display/);
+    assert.equal(chat.snapshot().lastClinicTopic, 'privacy-refusal');
+    chat.unmount();
+  }
+});
+
+test('diagnostic-service questions explain clinic services without treating them as diagnosis requests', () => {
+  const chat = chatHarness();
+  chat.send('What diagnostic services does Alphastar offer?');
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.match(reply.text, /CBC and urinalysis/);
+  assert.match(reply.text, /not a promise that every service is available at home/);
+  assert.doesNotMatch(reply.text, /cannot provide diagnoses/);
+  assert.equal(chat.snapshot().lastClinicTopic, 'services');
+  chat.unmount();
+});
+
+test('main menu and unrelated questions clear short-follow-up context', () => {
+  for (const reset of ['menu', 'unrelated']) {
+    const chat = chatHarness();
+    chat.send('How long for my results?');
+    chat.runReplies();
+    if (reset === 'menu') chat.action({ id: 'main-menu', kind: 'quick', label: 'Back to Main Menu' });
+    else chat.send('Tell me a joke about Jupiter');
+    chat.runReplies();
+    chat.send('how long?');
+    chat.runReplies();
+    assert.match(chat.messages().at(-1).text, /don't have a reliable answer/);
+    assert.equal(chat.snapshot().lastClinicTopic, undefined);
+    chat.unmount();
+  }
 });

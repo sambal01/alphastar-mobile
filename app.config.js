@@ -6,6 +6,8 @@ const googleIosUrlScheme = String(
 const plugins = [...(baseConfig.plugins || [])];
 
 plugins.push("./plugins/with-android-cxx-runtime");
+plugins.push("./plugins/with-android-password-mask");
+plugins.push("expo-secure-store");
 
 if (googleIosUrlScheme) {
   if (!googleIosUrlScheme.startsWith("com.googleusercontent.apps.")) {

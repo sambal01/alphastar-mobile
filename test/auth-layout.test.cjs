@@ -40,6 +40,10 @@ function authScroll(authMode, height = 800) {
     (${opening.getText(ast).slice(0, -1)}/>);`, {
     React, ScrollView: 'ScrollView', authMode, resetStep: 'email',
     Dimensions: { get: () => ({ width: 360, height }) },
+    authKeyboard: {
+      scrollRef: { current: null },
+      onFocus() {}, onBlur() {}, keepFocusedVisible() {}, onScroll() {},
+    },
   });
   return { props: element.props, style: Object.assign({}, ...element.props.contentContainerStyle.filter(Boolean)) };
 }

@@ -19,6 +19,7 @@
     "android": {
       "package": "com.alphastar.mobile",
       "versionCode": 2,
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "INTERNET"
       ],

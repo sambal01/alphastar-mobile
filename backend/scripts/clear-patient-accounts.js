@@ -5,6 +5,7 @@ const dotenv = require("dotenv");
 const { cert, initializeApp, deleteApp } = require("firebase-admin/app");
 const { getDatabase } = require("firebase-admin/database");
 const { getAuth } = require("firebase-admin/auth");
+const { findStaffAccount, hasStaffRole } = require("../src/patient-auth-access");
 
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env"), override: false });
@@ -19,6 +20,7 @@ const projectId =
   process.env.FIREBASE_PROJECT_ID ||
   process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ||
   "";
+const localStorePath = path.resolve(__dirname, "..", process.env.ALPHASTAR_DATA_FILE || "./data/local-store.json");
 
 function normalizeEmail(email = "") {
   return String(email || "").trim().toLowerCase();
@@ -34,7 +36,10 @@ function initFirebaseAdmin() {
   const credential = serviceAccountJson
     ? cert(JSON.parse(serviceAccountJson))
     : serviceAccountPath
-      ? cert(require(path.resolve(serviceAccountPath)))
+      ? cert(JSON.parse(fs.readFileSync(
+          fs.existsSync(path.resolve(serviceAccountPath))
+            ? path.resolve(serviceAccountPath)
+            : path.resolve(__dirname, "..", serviceAccountPath), "utf8")))
       : null;
 
   if (!credential) {
@@ -57,8 +62,8 @@ function initFirebaseAdmin() {
 function rows(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
   return Object.entries(value).map(([id, record]) => ({
-    id,
     ...(record && typeof record === "object" ? record : {}),
+    id,
   }));
 }
 
@@ -70,14 +75,17 @@ async function main() {
   const app = initFirebaseAdmin();
   const db = getDatabase(app);
 
-  const [usersSnapshot, profilesSnapshot, registrySnapshot] = await Promise.all([
+  const [usersSnapshot, profilesSnapshot, registrySnapshot, staffSnapshot] = await Promise.all([
     db.ref("users").once("value"),
     db.ref("patientProfiles").once("value"),
     db.ref("emailRegistry").once("value"),
+    db.ref("staff").once("value"),
   ]);
 
-  const users = rows(usersSnapshot.val());
-  const profiles = rows(profilesSnapshot.val());
+  const localStore = fs.existsSync(localStorePath) ? JSON.parse(fs.readFileSync(localStorePath, "utf8")) : {};
+  const remoteCollections = { users: usersSnapshot.val(), staff: staffSnapshot.val() };
+  const users = rows({ ...localStore.users, ...usersSnapshot.val() });
+  const profiles = rows({ ...localStore.patientProfiles, ...profilesSnapshot.val() });
   const registry = rows(registrySnapshot.val());
   const usersByUid = new Map(users.map((user) => [user.id, user]));
   const patientUids = new Set();
@@ -94,11 +102,26 @@ async function main() {
     }
   }
 
+  const authRecords = {};
+  let protectedCount = 0;
+  for (const uid of patientUids) {
+    let authUser;
+    try { authUser = await getAuth(app).getUser(uid); }
+    catch (error) { if (error.code !== "auth/user-not-found") throw error; }
+    const email = authUser?.email || usersByUid.get(uid)?.email || profiles.find(p => (p.userId || p.id) === uid)?.email || "";
+    if (hasStaffRole(authUser?.customClaims) || findStaffAccount(remoteCollections, email, uid) || findStaffAccount(localStore, email, uid)) {
+      patientUids.delete(uid);
+      protectedCount += 1;
+    } else if (authUser) {
+      authRecords[uid] = { uid, email: authUser.email, displayName: authUser.displayName || "", providerData: authUser.providerData };
+    }
+  }
+
   const patientList = Array.from(patientUids).sort().map((uid) => {
     const user = usersByUid.get(uid) || {};
     const profile = profiles.find((item) => (item.userId || item.id) === uid) || {};
     return {
-      email: user.email || profile.email || "",
+      email: authRecords[uid]?.email || user.email || profile.email || "",
       name: user.fullName || user.name || profile.fullName || profile.name || "Patient",
       uid,
     };
@@ -107,6 +130,7 @@ async function main() {
   console.log(`Project: ${projectId || "(not configured)"}`);
   console.log(`Realtime Database: ${databaseURL}`);
   console.log(`Patient accounts found: ${patientList.length}`);
+  console.log(`Staff-linked candidates protected: ${protectedCount}`);
   for (const patient of patientList.slice(0, 50)) {
     console.log(`- ${patient.uid} | ${patient.email || "no-email"} | ${patient.name}`);
   }
@@ -159,7 +183,18 @@ async function main() {
     }
   }
 
-  await db.ref().update(updates);
+  const remoteBefore = {};
+  for (const collection of new Set(Object.keys(updates).map(key => key.split("/")[0]))) {
+    const snapshot = await db.ref(collection).once("value");
+    const values = snapshot.val() || {};
+    for (const key of Object.keys(updates).filter(key => key.startsWith(`${collection}/`))) {
+      remoteBefore[key] = values[key.slice(collection.length + 1)] ?? null;
+    }
+  }
+  const backupPath = path.resolve(__dirname, "../data", `patient-account-backup-${Date.now()}.json`);
+  fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+  fs.writeFileSync(backupPath, JSON.stringify({ projectId, databaseURL, remoteBefore, localStorePath, localBefore: localStore, authRecords }, null, 2));
+  console.log(`Account/profile backup saved: ${backupPath}`);
 
   let deletedAuthCount = 0;
   for (const uid of patientUids) {
@@ -168,15 +203,32 @@ async function main() {
       deletedAuthCount += 1;
     } catch (error) {
       if (error?.code !== "auth/user-not-found") {
-        console.warn(`Unable to delete Auth user ${uid}: ${error.message}`);
+        throw new Error(`Unable to delete Auth user ${uid}; stopping cleanup: ${error.message}`);
       }
     }
+  }
+
+  await db.ref().update(updates);
+  if (fs.existsSync(localStorePath)) {
+    const current = JSON.parse(fs.readFileSync(localStorePath, "utf8"));
+    const emails = new Set(patientList.map(patient => normalizeEmail(patient.email)).filter(Boolean));
+    const emailKeys = new Set([...emails].map(emailRegistryKey));
+    for (const collection of ["users", "patientProfiles", "profiles", "emailRegistry", "authChallenges", "registrationTokens", "passwordResetLinks"]) {
+      for (const [key, row] of Object.entries(current[collection] || {})) {
+        if (findStaffAccount(current, row?.email || "", row?.uid || row?.userId || key)) continue;
+        if (patientUids.has(key) || patientUids.has(row?.uid) || patientUids.has(row?.userId) || emails.has(normalizeEmail(row?.email)) || (collection === "emailRegistry" && emailKeys.has(key))) {
+          delete current[collection][key];
+        }
+      }
+    }
+    fs.writeFileSync(localStorePath, JSON.stringify(current, null, 2));
   }
 
   console.log("");
   console.log(`Deleted Realtime Database patient entries: ${patientUids.size}`);
   console.log(`Deleted Firebase Auth patient users: ${deletedAuthCount}`);
   console.log("Admin/staff accounts were not deleted.");
+  console.log("Local backend registrations were cleared. Any separately hosted backend cache must also be checked.");
   await deleteApp(app);
 }
 

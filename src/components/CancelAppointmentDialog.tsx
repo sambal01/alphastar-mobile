@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { cardSurface, colors } from "../theme/layout";
 import { typography } from "../theme/typography";
+import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 
 const reasons = ["Schedule conflict", "Not feeling well", "Booked by mistake", "Changed my mind", "Other — please specify"];
 
@@ -15,6 +16,7 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
   const [error, setError] = useState("");
   const submitting = useRef(false);
   const other = selected === reasons[4];
+  const formKeyboard = useKeyboardFormScroll(`cancel:${other}`);
   const reason = other ? details.trim() : selected;
   async function submit() {
     if (submitting.current || !reason) return;
@@ -34,7 +36,9 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
   return <Modal transparent animationType="fade" onRequestClose={() => { if (!submitting.current) onClose(); }}>
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.overlay}>
       <View style={styles.card}>
-        <ScrollView keyboardShouldPersistTaps="handled">
+        <ScrollView ref={formKeyboard.scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          onFocus={formKeyboard.onFocus} onBlur={formKeyboard.onBlur} onLayout={formKeyboard.keepFocusedVisible}
+          onContentSizeChange={formKeyboard.keepFocusedVisible} onScroll={formKeyboard.onScroll} scrollEventThrottle={16}>
           <Text accessibilityRole="header" style={styles.title}>Cancel Appointment</Text>
           <Text style={styles.question}>Why are you cancelling your appointment?</Text>
           {reasons.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: selected === option, disabled: busy }} disabled={busy} onPress={() => setSelected(option)} style={[styles.option, selected === option && styles.selected]}>

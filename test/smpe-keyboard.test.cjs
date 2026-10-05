@@ -14,6 +14,7 @@ function runtime() {
   const slots = [], effects = [], timers = new Map(), listeners = new Map();
   const measurements = [], scrolls = [];
   let cursor = 0, now = 0, timerId = 0;
+  let nativeFocusedInput = null;
   const sameDependencies = (left, right) => left?.length === right.length
     && right.every((value, index) => Object.is(value, left[index]));
   const react = {
@@ -43,7 +44,7 @@ function runtime() {
     require(name) {
       if (name === 'react') return react;
       assert.equal(name, 'react-native');
-      return { Keyboard: { addListener(name, callback) {
+      return { TextInput: { State: { currentlyFocusedInput: () => nativeFocusedInput } }, Keyboard: { addListener(name, callback) {
         const callbacks = listeners.get(name) || new Set();
         callbacks.add(callback);
         listeners.set(name, callbacks);
@@ -82,6 +83,7 @@ function runtime() {
     keyboard(name, screenY = 500) {
       listeners.get(name)?.forEach(callback => callback({ endCoordinates: { screenY } }));
     },
+    nativeFocus(input) { nativeFocusedInput = input; r.hook.onFocus(); },
     field(top = 450, height = 64) {
       return {
         top, height, focused: true,
@@ -141,6 +143,25 @@ test('focus waits for layout, coalesces repeated requests, and uses the current 
   r.advance(1);
   r.measureAll();
   assert.deepEqual(r.scrolls, [{ y: 238, animated: true }]);
+});
+
+test('a bubbled password-field focus scrolls above the keyboard, including a field switch while it stays open', () => {
+  const r = runtime(), password = r.field(580), confirmPassword = r.field(660);
+  r.scroll.height = 700;
+  r.nativeFocus(password);
+  r.keyboard('keyboardDidShow', 500);
+  r.advance(); r.measureAll();
+  assert.deepEqual(r.scrolls, [{ y: 168, animated: true }]);
+  password.focused = false;
+  r.nativeFocus(confirmPassword);
+  r.hook.onBlur(); // A late blur from the previous field must not cancel this focus.
+  r.advance(); r.measureAll();
+  assert.deepEqual(r.scrolls.at(-1), { y: 248, animated: true });
+  confirmPassword.focused = false;
+  r.hook.onBlur();
+  r.keyboard('keyboardDidChangeFrame', 450);
+  r.advance();
+  assert.equal(r.measurements.length, 0);
 });
 
 test('keyboard show and frame events remeasure the focused input after native resize', () => {

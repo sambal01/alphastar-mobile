@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["AlphastarPinCryptoModule"] },
+  "android": { "modules": ["com.alphastar.pincrypto.AlphastarPinCryptoModule"] }
+}

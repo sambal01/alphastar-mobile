@@ -7,7 +7,8 @@ const ts = require('typescript');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
 const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ['startGoogleSignIn', 'clearGoogleSignInSession', 'logoutPatient', 'finishPatientSignIn'];
+const names = ['startGoogleSignIn', 'clearGoogleSignInSession', 'logoutPatient', 'finishPatientSignIn',
+  'activatePatientSession', 'submitPatientPin', 'completePatientPin'];
 const functions = new Map();
 function visit(node) {
   if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
@@ -23,7 +24,7 @@ const compiled = ts.transpileModule(`${[...functions.values()].join('\n')}\n({${
 
 function runtime(options = {}) {
   const events = [];
-  const state = { error: '', session: null, loading: false, googleAuthLoading: false };
+  const state = { error: '', session: null, loading: false, googleAuthLoading: false, googlePickerOpen: false };
   const storage = new Map();
   const mock = { cachedAccount: 'previous-account', choices: ['patient-a', 'patient-b'], ...options };
   const googleModule = {
@@ -58,6 +59,15 @@ function runtime(options = {}) {
     googleSignInPendingRef: { current: false },
     logoutPendingRef: { current: false },
     sessionRef: { current: null },
+    authGenerationRef: { current: 0 },
+    pinRecoveryUidRef: { current: null },
+    pinCreatedSessionRef: { current: null },
+    pinSubmissionRef: { current: false },
+    pinGateRef: { current: null },
+    lastPatientActivityRef: { current: 0 },
+    patientPin: { has: async () => true, verify: async () => {} },
+    showPinGate: value => { context.pinGateRef.current = value; state.pinGate = value; },
+    setPinSuccess() {}, setLoginForm() {},
     googleSignInConfig: { webClientId: 'web-client-id' },
     googleSignInBuildRequiredMessage: 'Native Google sign-in is unavailable',
     getNativeGoogleSignIn: () => {
@@ -69,6 +79,7 @@ function runtime(options = {}) {
       return { session: { uid: token, email: `${token}@example.test` } };
     },
     saveAuthSession: async session => storage.set('session', session),
+    enqueueAuthStorage: task => task(),
     clearAuthSession: async () => { events.push('clear-session'); storage.delete('session'); },
     loadCachedPatientData: async () => null,
     patientDataCacheKey: uid => `patient:${uid}`,
@@ -77,6 +88,7 @@ function runtime(options = {}) {
     setSession: value => { state.session = value; },
     setLoading: value => { state.loading = value; },
     setGoogleAuthLoading: value => { state.googleAuthLoading = value; },
+    setGooglePickerOpen: value => { state.googlePickerOpen = value; },
     friendlyErrorMessage: error => error.message,
     refreshCoordinator: { invalidate: () => events.push('invalidate-refresh') },
     Keyboard: { dismiss() {} },
@@ -103,6 +115,9 @@ function runtime(options = {}) {
 test('logout and the next Google button press let the patient select a different account', async () => {
   const r = runtime();
   await r.startGoogleSignIn();
+  assert.equal(r.state.session, null);
+  assert.equal(r.state.pinGate.session.uid, 'patient-a');
+  await r.submitPatientPin('123456');
   assert.equal(r.state.session.uid, 'patient-a');
   r.storage.set('patient:patient-a', { privateRecord: true });
 
@@ -113,6 +128,9 @@ test('logout and the next Google button press let the patient select a different
   assert.equal(r.storage.has('patient:patient-a'), false);
 
   await r.startGoogleSignIn();
+  assert.equal(r.state.session, null);
+  assert.equal(r.state.pinGate.session.uid, 'patient-b');
+  await r.submitPatientPin('123456');
   assert.equal(r.state.session.uid, 'patient-b');
   assert.deepEqual(r.events.filter(event => event.startsWith('backend:')), ['backend:patient-a', 'backend:patient-b']);
   assert.equal(r.events.filter(event => event === 'choose-account').length, 2);
@@ -128,12 +146,22 @@ test('both native cancellation formats leave the patient logged out and allow an
     assert.equal(r.state.error, '');
     assert.equal(r.state.loading, false);
     assert.equal(r.state.googleAuthLoading, false);
+    assert.equal(r.state.googlePickerOpen, false);
     assert.equal(r.context.googleSignInPendingRef.current, false);
     r.mock.cancelled = false;
     r.mock.signInError = null;
     await r.startGoogleSignIn();
-    assert.equal(r.state.session.uid, 'patient-a');
+    assert.equal(r.state.pinGate.session.uid, 'patient-a');
+    assert.equal(r.state.session, null);
   }
+});
+
+test('Google chooser suppresses the logo privacy cover only during the public login flow', async () => {
+  const r = runtime();
+  await r.startGoogleSignIn();
+  assert.equal(r.state.googlePickerOpen, false);
+  assert.match(source, /privacyCovered\s*&&\s*Platform\.OS\s*!==\s*"web"\s*&&\s*!googlePickerOpen/);
+  assert.match(functions.get('startGoogleSignIn'), /setGooglePickerOpen\(true\)[\s\S]*GoogleSignin\.signIn\(\)[\s\S]*setGooglePickerOpen\(false\)/);
 });
 
 test('a failed Google session reset does not silently sign in the previous account', async () => {
@@ -146,7 +174,8 @@ test('a failed Google session reset does not silently sign in the previous accou
   assert.equal(r.context.googleSignInPendingRef.current, false);
   r.mock.signOutError = null;
   await r.startGoogleSignIn();
-  assert.equal(r.state.session.uid, 'patient-a');
+  assert.equal(r.state.pinGate.session.uid, 'patient-a');
+  assert.equal(r.state.session, null);
 });
 
 test('rapid taps before React updates its loading state open only one account picker', async () => {
@@ -177,7 +206,8 @@ test('Google login waits for logout cleanup to finish before allowing a new atte
   await logout;
   r.googleModule.GoogleSignin.signOut = signOut;
   await r.startGoogleSignIn();
-  assert.equal(r.state.session.uid, 'patient-b');
+  assert.equal(r.state.pinGate.session.uid, 'patient-b');
+  assert.equal(r.state.session, null);
 });
 
 test('missing native support or a Google cleanup error still clears the local patient session and records', async () => {
