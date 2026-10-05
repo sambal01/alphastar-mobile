@@ -9,6 +9,7 @@ const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
 const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
+const { registrationPhoneError } = require("./registration-phone");
 const { applicationDefault, cert, getApp, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
@@ -2323,6 +2324,21 @@ function isFirebaseEmailNotFound(error) {
   );
 }
 
+async function patientAuthEmailMissing(email, signInError) {
+  if (isFirebaseEmailNotFound(signInError)) return true;
+  const appInstance = firebaseAdminApp();
+  if (!appInstance) return false;
+
+  try {
+    await getAuth(appInstance).getUserByEmail(normalizeEmail(email));
+    return false;
+  } catch (lookupError) {
+    // Firebase may hide an unknown email behind INVALID_LOGIN_CREDENTIALS.
+    // If Admin cannot check, keep the generic credential error.
+    return isFirebaseEmailNotFound(lookupError);
+  }
+}
+
 function passwordResetEmailNotRegisteredError(audience = "patient") {
   const error = new Error(
     audience === "staff"
@@ -2549,6 +2565,40 @@ function databaseAccountFromCollections(
 
 function localDatabaseAccount(email, audience = "patient", options = {}) {
   return databaseAccountFromCollections(readStore(), email, audience, "local", options);
+}
+
+function localPatientUidsForEmail(store, email, exceptUid = "") {
+  const uids = new Set();
+  for (const collection of ["users", "patientProfiles", "profiles"]) {
+    for (const [key, row] of Object.entries(store?.[collection] || {})) {
+      if (!recordHasEmail(row, email)) continue;
+      const uid = String(row?.uid || row?.userId || key);
+      if (uid && uid !== exceptUid) uids.add(uid);
+    }
+  }
+  const registryUid = String(store?.emailRegistry?.[emailRegistryKey(email)]?.uid || "");
+  if (registryUid && registryUid !== exceptUid) uids.add(registryUid);
+  return [...uids];
+}
+
+function removeConfirmedOrphanLocalPatients(email, orphanUids = []) {
+  if (!orphanUids.length) return;
+  const store = readStore();
+  const confirmed = new Set(orphanUids.map(String));
+  for (const uid of confirmed) {
+    if (findStaffAccount(store, email, uid)) throw staffAccountError();
+  }
+  for (const collection of ["users", "patientProfiles", "profiles"]) {
+    for (const [key, row] of Object.entries(store[collection] || {})) {
+      const uid = String(row?.uid || row?.userId || key);
+      if (confirmed.has(uid) && recordHasEmail(row, email)) delete store[collection][key];
+    }
+  }
+  const registryKey = emailRegistryKey(email);
+  if (confirmed.has(String(store.emailRegistry?.[registryKey]?.uid || ""))) {
+    delete store.emailRegistry[registryKey];
+  }
+  writeStore(store);
 }
 
 function realtimeUrl(pathName, idToken = "") {
@@ -2803,7 +2853,85 @@ async function adminDatabaseAccount(email, audience = "patient", options = {}) {
 
 async function registeredDatabaseAccount(email, audience = "patient", options = {}) {
   const localAccount = localDatabaseAccount(email, audience, options);
-  if (localAccount && localAccount.collection !== "emailRegistry") {
+  if (localAccount && (localAccount.collection !== "emailRegistry" || options.confirmStaleLocalPatient)) {
+    if (audience === "patient" && options.confirmStaleLocalPatient) {
+      const appInstance = firebaseAdminApp();
+      if (!appInstance || !firebaseDatabaseUrl) return localAccount;
+
+      const unavailable = () => Object.assign(
+        new Error("Account registration is temporarily unavailable. Please try again shortly."),
+        { status: 503, code: "PATIENT_SIGNUP_ACCOUNT_CHECK_UNAVAILABLE" },
+      );
+      const localStore = readStore();
+      if (findStaffAccount(localStore, email, localAccount.uid)) return localAccount;
+
+      const auth = getAuth(appInstance);
+      const currentUid = String(options.currentPatientUid || "").trim();
+      let emailAuthUser = null;
+
+      try {
+        emailAuthUser = await auth.getUserByEmail(normalizeEmail(email));
+      } catch (error) {
+        if (!isFirebaseEmailNotFound(error)) throw unavailable();
+      }
+      if (currentUid ? String(emailAuthUser?.uid || "") !== currentUid : emailAuthUser) {
+        return localAccount;
+      }
+
+      const orphanUids = localPatientUidsForEmail(localStore, email, currentUid);
+      for (const uid of orphanUids) {
+        if (findStaffAccount(localStore, email, uid)) return localAccount;
+        try {
+          await auth.getUser(uid);
+          return localAccount;
+        } catch (error) {
+          if (!isFirebaseEmailNotFound(error)) throw unavailable();
+        }
+      }
+      if (currentUid && !orphanUids.length && String(localAccount.uid || "") === currentUid) {
+        return localAccount;
+      }
+
+      let remoteCollections;
+      try {
+        const database = getDatabase(appInstance);
+        const [users, patientProfiles, profiles, staff, emailRegistry] = await Promise.all([
+          database.ref("users").get(),
+          database.ref("patientProfiles").get(),
+          database.ref("profiles").get(),
+          database.ref("staff").get(),
+          database.ref("emailRegistry").get(),
+        ]);
+        remoteCollections = {
+          users: users.val(),
+          patientProfiles: patientProfiles.val(),
+          profiles: profiles.val(),
+          staff: staff.val(),
+          emailRegistry: emailRegistry.val(),
+        };
+      } catch {
+        throw unavailable();
+      }
+
+      if (findStaffAccount(remoteCollections, email, localAccount.uid) ||
+          orphanUids.some((uid) => findStaffAccount(remoteCollections, email, uid))) {
+        return localAccount;
+      }
+      const remoteAccount = databaseAccountFromCollections(
+        remoteCollections,
+        email,
+        "patient",
+        "firebase",
+        { includePatientRegistry: true },
+      );
+      if (remoteAccount?.uid && (!currentUid || String(remoteAccount.uid) !== currentUid)) {
+        return remoteAccount;
+      }
+      if (Array.isArray(options.confirmedOrphanUids)) {
+        options.confirmedOrphanUids.push(...orphanUids);
+      }
+      return remoteAccount;
+    }
     return localAccount;
   }
 
@@ -3171,31 +3299,39 @@ app.get("/api/patient-support/tawk-identity", async (req, res) => {
 app.post("/api/auth/account-status", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const audience = String(req.body.audience || "staff").toLowerCase();
-  const account = await registeredDatabaseAccount(email, audience);
-  const role = String(account?.role || "").toLowerCase();
+  try {
+    const account = await registeredDatabaseAccount(
+      email,
+      audience,
+      audience === "patient" ? { confirmStaleLocalPatient: true } : {},
+    );
+    const role = String(account?.role || "").toLowerCase();
 
-  if (!account) {
-    return res.status(404).json({
-      active: false,
-      error:
-        audience === "patient"
-          ? "Your email is not registered. This account does not exist in the Alphastar mobile app."
-          : "This email is not registered in the Alphastar desktop system.",
-      exists: false,
-      role: null,
-    });
+    if (!account) {
+      return res.status(404).json({
+        active: false,
+        error:
+          audience === "patient"
+            ? "Your email is not registered. This account does not exist in the Alphastar mobile app."
+            : "This email is not registered in the Alphastar desktop system.",
+        exists: false,
+        role: null,
+      });
+    }
+
+    if (audience === "staff" && !isStaffRole(role)) {
+      return res.status(403).json({
+        active: false,
+        error: "This account is not authorized for the Alphastar desktop system.",
+        exists: true,
+        role,
+      });
+    }
+
+    res.json({ active: true, exists: true, role: role || null });
+  } catch (error) {
+    sendError(res, error);
   }
-
-  if (audience === "staff" && !isStaffRole(role)) {
-    return res.status(403).json({
-      active: false,
-      error: "This account is not authorized for the Alphastar desktop system.",
-      exists: true,
-      role,
-    });
-  }
-
-  res.json({ active: true, exists: true, role: role || null });
 });
 
 app.post("/api/patient-auth/google/sign-in", async (req, res) => {
@@ -3215,8 +3351,13 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
     }
 
     const access = await verifyPatientLogin(result);
+    const confirmedOrphanUids = [];
     const [patientAccount, remoteProfile] = await Promise.all([
-      registeredDatabaseAccount(email, "patient"),
+      registeredDatabaseAccount(email, "patient", {
+        confirmStaleLocalPatient: true,
+        currentPatientUid: uid,
+        confirmedOrphanUids,
+      }),
       realtimeGet(`patientProfiles/${uid}`, result.idToken).catch(() => null),
     ]);
     const remoteUser = access.user;
@@ -3268,6 +3409,7 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
     }
 
     await claimDatabaseEmailRegistry(email, uid, result.idToken);
+    removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
     claimLocalEmailRegistry(email, uid);
     const saved = saveLocalPatientAccount({
       authProviderId: "google.com",
@@ -3306,16 +3448,16 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
   const body = requestBody(req);
   const idToken = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
   const fullName = sanitizePlainText(body.fullName || "", 120);
-  const phone = sanitizePlainText(body.phone || "", 40);
-  const phoneDigits = phone.replace(/\D/g, "");
+  const phoneError = registrationPhoneError(body.phone);
   if (!idToken) {
     return res.status(401).json({ error: "Your Google sign-in expired. Please sign in again.", ok: false });
   }
-  if (!fullName || fullName.toLowerCase() === "patient" || !phone) {
-    return res.status(400).json({ error: "Full name and phone number are required to finish your patient account.", ok: false });
+  if (phoneError) {
+    return res.status(400).json({ error: phoneError, ok: false });
   }
-  if (phoneDigits.length < 10 || phoneDigits.length > 13) {
-    return res.status(400).json({ error: "Enter a valid phone number for your patient account.", ok: false });
+  const phone = body.phone.trim();
+  if (!fullName || fullName.toLowerCase() === "patient") {
+    return res.status(400).json({ error: "Enter your full name to finish your patient account.", ok: false });
   }
 
   try {
@@ -3323,7 +3465,12 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
     const email = normalizeEmail(user.email);
     const uid = String(user.localId);
     const access = await verifyPatientLogin({ email, localId: uid, idToken });
-    const patientAccount = await registeredDatabaseAccount(email, "patient");
+    const confirmedOrphanUids = [];
+    const patientAccount = await registeredDatabaseAccount(email, "patient", {
+      confirmStaleLocalPatient: true,
+      currentPatientUid: uid,
+      confirmedOrphanUids,
+    });
     const remoteUser = access.user;
     if (patientAccount?.uid && String(patientAccount.uid) !== uid) {
       throw duplicateEmailError();
@@ -3339,6 +3486,7 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
     }
 
     await claimDatabaseEmailRegistry(email, uid, idToken);
+    removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
     claimLocalEmailRegistry(email, uid);
     const saved = saveLocalPatientAccount({
       authProviderId: "google.com",
@@ -3353,6 +3501,17 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
       throw error;
     }
 
+    // The mobile app completes this profile after Create/Confirm PIN. Claim
+    // the welcome email before delivery so a retry cannot repeatedly send it.
+    const welcomeStore = readStore();
+    const shouldSendWelcome = !remoteUser?.welcomeEmailRequestedAt &&
+      !welcomeStore.users?.[uid]?.welcomeEmailRequestedAt;
+    if (shouldSendWelcome) {
+      saved.user.welcomeEmailRequestedAt = new Date().toISOString();
+      welcomeStore.users[uid] = { ...welcomeStore.users[uid], welcomeEmailRequestedAt: saved.user.welcomeEmailRequestedAt };
+      writeStore(welcomeStore);
+    }
+
     await Promise.all([
       realtimeSet(`users/${uid}`, saved.user, idToken).catch((error) => {
         console.warn("Unable to mirror Google patient profile to Firebase.", error.message);
@@ -3361,6 +3520,18 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
         console.warn("Unable to mirror Google patient details to Firebase.", error.message);
       }),
     ]);
+    if (shouldSendWelcome) {
+      try {
+        await sendMail({
+          html: patientWelcomeEmailHtml({ recipientName: fullName }),
+          subject: "Welcome to Alphastar",
+          text: `Hello, ${fullName}! Congratulations! Your patient account has been created successfully. You can now sign in to Alphastar with your Google account. Never share your password, OTP, or PIN.`,
+          to: email,
+        });
+      } catch (mailError) {
+        console.warn("Unable to send Google patient welcome email.", mailError.message);
+      }
+    }
     res.json({ email, fullName, ok: true, phone });
   } catch (error) {
     sendError(res, googleAuthError(error));
@@ -3384,15 +3555,35 @@ app.post("/api/auth/login", async (req, res) => {
     const result = await firebaseSignInWithPassword(email, password);
     if (audience === "patient") {
       await verifyPatientLogin({ ...result, email: result.email || email });
-    }
 
-    clearLoginFailures(email, audience);
-    if (audience === "patient") {
-      saveLocalPatientAccount({
+      // A newly registered patient's Firebase mirrors may still be pending (or
+      // may have failed) when they first sign in. Repair the canonical user
+      // record before returning a session: the mobile app requires this row's
+      // patient role to load Home after PIN verification.
+      const savedPatient = saveLocalPatientAccount({
         email: result.email || email,
         uid: result.localId,
       });
+      if (!savedPatient) {
+        throw Object.assign(new Error("Your patient account could not be loaded. Please try again."), {
+          status: 503,
+        });
+      }
+      const userMirrored = await realtimeSet(`users/${result.localId}`, savedPatient.user, result.idToken);
+      if (!userMirrored) {
+        throw Object.assign(new Error("Your patient account is still syncing. Please try again."), {
+          status: 503,
+        });
+      }
+
+      // A profile mirror is useful but the canonical patient role above is
+      // what prevents a successful PIN login from being bounced back to login.
+      void realtimeSet(`patientProfiles/${result.localId}`, savedPatient.profile, result.idToken).catch(
+        (error) => console.warn("Unable to repair patient profile during login.", error.message),
+      );
     }
+
+    clearLoginFailures(email, audience);
 
     res.json({
       email: result.email,
@@ -3405,9 +3596,14 @@ app.post("/api/auth/login", async (req, res) => {
   } catch (error) {
     if (isFirebaseInvalidCredentials(error)) {
       const locked = recordLoginFailure(email, audience);
+      const missingPatientAccount = !locked && audience === "patient"
+        ? await patientAuthEmailMissing(email, error)
+        : false;
       return res.status(locked ? 429 : 401).json({
         error: locked
           ? "Too many failed login attempts. Please try again in 15 minutes."
+          : missingPatientAccount
+            ? "We couldn't find an Alphastar patient account for this email. Please create a new account."
           : "Invalid credentials",
         ok: false,
       });
@@ -3626,6 +3822,11 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
   const body = requestBody(req);
   const email = normalizeEmail(body.email);
   const fullName = sanitizePlainText(body.fullName || "", 120);
+  const phoneError = registrationPhoneError(body.phone);
+
+  if (phoneError) {
+    return res.status(400).json({ error: phoneError, ok: false });
+  }
 
   if (!isValidEmail(email)) {
     return res.status(400).json({ error: "Please enter a valid email address.", ok: false });
@@ -3636,6 +3837,7 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
 
     const existingAccount = await registeredDatabaseAccount(email, "patient", {
       includePatientRegistry: false,
+      confirmStaleLocalPatient: true,
     });
     if (existingAccount) {
       if (existingAccount.uid) {
@@ -3708,11 +3910,16 @@ app.post("/api/patient-auth/signup", async (req, res) => {
   const body = requestBody(req);
   const email = normalizeEmail(body.email);
   const fullName = sanitizePlainText(body.fullName || "", 120);
-  const phone = sanitizePlainText(body.phone || "", 40);
+  const phoneError = registrationPhoneError(body.phone);
   const password = String(body.password || "");
   const registrationToken = String(body.registrationToken || "");
 
-  if (!fullName || !phone || !isValidEmail(email) || !password) {
+  if (phoneError) {
+    return res.status(400).json({ error: phoneError, ok: false });
+  }
+  const phone = body.phone.trim();
+
+  if (!fullName || !isValidEmail(email) || !password) {
     return res.status(400).json({ error: "Enter your full name, phone number, email, and password.", ok: false });
   }
 
@@ -3730,8 +3937,11 @@ app.post("/api/patient-auth/signup", async (req, res) => {
       token: registrationToken,
     });
 
+    const confirmedOrphanUids = [];
     const existingAccount = await registeredDatabaseAccount(email, "patient", {
       includePatientRegistry: false,
+      confirmStaleLocalPatient: true,
+      confirmedOrphanUids,
     });
     if (existingAccount) {
       if (existingAccount.uid) {
@@ -3770,7 +3980,9 @@ app.post("/api/patient-auth/signup", async (req, res) => {
       uid: result.localId,
     });
     if (localPatientAccount) {
-      await Promise.all([
+      // These Firebase mirrors are best effort. Keep a stalled database write
+      // from holding the mobile signup response (and PIN confirmation) open.
+      void Promise.all([
         realtimeSet(`users/${result.localId}`, localPatientAccount.user, result.idToken).catch(
           (error) => {
             console.warn("Unable to mirror signup user to Firebase.", error.message);
@@ -3783,7 +3995,9 @@ app.post("/api/patient-auth/signup", async (req, res) => {
         ).catch((error) => {
           console.warn("Unable to mirror signup patient profile to Firebase.", error.message);
         }),
-      ]);
+      ]).catch((error) => {
+        console.warn("Unable to finish patient signup Firebase mirrors.", error.message);
+      });
     }
 
     const appInstance = firebaseAdminApp();
@@ -3795,19 +4009,18 @@ app.post("/api/patient-auth/signup", async (req, res) => {
         });
     }
 
-    try {
-      await sendMail({
-        html: patientWelcomeEmailHtml({ recipientName: fullName }),
-        subject: "Welcome to Alphastar",
-        text: `Hello, ${fullName}! Congratulations! Your account has been successfully registered. You can now sign in to the Alphastar mobile app to manage your appointments, schedule, and medical records.`,
-        to: result.email || email,
-      });
-    } catch (mailError) {
+    void sendMail({
+      html: patientWelcomeEmailHtml({ recipientName: fullName }),
+      subject: "Welcome to Alphastar",
+      text: `Hello, ${fullName}! Congratulations! Your account has been successfully registered. You can now sign in to the Alphastar mobile app to manage your appointments, schedule, and medical records.`,
+      to: result.email || email,
+    }).catch((mailError) => {
       // The account is already registered; a welcome-email delivery problem
       // must not make signup appear to have failed or encourage a duplicate retry.
       console.warn("Unable to send patient signup welcome email.", mailError.message);
-    }
+    });
 
+    removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
     res.status(201).json({
       email: result.email,
       emailVerified: true,

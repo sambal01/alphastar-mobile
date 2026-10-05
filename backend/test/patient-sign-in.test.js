@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { findStaffAccount, verifyPatientSignInAccess } = require("../src/patient-auth-access");
+const { registrationPhoneError } = require("../src/registration-phone");
 
 const identity = { uid: "patient-uid", email: "patient@example.test", idToken: "verified-test-token" };
 const patient = { email: identity.email, role: "patient", fullName: "Test Patient", phone: "09123456789" };
@@ -119,11 +120,177 @@ test("verification failures never fall back to a patient classification", async 
 const serverSource = fs.readFileSync(path.join(__dirname, "../src/server.js"), "utf8");
 const routes = ["/api/patient-auth/google/sign-in", "/api/patient-auth/google/complete", "/api/auth/login"];
 
+async function lookupCachedPatient(config = {}) {
+  const localStore = config.localStore || { users: { "old-patient": { ...patient } } };
+  const remote = config.remote || {};
+  const reads = [];
+  let authReads = 0;
+  const confirmedOrphanUids = [];
+  const context = {
+    normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
+    emailRegistryKey: () => "patient-email-hash",
+    staffRoles: new Set(["admin", "staff", "doctor", "nurse", "receptionist"]),
+    findStaffAccount,
+    readStore: () => localStore,
+    writeStore: () => {},
+    firebaseAdminApp: () => config.noAdmin ? null : {},
+    firebaseDatabaseUrl: config.noDatabase ? "" : "https://database.example.test",
+    getAuth: () => ({
+      getUserByEmail: async () => {
+        authReads += 1;
+        if (config.authError) throw config.authError;
+        if (config.authUser) return config.authUser;
+        throw Object.assign(new Error("No user record"), { code: "auth/user-not-found" });
+      },
+      getUser: async (uid) => {
+        if (config.uidLookupError) throw config.uidLookupError;
+        if (config.activeOldUid === uid) return { uid };
+        throw Object.assign(new Error("No user record"), { code: "auth/user-not-found" });
+      },
+    }),
+    isFirebaseEmailNotFound: (error) => error?.code === "auth/user-not-found",
+    getDatabase: () => ({ ref: (name) => ({ get: async () => {
+      reads.push(name);
+      if (config.databaseError === name) throw new Error("Database unavailable");
+      return { val: () => remote[name] ?? null };
+    } }) }),
+    adminDatabaseAccount: async () => { throw new Error("Unexpected fallback account lookup"); },
+  };
+  const accountHelpersStart = serverSource.indexOf("function recordHasEmail(");
+  const accountHelpersEnd = serverSource.indexOf("\nfunction realtimeUrl(", accountHelpersStart);
+  const lookupStart = serverSource.indexOf("async function registeredDatabaseAccount(");
+  const lookupEnd = serverSource.indexOf("\nfunction verifyPatientLogin(", lookupStart);
+  assert.ok(accountHelpersStart >= 0 && accountHelpersEnd > accountHelpersStart);
+  assert.ok(lookupStart >= 0 && lookupEnd > lookupStart);
+  vm.runInNewContext(serverSource.slice(accountHelpersStart, accountHelpersEnd), context);
+  vm.runInNewContext(serverSource.slice(lookupStart, lookupEnd), context);
+  const account = await context.registeredDatabaseAccount(identity.email, "patient", {
+    includePatientRegistry: config.includePatientRegistry ?? false,
+    confirmStaleLocalPatient: true,
+    currentPatientUid: config.currentPatientUid,
+    confirmedOrphanUids,
+  });
+  return {
+    account, reads, authReads, confirmedOrphanUids, localStore,
+    removeConfirmed: () => context.removeConfirmedOrphanLocalPatients(identity.email, confirmedOrphanUids),
+  };
+}
+
+async function checkMissingAuthEmail(signInError, config = {}) {
+  const context = {
+    firebaseAdminApp: () => config.noAdmin ? null : {},
+    getAuth: () => ({ getUserByEmail: async () => {
+      if (config.lookupError) throw config.lookupError;
+      return { uid: identity.uid };
+    } }),
+    normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
+    isFirebaseEmailNotFound: (error) => error?.message === "EMAIL_NOT_FOUND" || error?.code === "auth/user-not-found",
+  };
+  const start = serverSource.indexOf("async function patientAuthEmailMissing(");
+  const end = serverSource.indexOf("\nfunction passwordResetEmailNotRegisteredError(", start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(serverSource.slice(start, end), context);
+  return context.patientAuthEmailMissing(identity.email, signInError);
+}
+
+test("generic Firebase credential failures reveal missing email only after a successful Admin absence check", async () => {
+  const generic = new Error("INVALID_LOGIN_CREDENTIALS");
+  assert.equal(await checkMissingAuthEmail(generic), false);
+  assert.equal(await checkMissingAuthEmail(generic, {
+    lookupError: Object.assign(new Error("No user"), { code: "auth/user-not-found" }),
+  }), true);
+  assert.equal(await checkMissingAuthEmail(generic, { noAdmin: true }), false);
+  assert.equal(await checkMissingAuthEmail(generic, { lookupError: new Error("Admin unavailable") }), false);
+  assert.equal(await checkMissingAuthEmail(new Error("EMAIL_NOT_FOUND"), { noAdmin: true }), true);
+});
+
+test("stale local patient signup can continue only after Auth and the remote registration are absent", async () => {
+  const stale = await lookupCachedPatient();
+  assert.equal(stale.account, null);
+  assert.equal(stale.authReads, 1);
+  assert.deepEqual(stale.confirmedOrphanUids, ["old-patient"]);
+  assert.deepEqual(stale.reads.sort(), ["emailRegistry", "patientProfiles", "profiles", "staff", "users"]);
+  const registryOnly = await lookupCachedPatient({
+    includePatientRegistry: true,
+    localStore: { emailRegistry: { "patient-email-hash": { uid: "old-patient" } } },
+  });
+  assert.equal(registryOnly.account, null);
+
+  const authExists = await lookupCachedPatient({ authUser: { uid: "old-patient" } });
+  assert.equal(authExists.account.uid, "old-patient");
+  assert.deepEqual(authExists.reads, []);
+
+  for (const remote of [
+    { users: { "remote-patient": { ...patient } } },
+    { patientProfiles: { "remote-patient": { ...patient } } },
+    { emailRegistry: { "patient-email-hash": { uid: "remote-patient" } } },
+  ]) {
+    const found = await lookupCachedPatient({ remote });
+    assert.equal(found.account.uid, "remote-patient");
+    assert.deepEqual(found.confirmedOrphanUids, []);
+  }
+});
+
+test("new Google UID can replace only a confirmed orphan local patient UID", async () => {
+  const current = await lookupCachedPatient({
+    authUser: { uid: identity.uid }, currentPatientUid: identity.uid,
+    localStore: {
+      users: { "old-patient": { ...patient } },
+      patientProfiles: { "old-patient": { ...patient } },
+      emailRegistry: { "patient-email-hash": { uid: "old-patient" } },
+      appointments: { "old-patient": { patientId: "old-patient", status: "pending" } },
+    },
+  });
+  assert.equal(current.account, null);
+  assert.deepEqual(current.confirmedOrphanUids, ["old-patient"]);
+  current.removeConfirmed();
+  assert.equal(current.localStore.users["old-patient"], undefined);
+  assert.equal(current.localStore.patientProfiles["old-patient"], undefined);
+  assert.equal(current.localStore.emailRegistry["patient-email-hash"], undefined);
+  assert.equal(current.localStore.appointments["old-patient"].status, "pending");
+
+  const activeOldUid = await lookupCachedPatient({
+    authUser: { uid: identity.uid }, currentPatientUid: identity.uid, activeOldUid: "old-patient",
+  });
+  assert.equal(activeOldUid.account.uid, "old-patient");
+  assert.deepEqual(activeOldUid.confirmedOrphanUids, []);
+
+  const remoteOwner = await lookupCachedPatient({
+    authUser: { uid: identity.uid }, currentPatientUid: identity.uid,
+    remote: { users: { "remote-patient": { ...patient } } },
+  });
+  assert.equal(remoteOwner.account.uid, "remote-patient");
+  assert.deepEqual(remoteOwner.confirmedOrphanUids, []);
+});
+
+test("stale local patient signup preserves staff and fails closed when Firebase cannot confirm absence", async () => {
+  const remoteStaff = await lookupCachedPatient({ remote: { staff: { employee: { email: identity.email, role: "staff" } } } });
+  assert.notEqual(remoteStaff.account, null);
+  const localStaff = await lookupCachedPatient({ localStore: {
+    users: { "old-patient": { ...patient } }, staff: { employee: { email: identity.email, role: "staff" } },
+  } });
+  assert.notEqual(localStaff.account, null);
+  assert.equal(localStaff.authReads, 0);
+
+  for (const config of [
+    { noAdmin: true }, { noDatabase: true },
+    { authError: Object.assign(new Error("Auth unavailable"), { code: "auth/internal-error" }) },
+    { databaseError: "users" },
+  ]) {
+    if (config.noAdmin || config.noDatabase) {
+      assert.notEqual((await lookupCachedPatient(config)).account, null);
+    } else {
+      await assert.rejects(lookupCachedPatient(config), { status: 503, code: "PATIENT_SIGNUP_ACCOUNT_CHECK_UNAVAILABLE" });
+    }
+  }
+});
+
 // Execute the actual route handlers with a synthetic identity and database.
 // No server startup, environment files, network, mail, or real account writes.
 async function requestRoute(route, config = {}) {
   const f = fixture(config);
   const writes = [];
+  const effects = [];
   let handler;
   const session = { email: identity.email, localId: identity.uid, idToken: identity.idToken,
     refreshToken: "test-refresh-token", emailVerified: true, providerId: "google.com" };
@@ -136,27 +303,76 @@ async function requestRoute(route, config = {}) {
     normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
     isValidEmail: (value) => value.includes("@"),
     sanitizePlainText: (value) => String(value || "").trim(),
+    isStaffRole: (role) => ["admin", "staff", "doctor", "nurse", "receptionist"].includes(role),
+    registrationPhoneError,
     firebaseSignInWithGoogleIdToken: async () => session,
-    firebaseSignInWithPassword: async () => session,
+    firebaseSignInWithPassword: async () => {
+      if (config.passwordLoginError) throw config.passwordLoginError;
+      return session;
+    },
     createOrRecoverPatientAuthSession: async () => ({ ...session, createdAuthUser: false }),
-    firebaseGoogleUserFromIdToken: async () => session,
+    firebaseGoogleUserFromIdToken: async () => { effects.push("google-verify"); return session; },
     verifyPatientLogin: (result) => f.verify({ uid: result.localId, email: result.email, idToken: result.idToken }),
-    registeredDatabaseAccount: async () => f.collections.users?.[identity.uid]?.role === "patient"
-      ? { uid: identity.uid, record: f.collections.users[identity.uid] } : null,
+    registeredDatabaseAccount: async (_email, _audience, options) => {
+      effects.push(options?.confirmStaleLocalPatient ? "confirmed-stale-check" : "account-read");
+      if (config.staleSignupAccount && options?.confirmStaleLocalPatient && !options.currentPatientUid) {
+        options.confirmedOrphanUids?.push("old-patient");
+        return null;
+      }
+      if (config.staleGoogleAccount && options?.currentPatientUid) {
+        effects.push("google-owner-check");
+        if (config.confirmGoogleOrphan) {
+          options.confirmedOrphanUids.push("old-patient");
+          return null;
+        }
+        return { uid: "old-patient", record: { ...patient } };
+      }
+      return f.collections.users?.[identity.uid]?.role === "patient"
+        ? { uid: identity.uid, record: f.collections.users[identity.uid] } : null;
+    },
     realtimeGet: async () => null,
     readStore: () => f.local,
+    writeStore: (value) => { Object.assign(f.local, value); },
     claimDatabaseEmailRegistry: async () => { writes.push("remote-registry"); },
     claimLocalEmailRegistry: () => { writes.push("local-registry"); },
-    saveLocalPatientAccount: (value) => { writes.push("local-patient"); return { user: { ...value, role: "patient" }, profile: value }; },
-    realtimeSet: async (name) => { writes.push(name); },
+    removeConfirmedOrphanLocalPatients: (_email, uids) => {
+      if (uids.length) effects.push("orphan-cleanup");
+    },
+    saveLocalPatientAccount: (value) => {
+      writes.push("local-patient");
+      const user = { ...f.local.users?.[value.uid], ...value, role: "patient" };
+      f.local.users ||= {};
+      f.local.users[value.uid] = user;
+      return { user, profile: value };
+    },
+    realtimeSet: async (name) => {
+      writes.push(name);
+      if (config.realtimeSetFailure === name) {
+        throw Object.assign(new Error("Firebase write unavailable"), { status: 503 });
+      }
+      return true;
+    },
     cleanupChallenges: () => {}, assertLoginAllowed: () => {}, clearLoginFailures: () => {},
-    consumeRegistrationToken: () => {}, isStrongPassword: () => true,
+    recordLoginFailure: () => { effects.push("login-failure"); return Boolean(config.lockLogin); },
+    consumeRegistrationToken: () => { effects.push("registration-token"); }, isStrongPassword: () => true,
     databaseEmailOwner: async () => null, firebaseAdminApp: () => null,
-    sendMail: async () => {}, patientWelcomeEmailHtml: () => "Test welcome",
+    sendMail: async () => { effects.push("mail"); if (config.mailFailure) throw new Error("Test delivery failure"); }, patientWelcomeEmailHtml: () => "Test welcome",
+    emailReady: () => { effects.push("email-ready"); return true; },
+    createChallenge: () => {
+      effects.push("otp-challenge");
+      return { code: "123456", challengeToken: "test-challenge", expiresAt: "2026-10-04T12:05:00Z" };
+    },
+    securityCodeEmailHtml: () => "Test OTP", challengeDurationLabel: "5 minutes",
+    maskEmail: () => "p***@example.test", emailSender: () => "sender@example.test", resendDelaySeconds: 60,
     isFirebaseEmailExists: () => false,
+    duplicateEmailError: () => Object.assign(new Error("Email is already registered."), { status: 409 }),
     googleAuthError: (error) => error,
-    isFirebaseInvalidCredentials: () => false,
-    sendError: (res, error) => res.status(error.status || 500).json({ error: error.message, code: error.code }),
+    isFirebaseInvalidCredentials: (error) =>
+      ["EMAIL_NOT_FOUND", "INVALID_PASSWORD", "INVALID_LOGIN_CREDENTIALS"].includes(error?.message),
+    isFirebaseEmailNotFound: (error) => error?.message === "EMAIL_NOT_FOUND",
+    patientAuthEmailMissing: async (_email, error) =>
+      error?.message === "EMAIL_NOT_FOUND" || Boolean(config.adminEmailMissing),
+    sendError: (res, error) => res.status(error.status || 500).json({ error: error.message, code: error.code, ok: false }),
     console,
   };
   vm.runInNewContext(serverSource.slice(start, end), context);
@@ -164,9 +380,128 @@ async function requestRoute(route, config = {}) {
   await handler({ headers: { authorization: `Bearer ${identity.idToken}` }, body: {
     googleIdToken: "test-google-token", email: identity.email, password: "test-password", audience: "patient",
     fullName: patient.fullName, phone: patient.phone,
+    ...config.body,
   } }, response);
-  return { response, writes };
+  return { response, writes, effects };
 }
+
+test('Google completion sends a welcome email once and does not fail an account on mail failure', async () => {
+  const first = await requestRoute('/api/patient-auth/google/complete');
+  assert.equal(first.response.statusCode, 200);
+  assert.equal(first.effects.filter(e => e === 'mail').length, 1);
+  const alreadySent = await requestRoute('/api/patient-auth/google/complete', {
+    collections: { users: { [identity.uid]: { ...patient, welcomeEmailRequestedAt: '2026-10-01T00:00:00Z' } } },
+  });
+  assert.equal(alreadySent.response.statusCode, 200);
+  assert.equal(alreadySent.effects.includes('mail'), false);
+  const unavailable = await requestRoute('/api/patient-auth/google/complete', { mailFailure: true });
+  assert.equal(unavailable.response.statusCode, 200);
+});
+
+for (const route of ["/api/patient-auth/signup-code/start", "/api/patient-auth/signup", "/api/patient-auth/google/complete"]) {
+  test(`${route} rejects missing or invalid phone numbers before OTP, token consumption, or account work`, async () => {
+    for (const phone of [undefined, null, "", "  ", "0912345678", "091234567890", "08123456789",
+      "+639123456789", "0912 345 6789", "0912-345-6789", "0912345678a", "０９１２３４５６７８９",
+      "<09123456789>", 9123456789, ["09123456789"]]) {
+      const { response, writes, effects } = await requestRoute(route, { collections: {}, body: { phone } });
+      assert.equal(response.statusCode, 400, `Unexpected status for ${JSON.stringify(phone)}`);
+      assert.equal(response.body.ok, false);
+      assert.equal(response.body.error, phone == null || (typeof phone === "string" && !phone.trim())
+        ? "Phone number is required."
+        : "Enter an 11-digit mobile number starting with 09 (e.g. 09123456789).");
+      assert.deepEqual(writes, []);
+      assert.deepEqual(effects, []);
+    }
+  });
+
+  test(`${route} accepts an 11-digit local mobile number`, async () => {
+    const { response, writes, effects } = await requestRoute(route, {
+      collections: {}, body: { phone: " 09123456789 " },
+    });
+    assert.equal(response.statusCode, route === "/api/patient-auth/signup" ? 201 : 200);
+    assert.equal(response.body.ok, true);
+    if (route.endsWith("signup-code/start")) {
+      assert.ok(effects.includes("otp-challenge"));
+      assert.ok(effects.includes("mail"));
+    } else {
+      assert.ok(writes.includes("local-patient"));
+    }
+    if (route.endsWith("google/complete")) assert.equal(response.body.phone, "09123456789");
+  });
+}
+
+for (const route of ["/api/patient-auth/signup-code/start", "/api/patient-auth/signup"]) {
+  test(`${route} checks stale local registrations before continuing`, async () => {
+    const { response, effects } = await requestRoute(route, { collections: {} });
+    assert.ok([200, 201].includes(response.statusCode));
+    assert.ok(effects.includes("confirmed-stale-check"));
+  });
+}
+
+test("successful email signup removes only confirmed orphan patient cache rows", async () => {
+  const { response, effects } = await requestRoute("/api/patient-auth/signup", {
+    staleSignupAccount: true, collections: {},
+  });
+  assert.equal(response.statusCode, 201);
+  assert.ok(effects.includes("orphan-cleanup"));
+});
+
+test("missing patient Auth account gives signup guidance while wrong password and rate limit stay distinct", async () => {
+  const missing = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("EMAIL_NOT_FOUND"),
+  });
+  assert.equal(missing.response.statusCode, 401);
+  assert.match(missing.response.body.error, /create a new account/i);
+  assert.equal(missing.effects.filter((effect) => effect === "login-failure").length, 1);
+
+  const protectedMissing = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("INVALID_LOGIN_CREDENTIALS"), adminEmailMissing: true,
+  });
+  assert.equal(protectedMissing.response.statusCode, 401);
+  assert.match(protectedMissing.response.body.error, /create a new account/i);
+
+  const wrongPassword = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("INVALID_PASSWORD"),
+  });
+  assert.equal(wrongPassword.response.statusCode, 401);
+  assert.equal(wrongPassword.response.body.error, "Invalid credentials");
+  const uncertain = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("INVALID_LOGIN_CREDENTIALS"),
+  });
+  assert.equal(uncertain.response.body.error, "Invalid credentials");
+
+  const locked = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("EMAIL_NOT_FOUND"), lockLogin: true,
+  });
+  assert.equal(locked.response.statusCode, 429);
+  assert.match(locked.response.body.error, /15 minutes/);
+
+  const staff = await requestRoute("/api/auth/login", {
+    passwordLoginError: new Error("EMAIL_NOT_FOUND"), body: { audience: "staff" },
+  });
+  assert.equal(staff.response.statusCode, 401);
+  assert.equal(staff.response.body.error, "Invalid credentials");
+});
+
+test("patient account status does not report a confirmed orphan cache entry as registered", async () => {
+  const missing = await requestRoute("/api/auth/account-status", { collections: {}, body: { audience: "patient" } });
+  assert.equal(missing.response.statusCode, 404);
+  assert.equal(missing.response.body.exists, false);
+  assert.ok(missing.effects.includes("confirmed-stale-check"));
+
+  const active = await requestRoute("/api/auth/account-status", { body: { audience: "patient" } });
+  assert.equal(active.response.statusCode, 200);
+  assert.equal(active.response.body.exists, true);
+});
+
+test("existing Google patients can still sign in with their previously accepted phone format", async () => {
+  const { response, writes } = await requestRoute("/api/patient-auth/google/sign-in", {
+    collections: { users: { [identity.uid]: { ...patient, phone: "+639123456789" } } },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.requiresProfile, false);
+  assert.ok(writes.includes("local-patient"));
+});
 
 test("signup recovery cannot convert an existing remote-only staff account to patient", async () => {
   for (const config of [
@@ -190,11 +525,62 @@ test("new signup verifies patient access before saving its profile", async () =>
   assert.deepEqual(failed.writes, []);
 });
 
+test("password patient login repairs the canonical Firebase patient row before returning a session", async () => {
+  const { response, writes } = await requestRoute("/api/auth/login", { collections: {} });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.ok, true);
+  assert.equal(writes.includes("users/patient-uid"), true);
+  assert.equal(writes.includes("local-patient"), true);
+});
+
+test("password patient login does not return a session when the canonical patient row cannot be repaired", async () => {
+  const { response, writes } = await requestRoute("/api/auth/login", {
+    collections: {}, realtimeSetFailure: "users/patient-uid",
+  });
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.body.ok, false);
+  assert.equal(response.body.idToken, undefined);
+  assert.equal(writes.includes("users/patient-uid"), true);
+});
+
 test("new Google patient is prompted for a profile without premature account writes", async () => {
   const { response, writes } = await requestRoute(routes[0], { collections: {} });
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.requiresProfile, true);
   assert.deepEqual(writes, []);
+});
+
+test("both Google routes accept a new Auth UID after confirming the old local UID is orphaned", async () => {
+  for (const route of ["/api/patient-auth/google/sign-in", "/api/patient-auth/google/complete"]) {
+    const { response, effects } = await requestRoute(route, {
+      staleGoogleAccount: true, confirmGoogleOrphan: true,
+      collections: {},
+    });
+    assert.equal(response.statusCode, 200);
+    assert.ok(effects.includes("google-owner-check"));
+    if (route.endsWith("/complete")) {
+      assert.ok(effects.includes("orphan-cleanup"));
+    } else {
+      assert.equal(response.body.requiresProfile, true);
+      assert.equal(effects.includes("orphan-cleanup"), false);
+    }
+  }
+
+  const ready = await requestRoute("/api/patient-auth/google/sign-in", {
+    staleGoogleAccount: true, confirmGoogleOrphan: true,
+    collections: { users: { [identity.uid]: { ...patient } } },
+  });
+  assert.equal(ready.response.statusCode, 200);
+  assert.equal(ready.response.body.requiresProfile, false);
+  assert.ok(ready.effects.includes("orphan-cleanup"));
+});
+
+test("Google routes preserve an active or conflicting old UID", async () => {
+  for (const route of ["/api/patient-auth/google/sign-in", "/api/patient-auth/google/complete"]) {
+    const { response, effects } = await requestRoute(route, { staleGoogleAccount: true });
+    assert.equal(response.statusCode, 409);
+    assert.equal(effects.includes("orphan-cleanup"), false);
+  }
 });
 
 for (const route of routes) {
