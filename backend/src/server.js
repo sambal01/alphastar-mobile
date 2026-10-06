@@ -9,7 +9,10 @@ const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
 const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
+const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
 const { registrationPhoneError } = require("./registration-phone");
+const { patientProviderId, providerRegistryKey, legacyRegistryKey, providerCollections, providerEmail,
+  googleProviderUid, verifiedGoogleExchangeEmail, assertSeparateProvider, ensureFirebaseProviderSeparation } = require("./patient-provider-identity");
 const { applicationDefault, cert, getApp, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
@@ -21,6 +24,9 @@ dotenv.config({ override: false, quiet: true });
 dotenv.config({ path: path.resolve(process.cwd(), "../.env"), override: false, quiet: true });
 
 const app = express();
+// Staged rollout: enable only with the matching Firebase setting and new APK.
+const separatePatientProviders = process.env.PATIENT_SEPARATE_AUTH_PROVIDERS === "true";
+const accountPatientPinsEnabled = process.env.PATIENT_ACCOUNT_PIN_ENABLED === "true";
 const port = Number(process.env.PORT || 4000);
 const firebaseApiKey =
   process.env.FIREBASE_API_KEY ||
@@ -172,7 +178,8 @@ function maskEmail(email = "") {
   return normalized.replace(/^(.).+(@.+)$/, "$1***$2");
 }
 
-function emailRegistryKey(email = "") {
+function emailRegistryKey(email = "", authProviderId = "password") {
+  if (separatePatientProviders) return providerRegistryKey(email, authProviderId);
   return crypto.createHash("sha256").update(normalizeEmail(email)).digest("hex");
 }
 
@@ -191,7 +198,7 @@ function localEmailRegistered(email = "") {
 
 function claimLocalEmailRegistry(email = "", uid = "", options = {}) {
   const normalized = normalizeEmail(email);
-  const registryKey = emailRegistryKey(normalized);
+  const registryKey = emailRegistryKey(normalized, options.authProviderId);
   if (!normalized || !uid) return false;
 
   const store = readStore();
@@ -202,6 +209,7 @@ function claimLocalEmailRegistry(email = "", uid = "", options = {}) {
   }
 
   store.emailRegistry[registryKey] = {
+    ...(separatePatientProviders ? { authProviderId: patientProviderId(options.authProviderId) } : {}),
     createdAt: existing?.createdAt || new Date().toISOString(),
     emailHash: registryKey,
     maskedEmail: maskEmail(normalized),
@@ -1123,6 +1131,7 @@ function saveLocalPatientAccount({ email, fullName = "", phone = "", uid, authPr
   };
   const profile = {
     ...previousProfile,
+    authProviderId: user.authProviderId,
     ...contactFields,
     createdAt: previousProfile.createdAt || now,
     email: normalizedEmail,
@@ -2366,6 +2375,9 @@ async function firebaseSignInWithPassword(email, password) {
 }
 
 async function firebaseSignInWithGoogleIdToken(googleIdToken) {
+  if (separatePatientProviders) {
+    await ensureFirebaseProviderSeparation({ app: firebaseAdminApp(), projectId: firebaseProjectId });
+  }
   return firebaseRequest("accounts:signInWithIdp", {
     postBody: `id_token=${encodeURIComponent(String(googleIdToken || ""))}&providerId=google.com`,
     requestUri: "http://localhost",
@@ -2374,13 +2386,42 @@ async function firebaseSignInWithGoogleIdToken(googleIdToken) {
   });
 }
 
-async function firebaseGoogleUserFromIdToken(idToken) {
+async function readVerifiedGoogleEmail(uid, user) {
+  const subject = googleProviderUid(user);
+  const appInstance = firebaseAdminApp();
+  if (!subject || !uid || !appInstance) return "";
+  const snapshot = await getDatabase(appInstance).ref(`patientProviderIdentities/${uid}`).get();
+  const saved = snapshot.val();
+  return saved?.authProviderId === "google.com" && saved.providerUid === subject ? normalizeEmail(saved.email) : "";
+}
+
+async function firebaseGoogleUserFromIdToken(idToken, exchangeResult) {
   const result = await firebaseRequest("accounts:lookup", { idToken });
   const user = Array.isArray(result?.users) ? result.users[0] : null;
   if (!user || !String(user.localId || "").trim()) {
     const error = new Error("Google sign-in expired. Please choose your Google account again.");
     error.status = 401;
     throw error;
+  }
+
+  if (separatePatientProviders) {
+    assertSeparateProvider(user, "google.com");
+    let email = providerEmail(user, "google.com");
+    if (!email && exchangeResult) {
+      email = verifiedGoogleExchangeEmail(exchangeResult, user);
+      if (isValidEmail(email)) {
+        // Durable, server-written identity mapping, not a patient profile.
+        // In multiple-account mode Google profile/email fields can be absent.
+        await getDatabase(firebaseAdminApp()).ref(`patientProviderIdentities/${user.localId}`).set({
+          authProviderId: "google.com", providerUid: googleProviderUid(user), email,
+        });
+      }
+    }
+    if (!email) email = await readVerifiedGoogleEmail(user.localId, user);
+    if (!isValidEmail(email)) {
+      throw Object.assign(new Error("Google did not return your account email. Please choose your Google account again."), { status: 401 });
+    }
+    return { ...user, email, emailVerified: true };
   }
 
   const hasGoogleProvider = Array.isArray(user.providerUserInfo) &&
@@ -2501,10 +2542,11 @@ function collectionEmailMatch(collection, email, ownUid = "", collectionName = "
   return null;
 }
 
-function emailRegistryMatch(emailRegistry, email) {
+function emailRegistryMatch(emailRegistry, email, authProviderId = "password") {
   const normalized = normalizeEmail(email);
-  const registryKey = emailRegistryKey(normalized);
-  const record = emailRegistry?.[registryKey];
+  const registryKey = emailRegistryKey(normalized, authProviderId);
+  const record = emailRegistry?.[registryKey] ||
+    (separatePatientProviders ? emailRegistry?.[legacyRegistryKey(normalized)] : null);
   if (!record) return null;
 
   return {
@@ -2524,6 +2566,9 @@ function databaseAccountFromCollections(
 ) {
   const normalized = normalizeEmail(email);
   if (!normalized || !collections || typeof collections !== "object") return null;
+  if (separatePatientProviders && audience === "patient") {
+    collections = providerCollections(collections, options.authProviderId || "password");
+  }
   const includePatientRegistry = options.includePatientRegistry !== false;
 
   const usersMatch = collectionEmailMatch(collections.users, normalized, "", "users");
@@ -2551,7 +2596,7 @@ function databaseAccountFromCollections(
     return !isStaffRole(candidate.role);
   });
   const registryMatch = includePatientRegistry
-    ? emailRegistryMatch(collections.emailRegistry, normalized)
+    ? emailRegistryMatch(collections.emailRegistry, normalized, options.authProviderId)
     : null;
   const account = profileAccount || registryMatch;
   if (!account) return null;
@@ -2567,7 +2612,8 @@ function localDatabaseAccount(email, audience = "patient", options = {}) {
   return databaseAccountFromCollections(readStore(), email, audience, "local", options);
 }
 
-function localPatientUidsForEmail(store, email, exceptUid = "") {
+function localPatientUidsForEmail(store, email, exceptUid = "", authProviderId = "password") {
+  if (separatePatientProviders) store = providerCollections(store, authProviderId);
   const uids = new Set();
   for (const collection of ["users", "patientProfiles", "profiles"]) {
     for (const [key, row] of Object.entries(store?.[collection] || {})) {
@@ -2576,7 +2622,7 @@ function localPatientUidsForEmail(store, email, exceptUid = "") {
       if (uid && uid !== exceptUid) uids.add(uid);
     }
   }
-  const registryUid = String(store?.emailRegistry?.[emailRegistryKey(email)]?.uid || "");
+  const registryUid = String(store?.emailRegistry?.[emailRegistryKey(email, authProviderId)]?.uid || "");
   if (registryUid && registryUid !== exceptUid) uids.add(registryUid);
   return [...uids];
 }
@@ -2714,6 +2760,13 @@ async function databaseEmailOwner(email, idToken = "", ownUid = "") {
   const normalized = normalizeEmail(email);
   if (!normalized) return "";
 
+  if (separatePatientProviders) {
+    // Registration is email/password only. Use Admin reads: patients cannot
+    // list other patients, and a Google account is not a duplicate here.
+    const account = await adminDatabaseAccount(normalized, "patient", { authProviderId: "password" });
+    return account?.uid && account.uid !== ownUid ? account.uid : "";
+  }
+
   try {
     const [users, profiles] = await Promise.all([
       realtimeGet("users", idToken),
@@ -2735,8 +2788,23 @@ async function claimDatabaseEmailRegistry(email, uid, idToken = "", options = {}
   if (!firebaseDatabaseUrl || !idToken || !uid) return false;
 
   const normalized = normalizeEmail(email);
-  const registryKey = emailRegistryKey(normalized);
+  const registryKey = emailRegistryKey(normalized, options.authProviderId);
   const registryPath = `emailRegistry/${registryKey}`;
+  if (separatePatientProviders) {
+    const appInstance = firebaseAdminApp();
+    if (!appInstance) throw Object.assign(new Error("Account registration is temporarily unavailable."), { status: 503 });
+    const result = await getDatabase(appInstance).ref(registryPath).transaction(existing => {
+      if (existing?.uid && existing.uid !== uid) return undefined;
+      return {
+        authProviderId: patientProviderId(options.authProviderId),
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        emailHash: registryKey, maskedEmail: maskEmail(normalized), uid,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    if (!result.committed) throw duplicateEmailError();
+    return true;
+  }
   const existing = await realtimeGet(registryPath, idToken).catch((error) => {
     console.warn("Unable to read Firebase email registry.", error.message);
     return null;
@@ -2747,6 +2815,7 @@ async function claimDatabaseEmailRegistry(email, uid, idToken = "", options = {}
   }
 
   await realtimePut(registryPath, idToken, {
+    ...(separatePatientProviders ? { authProviderId: patientProviderId(options.authProviderId) } : {}),
     createdAt: existing?.createdAt || new Date().toISOString(),
     emailHash: registryKey,
     maskedEmail: maskEmail(normalized),
@@ -2847,12 +2916,20 @@ async function adminDatabaseAccount(email, audience = "patient", options = {}) {
     );
   } catch (error) {
     console.warn("Unable to check Firebase Admin account records.", error.message);
+    if (separatePatientProviders) {
+      throw Object.assign(new Error("Patient account lookup is temporarily unavailable. Please try again."), { status: 503 });
+    }
     return null;
   }
 }
 
 async function registeredDatabaseAccount(email, audience = "patient", options = {}) {
   const localAccount = localDatabaseAccount(email, audience, options);
+  // Google identities may not have a primary Auth email in multiple-account
+  // mode. Never run password-email orphan cleanup against their UID.
+  if (separatePatientProviders && audience === "patient" && options.authProviderId === "google.com") {
+    return (await adminDatabaseAccount(email, audience, options)) || localAccount;
+  }
   if (localAccount && (localAccount.collection !== "emailRegistry" || options.confirmStaleLocalPatient)) {
     if (audience === "patient" && options.confirmStaleLocalPatient) {
       const appInstance = firebaseAdminApp();
@@ -2878,7 +2955,7 @@ async function registeredDatabaseAccount(email, audience = "patient", options = 
         return localAccount;
       }
 
-      const orphanUids = localPatientUidsForEmail(localStore, email, currentUid);
+      const orphanUids = localPatientUidsForEmail(localStore, email, currentUid, options.authProviderId);
       for (const uid of orphanUids) {
         if (findStaffAccount(localStore, email, uid)) return localAccount;
         try {
@@ -2922,7 +2999,7 @@ async function registeredDatabaseAccount(email, audience = "patient", options = 
         email,
         "patient",
         "firebase",
-        { includePatientRegistry: true },
+        { ...options, includePatientRegistry: true },
       );
       if (remoteAccount?.uid && (!currentUid || String(remoteAccount.uid) !== currentUid)) {
         return remoteAccount;
@@ -2940,6 +3017,7 @@ async function registeredDatabaseAccount(email, audience = "patient", options = 
 
 function verifyPatientLogin(result) {
   return verifyPatientSignInAccess({
+    authProviderId: separatePatientProviders ? (result.authProviderId || "password") : undefined,
     email: normalizeEmail(result.email),
     idToken: result.idToken,
     uid: String(result.localId || ""),
@@ -2948,11 +3026,48 @@ function verifyPatientLogin(result) {
     getAuth,
     getDatabase,
     getFirebaseApp: firebaseAdminApp,
+    getVerifiedGoogleEmail: readVerifiedGoogleEmail,
     readStore,
   });
 }
 
+const accountPatientPins = createPatientAccountPin({
+  enabled: accountPatientPinsEnabled,
+  pepper: process.env.PATIENT_PIN_PEPPER,
+  getDatabase: () => {
+    const instance = firebaseAdminApp();
+    if (!instance || !firebaseDatabaseUrl) throw new Error("Account PIN database unavailable.");
+    return getDatabase(instance);
+  },
+});
+
+registerPatientAccountPinRoutes(app, {
+  pins: accountPatientPins,
+  authenticate: async req => {
+    const idToken = String(req.headers.authorization || "").match(/^Bearer (\S+)$/i)?.[1];
+    const instance = firebaseAdminApp();
+    if (!idToken || !instance) throw Object.assign(new Error("Please sign in again."), { status: 401 });
+    let decoded;
+    try { decoded = await getAuth(instance).verifyIdToken(idToken, true); }
+    catch { throw Object.assign(new Error("Your sign-in expired. Please sign in again."), { status: 401 }); }
+    const user = await getAuth(instance).getUser(decoded.uid);
+    const provider = patientProviderId(req.body?.authProviderId || decoded.firebase?.sign_in_provider);
+    if (decoded.firebase?.sign_in_provider !== provider && decoded.firebase?.sign_in_provider !== "custom") {
+      throw Object.assign(new Error("Use this account's original sign-in method."), { status: 403 });
+    }
+    if (!user.providerData?.some(value => value.providerId === provider)) {
+      throw Object.assign(new Error("Use this account's original sign-in method."), { status: 403 });
+    }
+    const email = providerEmail(user, provider) || (provider === "google.com" ? await readVerifiedGoogleEmail(decoded.uid, user) : "");
+    await verifyPatientLogin({ localId: decoded.uid, email, idToken, authProviderId: provider });
+    return { uid: decoded.uid, authProviderId: provider, authTime: decoded.auth_time };
+  },
+});
+
 async function createFirebaseAuthUser(email, password) {
+  if (separatePatientProviders) {
+    await ensureFirebaseProviderSeparation({ app: firebaseAdminApp(), projectId: firebaseProjectId });
+  }
   return firebaseRequest("accounts:signUp", {
     email: normalizeEmail(email),
     password: String(password || ""),
@@ -2966,6 +3081,17 @@ async function createOrRecoverPatientAuthSession(email, password) {
     return { ...createdSession, createdAuthUser: true };
   } catch (error) {
     if (!isFirebaseEmailExists(error)) throw error;
+
+    if (separatePatientProviders) {
+      const appInstance = firebaseAdminApp();
+      if (!appInstance) throw Object.assign(new Error("Account registration is temporarily unavailable."), { status: 503 });
+      const existingAuthUser = await getAuth(appInstance).getUserByEmail(normalizeEmail(email));
+      if (!(existingAuthUser.providerData || []).some(value => value.providerId === "password")) {
+        throw Object.assign(new Error("This existing Google account needs clinic review before adding a separate email/password account. Your records have not been changed."), {
+          status: 409, code: "PATIENT_LINKED_ACCOUNT_REQUIRES_MIGRATION",
+        });
+      }
+    }
 
     const existingDatabaseAccount = await registeredDatabaseAccount(email, "patient", {
       includePatientRegistry: false,
@@ -3010,6 +3136,10 @@ async function sendPasswordReset(email, audience = "patient", req = null) {
     console.warn("Unable to confirm Firebase Auth user before reset email.", error.message);
   }
 
+  if (separatePatientProviders && audience === "patient") {
+    // A Google-only identity must never acquire a password through recovery.
+    await registeredPatientAuthUser(normalizedEmail, "password");
+  }
   const firebaseLink = await getAuth(appInstance).generatePasswordResetLink(normalizedEmail);
   const oobCode = queryParamFromUrl(firebaseLink, "oobCode");
   if (oobCode) {
@@ -3054,9 +3184,10 @@ async function sendPasswordReset(email, audience = "patient", req = null) {
   return { delivery: emailProvider(), ok: true };
 }
 
-async function registeredPatientAuthUser(email) {
+async function registeredPatientAuthUser(email, authProviderId = "password") {
   const normalizedEmail = normalizeEmail(email);
-  const account = await registeredDatabaseAccount(normalizedEmail, "patient");
+  const provider = patientProviderId(authProviderId);
+  const account = await registeredDatabaseAccount(normalizedEmail, "patient", { authProviderId: provider });
   const staffAccount = await registeredDatabaseAccount(normalizedEmail, "staff");
   // Some older Firebase Auth accounts are missing their mirrored RTDB profile.
   // Keep the patient reset flow available for those real Auth users, while
@@ -3068,10 +3199,24 @@ async function registeredPatientAuthUser(email) {
 
   let user;
   try {
-    user = await getAuth(appInstance).getUserByEmail(normalizedEmail);
+    if (separatePatientProviders && provider === "google.com") {
+      if (!account?.uid) throw passwordResetEmailNotRegisteredError("patient");
+      user = await getAuth(appInstance).getUser(account.uid);
+    } else {
+      user = await getAuth(appInstance).getUserByEmail(normalizedEmail);
+    }
   } catch (error) {
     if (isFirebaseEmailNotFound(error)) throw passwordResetEmailNotRegisteredError("patient");
     throw error;
+  }
+
+  if (separatePatientProviders) {
+    assertSeparateProvider(user, provider);
+    const verifiedEmail = providerEmail(user, provider) ||
+      (provider === "google.com" ? await readVerifiedGoogleEmail(user.uid, user) : "");
+    if (verifiedEmail !== normalizedEmail) {
+      throw passwordResetEmailNotRegisteredError("patient");
+    }
   }
 
   // A stale email/profile mirror can point at an old UID after Auth has been
@@ -3342,18 +3487,21 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
 
   try {
     const result = await firebaseSignInWithGoogleIdToken(googleIdToken);
-    const email = normalizeEmail(result.email);
+    const googleUser = separatePatientProviders ? await firebaseGoogleUserFromIdToken(result.idToken, result) : null;
+    const email = normalizeEmail(googleUser?.email || result.email);
     const uid = String(result.localId || "").trim();
-    if (!uid || !isValidEmail(email) || !result.emailVerified || result.providerId !== "google.com") {
+    if (!uid || !isValidEmail(email) || !(googleUser?.emailVerified || result.emailVerified) || result.providerId !== "google.com" ||
+        (googleUser && String(googleUser.localId) !== uid)) {
       const error = new Error("Google could not verify this sign-in. Please try again.");
       error.status = 401;
       throw error;
     }
 
-    const access = await verifyPatientLogin(result);
+    const access = await verifyPatientLogin({ ...result, email, authProviderId: "google.com" });
     const confirmedOrphanUids = [];
     const [patientAccount, remoteProfile] = await Promise.all([
       registeredDatabaseAccount(email, "patient", {
+        authProviderId: "google.com",
         confirmStaleLocalPatient: true,
         currentPatientUid: uid,
         confirmedOrphanUids,
@@ -3408,9 +3556,9 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
       });
     }
 
-    await claimDatabaseEmailRegistry(email, uid, result.idToken);
+    await claimDatabaseEmailRegistry(email, uid, result.idToken, { authProviderId: "google.com" });
     removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
-    claimLocalEmailRegistry(email, uid);
+    claimLocalEmailRegistry(email, uid, { authProviderId: "google.com" });
     const saved = saveLocalPatientAccount({
       authProviderId: "google.com",
       email,
@@ -3464,9 +3612,10 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
     const user = await firebaseGoogleUserFromIdToken(idToken);
     const email = normalizeEmail(user.email);
     const uid = String(user.localId);
-    const access = await verifyPatientLogin({ email, localId: uid, idToken });
+    const access = await verifyPatientLogin({ email, localId: uid, idToken, authProviderId: "google.com" });
     const confirmedOrphanUids = [];
     const patientAccount = await registeredDatabaseAccount(email, "patient", {
+      authProviderId: "google.com",
       confirmStaleLocalPatient: true,
       currentPatientUid: uid,
       confirmedOrphanUids,
@@ -3485,9 +3634,9 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
       throw error;
     }
 
-    await claimDatabaseEmailRegistry(email, uid, idToken);
+    await claimDatabaseEmailRegistry(email, uid, idToken, { authProviderId: "google.com" });
     removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
-    claimLocalEmailRegistry(email, uid);
+    claimLocalEmailRegistry(email, uid, { authProviderId: "google.com" });
     const saved = saveLocalPatientAccount({
       authProviderId: "google.com",
       email,
@@ -3561,6 +3710,7 @@ app.post("/api/auth/login", async (req, res) => {
       // record before returning a session: the mobile app requires this row's
       // patient role to load Home after PIN verification.
       const savedPatient = saveLocalPatientAccount({
+        ...(separatePatientProviders ? { authProviderId: "password" } : {}),
         email: result.email || email,
         uid: result.localId,
       });
@@ -3755,15 +3905,35 @@ app.post("/api/patient-auth/password-reset/otp/confirm", async (req, res) => {
 
 const patientPinRecoveryPurpose = "patient_pin_recovery_otp";
 
+function patientPinRecoveryPurposeFor(authProviderId) {
+  return separatePatientProviders && authProviderId === "google.com"
+    ? `${patientPinRecoveryPurpose}_google` : patientPinRecoveryPurpose;
+}
+
+function requirePinRecoveryAccountSelection(body) {
+  if (separatePatientProviders && (!body.authProviderId || !String(body.patientUid || "").trim())) {
+    throw Object.assign(new Error("Update Alphastar and sign in again to recover this account's PIN."), {
+      status: 409, code: "PATIENT_PIN_RECOVERY_APP_UPDATE_REQUIRED",
+    });
+  }
+}
+
 app.post("/api/patient-auth/pin-reset/otp/send", async (req, res) => {
-  const email = normalizeEmail(requestBody(req).email);
+  const body = requestBody(req);
+  const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) {
     return res.status(400).json({ error: "Please enter a valid email address.", ok: false });
   }
 
   let challenge;
   try {
-    const { account, user } = await registeredPatientAuthUser(email);
+    requirePinRecoveryAccountSelection(body);
+    const provider = patientProviderId(body.authProviderId);
+    const purpose = patientPinRecoveryPurposeFor(provider);
+    const { account, user } = await registeredPatientAuthUser(email, provider);
+    if (body.patientUid && String(body.patientUid) !== user.uid) {
+      throw Object.assign(new Error("This email belongs to a different patient account. Sign in with your original account and try again."), { status: 409 });
+    }
     if (!emailReady()) {
       const error = new Error("PIN recovery email is unavailable. Please contact the clinic.");
       error.status = 503;
@@ -3771,13 +3941,13 @@ app.post("/api/patient-auth/pin-reset/otp/send", async (req, res) => {
     }
     const store = readStore();
     cleanupChallenges(store);
-    invalidateExistingRegistrationTokens(store, email, patientPinRecoveryPurpose);
+    invalidateExistingRegistrationTokens(store, email, purpose);
     writeStore(store);
 
     challenge = createChallenge({
       email,
-      metadata: { uid: user.uid },
-      purpose: patientPinRecoveryPurpose,
+      metadata: { uid: user.uid, authProviderId: provider },
+      purpose,
     });
     const recipientName = patientFullNameFromRecords(account.record || {}, user) || user.displayName || "";
     await sendMail({
@@ -3820,21 +3990,24 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
   }
 
   try {
+    requirePinRecoveryAccountSelection(body);
+    const provider = patientProviderId(body.authProviderId);
     const challenge = verifyChallenge({
       challengeToken: String(body.challengeToken || ""),
       code: String(body.code || ""),
       email,
-      purpose: patientPinRecoveryPurpose,
+      purpose: patientPinRecoveryPurposeFor(provider),
     });
-    const { user } = await registeredPatientAuthUser(email);
-    if (!challenge.metadata?.uid || challenge.metadata.uid !== user.uid) {
+    const { user } = await registeredPatientAuthUser(email, provider);
+    if (!challenge.metadata?.uid || challenge.metadata.uid !== user.uid ||
+        (body.patientUid && String(body.patientUid) !== user.uid) ||
+        (separatePatientProviders && challenge.metadata.authProviderId !== provider)) {
       const error = new Error("This recovery code is no longer valid. Request a new code and try again.");
       error.status = 401;
       throw error;
     }
 
-    // An email-verified PIN recovery becomes a short-lived Firebase session;
-    // the PIN itself is still stored only in the patient's device secure store.
+    // Email verification authorizes a one-use, account/provider-bound reset.
     const customToken = await createFirebaseCustomToken(user.uid);
     if (!customToken) {
       const error = new Error("PIN recovery is temporarily unavailable. Please try again shortly.");
@@ -3851,9 +4024,9 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
       throw error;
     }
 
-    await verifyPatientLogin({ ...session, email: session.email || email });
+    await verifyPatientLogin({ ...session, email: session.email || email, authProviderId: provider });
     const savedPatient = saveLocalPatientAccount({
-      authProviderId: user.providerData?.[0]?.providerId || "password",
+      authProviderId: separatePatientProviders ? provider : user.providerData?.[0]?.providerId || "password",
       email: session.email || email,
       uid: user.uid,
     });
@@ -3873,8 +4046,13 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
     });
     clearLoginFailures(email, "patient");
 
+    const pinResetToken = accountPatientPinsEnabled
+      ? await accountPatientPins.issueResetGrant({ uid: user.uid, authProviderId: provider }) : undefined;
+
     res.set("Cache-Control", "no-store");
     res.json({
+      ...(pinResetToken ? { pinResetToken } : {}),
+      ...(separatePatientProviders ? { authProviderId: provider } : {}),
       email: normalizeEmail(session.email || email),
       idToken: session.idToken,
       localId: user.uid,
@@ -3927,7 +4105,10 @@ app.post("/api/password-reset/confirm", async (req, res) => {
   }
 
   try {
-    requireUsablePasswordResetLink(oobCode);
+    const trackedLink = requireUsablePasswordResetLink(oobCode);
+    if (separatePatientProviders && trackedLink.audience === "patient") {
+      await registeredPatientAuthUser(trackedLink.email, "password");
+    }
 
     if (!isStrongPassword(password)) {
       return res.status(400).json({

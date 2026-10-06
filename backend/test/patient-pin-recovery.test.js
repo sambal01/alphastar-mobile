@@ -19,18 +19,20 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
   } }));
 
   const envKeys = ["NODE_ENV", "PORT", "ALPHASTAR_DATA_FILE", "SMTP_USER", "SMTP_PASS", "SMTP_HOST",
-    "FIREBASE_API_KEY", "FIREBASE_DATABASE_URL", "AUTH_CODE_RESEND_SECONDS"];
+    "FIREBASE_API_KEY", "FIREBASE_DATABASE_URL", "AUTH_CODE_RESEND_SECONDS", "PATIENT_ACCOUNT_PIN_ENABLED", "PATIENT_PIN_PEPPER"];
   const priorEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
     NODE_ENV: "test", PORT: "0", ALPHASTAR_DATA_FILE: dataFile,
     SMTP_USER: "sender@example.test", SMTP_PASS: "test-password", SMTP_HOST: "smtp.example.test",
     FIREBASE_API_KEY: "test-api-key", FIREBASE_DATABASE_URL: "https://test-project-default-rtdb.firebaseio.com",
     AUTH_CODE_RESEND_SECONDS: "60",
+    PATIENT_ACCOUNT_PIN_ENABLED: "true", PATIENT_PIN_PEPPER: "a".repeat(64),
   });
 
   const sentMail = [];
   const firebaseApp = {};
   const authUser = { uid, email, disabled: false, displayName: "Test Patient", providerData: [{ providerId: "password" }] };
+  let authTime = Math.floor(Date.now() / 1000);
   const auth = {
     getUserByEmail: async requested => {
       if (requested !== email) throw Object.assign(new Error("No Firebase user found."), { code: "auth/user-not-found" });
@@ -38,12 +40,28 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
     },
     getUser: async requested => requested === uid ? authUser : null,
     createCustomToken: async requested => `custom-token-${requested}`,
-    verifyIdToken: async token => ({ uid, email, token }),
+    verifyIdToken: async token => {
+      if (token !== "patient-id-token") throw Object.assign(new Error("Expired"), { code: "auth/id-token-revoked" });
+      return { uid, email, auth_time: authTime, firebase: { sign_in_provider: "custom" } };
+    },
+  };
+  const remote = { users: { [uid]: { email, role: "patient" } }, staff: {} };
+  const valueAt = pathName => pathName.split("/").reduce((row, key) => row?.[key], remote) || null;
+  const setAt = (pathName, value) => {
+    const keys = pathName.split("/"); let parent = remote;
+    for (const key of keys.slice(0, -1)) parent = parent[key] ||= {};
+    parent[keys.at(-1)] = structuredClone(value);
   };
   const database = { ref: pathName => ({
-    get: async () => ({ val: () => pathName === "users" ? { [uid]: { email, role: "patient" } } : {} }),
-    once: async () => ({ val: () => pathName === "users" ? { [uid]: { email, role: "patient" } } : {} }),
-    set: async () => undefined,
+    get: async () => ({ val: () => structuredClone(valueAt(pathName)) }),
+    once: async () => ({ val: () => structuredClone(valueAt(pathName)) }),
+    on: (_event, callback) => callback(), off: () => {},
+    set: async value => setAt(pathName, value),
+    transaction: async update => {
+      const next = update(structuredClone(valueAt(pathName)));
+      if (next === undefined) return { committed: false };
+      setAt(pathName, next); return { committed: true };
+    },
   }) };
 
   const originalLoad = Module._load;
@@ -100,6 +118,34 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
     });
     return { status: response.status, body: await response.json() };
   };
+  const pinPost = async (action, body = {}, token = "patient-id-token") => {
+    const response = await fetch(`${base}/api/patient-auth/pin/${action}`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ authProviderId: "password", ...body }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  assert.equal((await pinPost("status", {}, "")).status, 401);
+  assert.equal((await pinPost("status", {}, "revoked-token")).status, 401);
+  assert.equal((await pinPost("status", { authProviderId: "google.com" })).status, 403);
+  assert.deepEqual((await pinPost("status")).body, { ok: true, configured: false });
+  // Request-supplied UID/email cannot choose a different owner.
+  assert.equal((await pinPost("create", { pin: "012345", uid: "other-uid", email: "other@example.test" })).status, 200);
+  assert.equal((await pinPost("create", { pin: "654321" })).status, 409);
+  assert.deepEqual((await pinPost("status")).body, { ok: true, configured: true });
+  assert.equal((await pinPost("verify", { pin: "012345" })).status, 200);
+  assert.equal((await pinPost("verify", { pin: "111111" })).status, 400);
+  assert.equal((await pinPost("reset", { pin: "654321" })).status, 403);
+  authTime = Math.floor(Date.now() / 1000) - 301;
+  assert.equal((await pinPost("create", { pin: "654321" })).body.code, "PATIENT_PIN_FRESH_LOGIN_REQUIRED");
+  authTime = Math.floor(Date.now() / 1000);
+  remote.users[uid].active = false;
+  assert.equal((await pinPost("verify", { pin: "012345" })).status, 403);
+  delete remote.users[uid].active;
+  remote.users[uid].role = "staff";
+  assert.equal((await pinPost("status")).status, 403);
+  remote.users[uid].role = "patient";
 
   const staff = await post("send", { email: "staff@example.test" });
   assert.equal(staff.status, 404);
@@ -117,9 +163,18 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
   assert.equal(wrong.status, 401);
   const verified = await post("verify", { email, challengeToken: sent.body.challengeToken, code });
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
-  assert.deepEqual(verified.body, {
+  const { pinResetToken, ...recoverySession } = verified.body;
+  assert.match(pinResetToken, /^[a-f0-9]{64}$/);
+  assert.deepEqual(recoverySession, {
     email, idToken: "patient-id-token", localId: uid, ok: true, refreshToken: "patient-refresh",
   });
   const replay = await post("verify", { email, challengeToken: sent.body.challengeToken, code });
   assert.equal(replay.status, 410);
+  assert.equal((await pinPost("reset", { pin: "654321", resetToken: pinResetToken })).status, 200);
+  assert.equal((await pinPost("reset", { pin: "999999", resetToken: pinResetToken })).status, 403);
+  assert.equal((await pinPost("verify", { pin: "012345" })).status, 400);
+  assert.equal((await pinPost("verify", { pin: "654321" })).status, 200);
+  assert.equal(Object.keys(remote.patientAccountPins).length, 1);
+  assert.equal(JSON.stringify(remote.patientAccountPins).includes(pinResetToken), false);
+  assert.equal(JSON.stringify(remote.patientAccountPins).includes("654321"), false);
 });

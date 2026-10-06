@@ -1,0 +1,172 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const { transactionWithLiveSnapshot } = require("./realtime-transaction");
+const pbkdf2 = promisify(crypto.pbkdf2);
+const ITERATIONS = 600_000;
+const error = (message, status, code) => Object.assign(new Error(message), { status, code });
+const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+const validPin = pin => {
+  if (typeof pin !== "string" || !/^\d{6}$/.test(pin)) throw error("Enter all 6 digits of your PIN.", 400, "PATIENT_PIN_INVALID");
+};
+function equal(left, right) {
+  return typeof left === "string" && typeof right === "string" && /^[a-f0-9]{64}$/.test(left) &&
+    /^[a-f0-9]{64}$/.test(right) && crypto.timingSafeEqual(Buffer.from(left, "hex"), Buffer.from(right, "hex"));
+}
+
+function createPatientAccountPin({ getDatabase, enabled, pepper, now = Date.now,
+  transact = transactionWithLiveSnapshot }) {
+  // Do not silently generate a new pepper at startup: that would invalidate
+  // every account PIN after a deployment. Keep it outside database backups.
+  function ready() {
+    if (!enabled || !/^[a-f0-9]{64}$/i.test(pepper || "")) {
+      throw error("Account PIN access is not configured yet. Please contact the clinic.", 503, "PATIENT_ACCOUNT_PIN_UNAVAILABLE");
+    }
+  }
+  function reference(account) {
+    ready();
+    if (!account.uid || !["password", "google.com"].includes(account.authProviderId)) throw error("Please sign in again.", 401, "PATIENT_PIN_ACCOUNT_INVALID");
+    return getDatabase().ref(`patientAccountPins/${digest(`${account.uid}:${account.authProviderId}`)}`);
+  }
+  function checked(row, account) {
+    if (!row) return;
+    if (row.authProviderId !== account.authProviderId || (row.verifier &&
+      (row.version !== 1 || row.iterations !== ITERATIONS || !/^[a-f0-9]{64}$/.test(row.salt || "") ||
+       !/^[a-f0-9]{64}$/.test(row.verifier) || !/^[a-f0-9]{32}$/.test(row.revision || "") || !Number.isInteger(row.failures) ||
+       row.failures < 0 || !Number.isFinite(row.blockedUntil) || row.blockedUntil < 0))) {
+      throw error("Your account PIN could not be checked. Please use Forgot PIN.", 503, "PATIENT_PIN_RECORD_INVALID");
+    }
+  }
+  let hashing = 0;
+  async function verifier(account, pin, salt) {
+    if (hashing >= 4) throw error("PIN checks are busy. Please try again shortly.", 503, "PATIENT_PIN_BUSY");
+    hashing++;
+    try {
+      const slowHash = await pbkdf2(pin, Buffer.from(salt, "hex"), ITERATIONS, 32, "sha256");
+      return crypto.createHmac("sha256", Buffer.from(pepper, "hex"))
+        .update(JSON.stringify([account.uid, account.authProviderId, salt])).update(slowHash).digest("hex");
+    } finally { hashing--; }
+  }
+  async function newRecord(account, pin) {
+    validPin(pin);
+    const salt = crypto.randomBytes(32).toString("hex");
+    return { version: 1, iterations: ITERATIONS, authProviderId: account.authProviderId, salt,
+      verifier: await verifier(account, pin, salt), revision: crypto.randomBytes(16).toString("hex"),
+      failures: 0, blockedUntil: 0, updatedAt: now() };
+  }
+  return {
+    ready,
+    async status(account) {
+      const row = (await reference(account).get()).val();
+      checked(row, account);
+      // Never expose the verifier, salt, pepper or reset grant to the app.
+      return { configured: Boolean(row?.verifier) };
+    },
+    async create(account, pin) {
+      const ref = reference(account);
+      const current = (await ref.get()).val();
+      checked(current, account);
+      if (current?.verifier) throw error("This account already has a PIN. Enter your existing PIN or use Forgot PIN.", 409, "PATIENT_PIN_EXISTS");
+      const replacement = await newRecord(account, pin);
+      const result = await transact(ref, row => {
+        checked(row, account);
+        if (row?.verifier) return;
+        return replacement;
+      });
+      if (!result.committed) throw error("This account already has a PIN. Enter your existing PIN or use Forgot PIN.", 409, "PATIENT_PIN_EXISTS");
+    },
+    async verify(account, pin) {
+      validPin(pin);
+      const ref = reference(account);
+      const attemptId = crypto.randomBytes(16).toString("hex");
+      let reserved;
+      // Pessimistic durable reservation: crash/restart, another phone, or
+      // simultaneous taps cannot reset or race the account attempt counter.
+      const reservation = await transact(ref, row => {
+        checked(row, account);
+        if (!row?.verifier) throw error("Your old PIN has not been linked yet. Use Forgot PIN to restore account PIN access.", 409, "PATIENT_PIN_NOT_CONFIGURED");
+        if (row.failures >= 10) throw error("Too many incorrect attempts. Use Forgot PIN to recover access.", 429, "PATIENT_PIN_LOCKED");
+        if (row.blockedUntil > now()) throw error(`Please wait ${Math.ceil((row.blockedUntil - now()) / 1000)} seconds before trying again.`, 429, "PATIENT_PIN_LOCKED");
+        if (row.attempt?.expiresAt > now()) throw error("A PIN check is already finishing. Please try again shortly.", 429, "PATIENT_PIN_BUSY");
+        const failures = row.failures + 1;
+        reserved = { ...row, failures, blockedUntil: failures >= 5 ? now() + Math.min(900_000, 30_000 * 2 ** (failures - 5)) : 0,
+          attempt: { id: attemptId, expiresAt: now() + 30_000 } };
+        return reserved;
+      });
+      if (!reservation.committed || !reserved) throw error("A PIN check could not be started. Please try again.", 503, "PATIENT_PIN_UNAVAILABLE");
+      let matches;
+      try { matches = equal(await verifier(account, pin, reserved.salt), reserved.verifier); }
+      catch (cause) {
+        if (cause.code === "PATIENT_PIN_BUSY") {
+          await transact(ref, row => {
+            if (row?.revision !== reserved.revision || row?.attempt?.id !== attemptId) return;
+            const { attempt, ...next } = row;
+            return { ...next, failures: reserved.failures - 1, blockedUntil: 0 };
+          });
+        }
+        throw cause;
+      }
+      const result = await transact(ref, row => {
+        checked(row, account);
+        if (row?.revision !== reserved.revision || row?.attempt?.id !== attemptId) return;
+        const { attempt, ...next } = row;
+        return matches ? { ...next, failures: 0, blockedUntil: 0 } : next;
+      });
+      if (!result.committed) throw error("Your account PIN changed during this check. Try again with your current PIN.", 409, "PATIENT_PIN_CHANGED");
+      if (!matches) throw error(reserved.failures >= 10 ? "Too many incorrect attempts. Use Forgot PIN to recover access."
+        : reserved.failures >= 5 ? "Incorrect PIN. Please wait before trying again, or use Forgot PIN." : "Incorrect PIN. Please try again.",
+        400, "PATIENT_PIN_INCORRECT");
+    },
+    async issueResetGrant(account) {
+      const ref = reference(account);
+      const token = crypto.randomBytes(32).toString("hex");
+      await transact(ref, row => {
+        checked(row, account);
+        return { ...row, authProviderId: account.authProviderId,
+          resetGrant: { hash: digest(token), expiresAt: now() + 300_000 } };
+      });
+      return token;
+    },
+    async reset(account, pin, resetToken) {
+      const ref = reference(account);
+      if (!/^[a-f0-9]{64}$/.test(resetToken || "")) throw error("Verify your email using Forgot PIN before changing your PIN.", 403, "PATIENT_PIN_RESET_REQUIRED");
+      const current = (await ref.get()).val();
+      checked(current, account);
+      if (!current?.resetGrant || current.resetGrant.expiresAt <= now() || !equal(current.resetGrant.hash, digest(resetToken))) {
+        throw error("This PIN reset verification expired or was already used. Use Forgot PIN again.", 403, "PATIENT_PIN_RESET_REQUIRED");
+      }
+      const replacement = await newRecord(account, pin);
+      const result = await transact(ref, row => {
+        checked(row, account);
+        if (!row?.resetGrant || row.resetGrant.expiresAt <= now() || !equal(row.resetGrant.hash, digest(resetToken))) return;
+        return replacement; // Consume the grant and replace PIN atomically.
+      });
+      if (!result.committed) throw error("This PIN reset verification expired or was already used. Use Forgot PIN again.", 403, "PATIENT_PIN_RESET_REQUIRED");
+    },
+  };
+}
+
+function registerPatientAccountPinRoutes(app, { pins, authenticate }) {
+  for (const action of ["status", "create", "verify", "reset"]) {
+    app.post(`/api/patient-auth/pin/${action}`, async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      try {
+        pins.ready();
+        const account = await authenticate(req);
+        if (action === "create" && (!Number.isFinite(account.authTime) || Date.now() / 1000 - account.authTime > 300 || account.authTime > Date.now() / 1000 + 30)) {
+          throw error("Please sign in again before linking your PIN.", 401, "PATIENT_PIN_FRESH_LOGIN_REQUIRED");
+        }
+        const body = req.body || {};
+        const result = await pins[action](account, body.pin, body.resetToken);
+        res.json({ ok: true, ...result });
+      } catch (cause) {
+        const status = cause.status || 503;
+        res.status(status).json({ ok: false, code: cause.code || "PATIENT_PIN_UNAVAILABLE",
+          error: cause.status ? cause.message : "Account PIN access is temporarily unavailable. Please try again shortly." });
+      }
+    });
+  }
+}
+
+module.exports = { createPatientAccountPin, registerPatientAccountPinRoutes, ITERATIONS };

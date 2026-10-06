@@ -30,6 +30,7 @@ async function request(location, method = 'GET', body, token = 'owner', query = 
   assert.equal((await request('', 'PUT', {
     users:{patientA:{role:'patient',fullName:'Juan Dela Cruz'}, patientB:{role:'patient'}, staffA:{role:'staff'}},
     patientProfiles:{patientA:{userId:'patientA',fullName:'Juan Dela Cruz'}},
+    patientAccountPins:{opaqueAccountKey:{verifier:'peppered-test-verifier'}},
     queueEntries:{a:{userId:'patientA',patientName:'Juan Dela Cruz',status:'waiting'}, b:{userId:'patientB',patientName:'Maria Santos',status:'serving'}},
     appointments:{a:{userId:'patientA',status:'scheduled',serviceName:'ECG',scheduledAt:'2099-09-10T01:00:00Z'}},
     medicalRecords:{a:{userId:'patientA'}}, notifications:{a:{userId:'patientA',read:false}}, payments:{a:{userId:'patientA'}}
@@ -37,6 +38,11 @@ async function request(location, method = 'GET', body, token = 'owner', query = 
   const patient = userToken('patientA');
   const allowed = async (label, operation) => {const result = await operation; assert.equal(result.status,200,`${label}: ${JSON.stringify(result)}`); console.log(`PASS ${label}`);};
   const denied = async (label, operation) => {const result = await operation; assert.equal(result.status,401,`${label}: ${JSON.stringify(result)}`); console.log(`PASS ${label}`);};
+  await denied('patient cannot read account PIN verifiers', request('patientAccountPins','GET',undefined,patient));
+  await denied('patient cannot read an individual account PIN verifier', request('patientAccountPins/opaqueAccountKey','GET',undefined,patient));
+  await denied('patient cannot replace an account PIN verifier', request('patientAccountPins/opaqueAccountKey','PUT',{verifier:'forged'},patient));
+  await denied('staff client cannot write an account PIN verifier', request('patientAccountPins/opaqueAccountKey','PUT',{verifier:'forged'},userToken('staffA')));
+  await allowed('inherited staff root read includes only peppered metadata', request('patientAccountPins/opaqueAccountKey','GET',undefined,userToken('staffA')));
   await denied('patient cannot list all raw queue entries', request('queueEntries','GET',undefined,patient));
   await denied('patient cannot read another patient row', request('queueEntries/b','GET',undefined,patient));
   await allowed('patient reads own queue entry', request('queueEntries/a','GET',undefined,patient));

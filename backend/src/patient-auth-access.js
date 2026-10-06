@@ -1,6 +1,7 @@
 "use strict";
 
 const STAFF_ROLES = new Set(["admin", "staff", "doctor", "nurse", "receptionist"]);
+const { providerEmail, assertSeparateProvider } = require("./patient-provider-identity");
 const normalize = (value) => String(value || "").trim().toLowerCase();
 const record = (value) => value && typeof value === "object" && !Array.isArray(value);
 
@@ -47,7 +48,7 @@ function inactive(value) {
       ["disabled", "blocked", "inactive", "suspended", "deleted"].includes(normalize(status))));
 }
 
-async function verifyPatientSignInAccess({ uid, email, idToken }, options) {
+async function verifyPatientSignInAccess({ uid, email, idToken, authProviderId }, options) {
   const unavailable = () => accessError(
     "Patient sign-in is temporarily unavailable. Please try again shortly.",
     503,
@@ -64,7 +65,8 @@ async function verifyPatientSignInAccess({ uid, email, idToken }, options) {
     }
     throw unavailable();
   }
-  if (!uid || decoded.uid !== uid || !normalize(email) || normalize(decoded.email) !== normalize(email)) {
+  if (!uid || decoded.uid !== uid || !normalize(email) ||
+      (decoded.email ? normalize(decoded.email) !== normalize(email) : authProviderId !== "google.com")) {
     throw accessError("Your sign-in could not be verified. Please sign in again.", 401, "PATIENT_SIGN_IN_EXPIRED");
   }
 
@@ -78,7 +80,16 @@ async function verifyPatientSignInAccess({ uid, email, idToken }, options) {
     authUser = currentUser;
     collections = { users: users.val(), staff: staff.val() };
   } catch { throw unavailable(); }
-  if (authUser.uid !== uid || normalize(authUser.email) !== normalize(email)) throw unavailable();
+  const verifiedEmail = (authProviderId ? providerEmail(authUser, authProviderId) : normalize(authUser.email)) ||
+    (authProviderId === "google.com" && options.getVerifiedGoogleEmail ? await options.getVerifiedGoogleEmail(uid, authUser) : "");
+  if (authUser.uid !== uid || verifiedEmail !== normalize(email)) throw unavailable();
+  if (authProviderId) {
+    assertSeparateProvider(authUser, authProviderId);
+    const tokenProvider = decoded.firebase?.sign_in_provider;
+    if (tokenProvider !== authProviderId && tokenProvider !== "custom") {
+      throw accessError("Use this account's original sign-in method.", 403, "PATIENT_PROVIDER_MISMATCH");
+    }
+  }
 
   const local = options.readStore();
   if (hasStaffRole(decoded) || hasStaffRole(authUser.customClaims) ||
@@ -86,6 +97,11 @@ async function verifyPatientSignInAccess({ uid, email, idToken }, options) {
     throw staffAccountError();
   }
   const user = collections.users?.[uid] || null;
+  if (authProviderId === "google.com" &&
+      [user, local.users?.[uid]].some(value => value && (value.authProviderId || "password") !== "google.com")) {
+    throw accessError("This account already owns an email/password patient profile. Contact the clinic to separate it safely.",
+      409, "PATIENT_LINKED_ACCOUNT_REQUIRES_MIGRATION");
+  }
   if (inactive(authUser) || inactive(user) || inactive(local.users?.[uid])) {
     throw accessError("This patient account is inactive. Please contact the clinic for help.", 403, "PATIENT_INACTIVE");
   }

@@ -127,6 +127,7 @@ async function lookupCachedPatient(config = {}) {
   let authReads = 0;
   const confirmedOrphanUids = [];
   const context = {
+    separatePatientProviders: false,
     normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
     emailRegistryKey: () => "patient-email-hash",
     staffRoles: new Set(["admin", "staff", "doctor", "nurse", "receptionist"]),
@@ -299,6 +300,7 @@ async function requestRoute(route, config = {}) {
   assert.ok(start >= 0 && end > start);
   const context = {
     app: { post: (_, value) => { handler = value; } },
+    separatePatientProviders: false,
     requestBody: (req) => req.body,
     normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
     isValidEmail: (value) => value.includes("@"),

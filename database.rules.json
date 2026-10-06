@@ -2,6 +2,10 @@
   "rules": {
     ".read": "auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
     ".write": false,
+    "patientAccountPins": {
+      ".read": false,
+      ".write": false
+    },
     "users": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
