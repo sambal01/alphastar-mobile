@@ -3753,6 +3753,139 @@ app.post("/api/patient-auth/password-reset/otp/confirm", async (req, res) => {
   }
 });
 
+const patientPinRecoveryPurpose = "patient_pin_recovery_otp";
+
+app.post("/api/patient-auth/pin-reset/otp/send", async (req, res) => {
+  const email = normalizeEmail(requestBody(req).email);
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: "Please enter a valid email address.", ok: false });
+  }
+
+  let challenge;
+  try {
+    const { account, user } = await registeredPatientAuthUser(email);
+    if (!emailReady()) {
+      const error = new Error("PIN recovery email is unavailable. Please contact the clinic.");
+      error.status = 503;
+      throw error;
+    }
+    const store = readStore();
+    cleanupChallenges(store);
+    invalidateExistingRegistrationTokens(store, email, patientPinRecoveryPurpose);
+    writeStore(store);
+
+    challenge = createChallenge({
+      email,
+      metadata: { uid: user.uid },
+      purpose: patientPinRecoveryPurpose,
+    });
+    const recipientName = patientFullNameFromRecords(account.record || {}, user) || user.displayName || "";
+    await sendMail({
+      fromEmail: alphastarSenderEmail,
+      fromName: "Alphastar Laboratory",
+      html: securityCodeEmailHtml({
+        appLabel: "Alphastar mobile app",
+        code: challenge.code,
+        expiresLabel: challengeDurationLabel,
+        intro: "Use this one-time code in the Alphastar mobile app to recover your patient PIN. Do not share it with anyone.",
+        recipientName,
+        title: "Recover your patient PIN",
+      }),
+      subject: "Alphastar patient PIN recovery code",
+      text: `Your Alphastar patient PIN recovery code is ${challenge.code}. It expires in ${challengeDurationLabel}. Do not share it with anyone.`,
+      to: email,
+    });
+
+    res.json({
+      challengeToken: challenge.challengeToken,
+      delivery: "email",
+      expiresAt: challenge.expiresAt,
+      expiresIn: challengeDurationSeconds,
+      maskedEmail: maskEmail(email),
+      message: "PIN recovery code sent to your email.",
+      ok: true,
+      resendAfterSeconds: resendDelaySeconds,
+    });
+  } catch (error) {
+    if (challenge) forgetChallenge(challenge.challengeToken);
+    sendError(res, error);
+  }
+});
+
+app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
+  const body = requestBody(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: "Please enter a valid email address.", ok: false });
+  }
+
+  try {
+    const challenge = verifyChallenge({
+      challengeToken: String(body.challengeToken || ""),
+      code: String(body.code || ""),
+      email,
+      purpose: patientPinRecoveryPurpose,
+    });
+    const { user } = await registeredPatientAuthUser(email);
+    if (!challenge.metadata?.uid || challenge.metadata.uid !== user.uid) {
+      const error = new Error("This recovery code is no longer valid. Request a new code and try again.");
+      error.status = 401;
+      throw error;
+    }
+
+    // An email-verified PIN recovery becomes a short-lived Firebase session;
+    // the PIN itself is still stored only in the patient's device secure store.
+    const customToken = await createFirebaseCustomToken(user.uid);
+    if (!customToken) {
+      const error = new Error("PIN recovery is temporarily unavailable. Please try again shortly.");
+      error.status = 503;
+      throw error;
+    }
+    const session = await firebaseRequest("accounts:signInWithCustomToken", {
+      returnSecureToken: true,
+      token: customToken,
+    });
+    if (String(session.localId || "") !== user.uid || !session.idToken || !session.refreshToken) {
+      const error = new Error("Unable to finish account verification. Please request a new code.");
+      error.status = 401;
+      throw error;
+    }
+
+    await verifyPatientLogin({ ...session, email: session.email || email });
+    const savedPatient = saveLocalPatientAccount({
+      authProviderId: user.providerData?.[0]?.providerId || "password",
+      email: session.email || email,
+      uid: user.uid,
+    });
+    if (!savedPatient) {
+      const error = new Error("Your patient account could not be loaded. Please try again.");
+      error.status = 503;
+      throw error;
+    }
+    const userMirrored = await realtimeSet(`users/${user.uid}`, savedPatient.user, session.idToken);
+    if (!userMirrored) {
+      const error = new Error("Your patient account is still syncing. Please try again.");
+      error.status = 503;
+      throw error;
+    }
+    void realtimeSet(`patientProfiles/${user.uid}`, savedPatient.profile, session.idToken).catch((error) => {
+      console.warn("Unable to mirror patient profile during PIN recovery.", error.message);
+    });
+    clearLoginFailures(email, "patient");
+
+    res.set("Cache-Control", "no-store");
+    res.json({
+      email: normalizeEmail(session.email || email),
+      idToken: session.idToken,
+      localId: user.uid,
+      ok: true,
+      refreshToken: session.refreshToken,
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
 app.get("/reset-password", (req, res) => {
   res.type("html").send(resetPasswordPageHtml());
 });
