@@ -4018,12 +4018,16 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
       returnSecureToken: true,
       token: customToken,
     });
-    if (String(session.localId || "") !== user.uid || !session.idToken || !session.refreshToken) {
+    // Custom-token exchange returns tokens, not localId/email. Bind the
+    // session to the OTP's account; verifyPatientLogin below verifies the
+    // signed ID token's UID, revocation, provider and patient access.
+    if ((session.localId && String(session.localId) !== user.uid) || !session.idToken || !session.refreshToken) {
       const error = new Error("Unable to finish account verification. Please request a new code.");
       error.status = 401;
       throw error;
     }
 
+    session.localId = user.uid;
     await verifyPatientLogin({ ...session, email: session.email || email, authProviderId: provider });
     const savedPatient = saveLocalPatientAccount({
       authProviderId: separatePatientProviders ? provider : user.providerData?.[0]?.providerId || "password",

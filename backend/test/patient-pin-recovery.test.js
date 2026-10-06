@@ -33,6 +33,7 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
   const firebaseApp = {};
   const authUser = { uid, email, disabled: false, displayName: "Test Patient", providerData: [{ providerId: "password" }] };
   let authTime = Math.floor(Date.now() / 1000);
+  let customExchangeCase = "normal";
   const auth = {
     getUserByEmail: async requested => {
       if (requested !== email) throw Object.assign(new Error("No Firebase user found."), { code: "auth/user-not-found" });
@@ -41,6 +42,7 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
     getUser: async requested => requested === uid ? authUser : null,
     createCustomToken: async requested => `custom-token-${requested}`,
     verifyIdToken: async token => {
+      if (token === "other-patient-id-token") return { uid: "other-patient", email, firebase: { sign_in_provider: "custom" } };
       if (token !== "patient-id-token") throw Object.assign(new Error("Expired"), { code: "auth/id-token-revoked" });
       return { uid, email, auth_time: authTime, firebase: { sign_in_provider: "custom" } };
     },
@@ -84,7 +86,13 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
       if (String(url).includes("accounts:signInWithCustomToken")) {
         const input = JSON.parse(options.body);
         assert.equal(input.token, `custom-token-${uid}`);
-        return new Response(JSON.stringify({ email, idToken: "patient-id-token", refreshToken: "patient-refresh", localId: uid }), { status: 200 });
+        // Firebase's real custom-token response omits both localId and email.
+        const tokens = { idToken: "patient-id-token", refreshToken: "patient-refresh", expiresIn: "3600", isNewUser: false };
+        if (customExchangeCase === "wrong-uid") tokens.idToken = "other-patient-id-token";
+        if (customExchangeCase === "revoked") tokens.idToken = "revoked-token";
+        if (customExchangeCase === "missing-refresh") delete tokens.refreshToken;
+        if (customExchangeCase === "mismatched-local-id") tokens.localId = "other-patient";
+        return new Response(JSON.stringify(tokens), { status: 200 });
       }
       if (String(url).includes("firebaseio.com")) return new Response("{}", { status: 200 });
       throw new Error(`Unexpected outbound request: ${url}`);
@@ -177,4 +185,23 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
   assert.equal(Object.keys(remote.patientAccountPins).length, 1);
   assert.equal(JSON.stringify(remote.patientAccountPins).includes(pinResetToken), false);
   assert.equal(JSON.stringify(remote.patientAccountPins).includes("654321"), false);
+
+  // Omitting localId must not weaken identity validation or issue a reset
+  // grant for a mismatched/revoked token or incomplete exchange response.
+  const pinsBeforeFailures = JSON.stringify(remote.patientAccountPins);
+  for (const failure of ["wrong-uid", "revoked", "missing-refresh", "mismatched-local-id"]) {
+    customExchangeCase = failure;
+    // Clear only the test fixture's send cooldown to exercise each failure.
+    const fixtureStore = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+    fixtureStore.authChallengeRequests = {};
+    fs.writeFileSync(dataFile, JSON.stringify(fixtureStore));
+    const retry = await post("send", { email });
+    assert.equal(retry.status, 200);
+    const retryCode = sentMail.at(-1).text.match(/\b\d{6}\b/)[0];
+    const rejected = await post("verify", { email, challengeToken: retry.body.challengeToken, code: retryCode });
+    assert.equal(rejected.status, 401, failure);
+    assert.equal(rejected.body.pinResetToken, undefined, failure);
+    assert.equal(rejected.body.idToken, undefined, failure);
+    assert.equal(JSON.stringify(remote.patientAccountPins), pinsBeforeFailures, failure);
+  }
 });

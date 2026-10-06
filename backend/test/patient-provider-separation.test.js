@@ -130,7 +130,8 @@ test("separated patient providers isolate same-email registration, login and rec
         return Response.json(credentials(uid, "password"));
       }
       if (String(url).includes("accounts:signInWithCustomToken")) {
-        return Response.json(credentials(body.token.slice("custom-".length), "custom"));
+        const { localId, email, ...tokens } = credentials(body.token.slice("custom-".length), "custom");
+        return Response.json(tokens);
       }
       if (String(url).includes("firebaseio.com")) {
         const name = new URL(String(url)).pathname.slice(1).replace(/\.json$/, "");
