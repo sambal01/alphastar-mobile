@@ -192,6 +192,22 @@ test("separated patient providers isolate same-email registration, login and rec
     assert.equal(remote.emailRegistry[providerRegistryKey(email, "google.com")].uid, googleUid);
   });
   await t.test("each sign-in method returns its own UID with distinct profile data", async () => {
+    // Simulate successful mobile profile saves while the backend still has
+    // the original signup details. These edits must survive sign-in/recovery.
+    Object.assign(remote.patientProfiles[originalUid], {
+      fullName: "Edited Password Patient", address: "Saved password address", village: "Saved Village",
+      birthDate: "1990-01-02", gender: "Female", allergies: "Saved allergies", zipCode: "1860",
+      profilePhotoUrl: "https://photos.example.test/password.jpg", profilePhotoPath: "patients/password/photo.jpg",
+    });
+    Object.assign(remote.patientProfiles[googleUid], {
+      address: "Saved Google address", village: "Google Village", zipCode: "1870",
+      profilePhotoUrl: "https://photos.example.test/google.jpg", conditions: "Saved Google conditions",
+    });
+    // A Render restart/redeploy can discard its local files. Only Firebase is
+    // the durable account data source; empty local mirrors must not reset it.
+    const local = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+    local.patientProfiles = {};
+    fs.writeFileSync(dataFile, JSON.stringify(local));
     const originalLogin = await post("/auth/login", { email, password, audience: "patient" });
     const googleLogin = await post("/patient-auth/google/sign-in", { googleIdToken: googleUid });
     assert.equal(originalLogin.status, 200, JSON.stringify(originalLogin.body));
@@ -200,6 +216,15 @@ test("separated patient providers isolate same-email registration, login and rec
     assert.equal(googleLogin.body.localId, googleUid);
     assert.equal(googleLogin.body.fullName, "Google Patient");
     assert.equal(googleLogin.body.requiresProfile, false);
+    assert.equal(remote.patientProfiles[originalUid].fullName, "Edited Password Patient");
+    assert.equal(remote.patientProfiles[originalUid].address, "Saved password address");
+    assert.equal(remote.patientProfiles[originalUid].allergies, "Saved allergies");
+    assert.equal(remote.patientProfiles[originalUid].profilePhotoUrl, "https://photos.example.test/password.jpg");
+    assert.equal(remote.patientProfiles[originalUid].patientNumber, "KEEP-123");
+    assert.equal(remote.patientProfiles[googleUid].address, "Saved Google address");
+    assert.equal(remote.patientProfiles[googleUid].conditions, "Saved Google conditions");
+    assert.equal(remote.patientProfiles[googleUid].profilePhotoUrl, "https://photos.example.test/google.jpg");
+    assert.equal(JSON.stringify({ appointments: remote.appointments, medicalRecords: remote.medicalRecords }), untouchedRecords);
   });
   await t.test("same-email PIN recovery challenges cannot cross providers or UIDs", async () => {
     const pass = await post("/patient-auth/pin-reset/otp/send", { email, authProviderId: "password", patientUid: originalUid });
@@ -217,6 +242,13 @@ test("separated patient providers isolate same-email registration, login and rec
     assert.equal(recoveredGoogle.status, 200, JSON.stringify(recoveredGoogle.body));
     assert.equal(recoveredGoogle.body.localId, googleUid);
     assert.equal(recoveredGoogle.body.authProviderId, "google.com");
+    assert.equal(remote.patientProfiles[originalUid].fullName, "Edited Password Patient");
+    assert.equal(remote.patientProfiles[originalUid].address, "Saved password address");
+    assert.equal(remote.patientProfiles[originalUid].allergies, "Saved allergies");
+    assert.equal(remote.patientProfiles[originalUid].profilePhotoUrl, "https://photos.example.test/password.jpg");
+    assert.equal(remote.patientProfiles[googleUid].address, "Saved Google address");
+    assert.equal(remote.patientProfiles[googleUid].profilePhotoUrl, "https://photos.example.test/google.jpg");
+    assert.equal(JSON.stringify({ appointments: remote.appointments, medicalRecords: remote.medicalRecords }), untouchedRecords);
     const wrongUid = await post("/patient-auth/pin-reset/otp/send", { email, authProviderId: "password", patientUid: googleUid });
     assert.equal(wrongUid.status, 409);
     const oldApk = await post("/patient-auth/pin-reset/otp/send", { email });

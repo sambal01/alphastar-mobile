@@ -10,6 +10,7 @@ const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes"
 const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
+const { createPatientAccountMirror } = require("./patient-account-mirror");
 const { registrationPhoneError } = require("./registration-phone");
 const { patientProviderId, providerRegistryKey, legacyRegistryKey, providerCollections, providerEmail,
   googleProviderUid, verifiedGoogleExchangeEmail, assertSeparateProvider, ensureFirebaseProviderSeparation } = require("./patient-provider-identity");
@@ -2701,6 +2702,13 @@ async function realtimeSet(pathName, value, idToken = "") {
   return true;
 }
 
+const mirrorPatientAccount = createPatientAccountMirror({
+  getFirebaseApp: firebaseAdminApp,
+  getDatabase,
+  urlFor: realtimeUrl,
+  fetch: (...args) => fetch(...args),
+});
+
 function sharedPatientUserId(row = {}) {
   return String(row.userId || row.patientUserId || row.patientId || "").trim();
 }
@@ -3568,10 +3576,10 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
     });
     if (saved) {
       await Promise.all([
-        realtimeSet(`users/${uid}`, saved.user, result.idToken).catch((error) => {
+        mirrorPatientAccount(`users/${uid}`, saved.user, result.idToken).catch((error) => {
           console.warn("Unable to mirror Google patient sign-in to Firebase.", error.message);
         }),
-        realtimeSet(`patientProfiles/${uid}`, saved.profile, result.idToken).catch((error) => {
+        mirrorPatientAccount(`patientProfiles/${uid}`, saved.profile, result.idToken).catch((error) => {
           console.warn("Unable to mirror Google patient profile to Firebase.", error.message);
         }),
       ]);
@@ -3662,10 +3670,14 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
     }
 
     await Promise.all([
-      realtimeSet(`users/${uid}`, saved.user, idToken).catch((error) => {
+      mirrorPatientAccount(`users/${uid}`, saved.user, idToken, [
+        "fullName", "contactNumber", "contactPhone", "mobileNumber", "phone", "phoneDigits",
+      ]).catch((error) => {
         console.warn("Unable to mirror Google patient profile to Firebase.", error.message);
       }),
-      realtimeSet(`patientProfiles/${uid}`, saved.profile, idToken).catch((error) => {
+      mirrorPatientAccount(`patientProfiles/${uid}`, saved.profile, idToken, [
+        "fullName", "contactNumber", "contactPhone", "mobileNumber", "phone", "phoneDigits",
+      ]).catch((error) => {
         console.warn("Unable to mirror Google patient details to Firebase.", error.message);
       }),
     ]);
@@ -3705,10 +3717,9 @@ app.post("/api/auth/login", async (req, res) => {
     if (audience === "patient") {
       await verifyPatientLogin({ ...result, email: result.email || email });
 
-      // A newly registered patient's Firebase mirrors may still be pending (or
-      // may have failed) when they first sign in. Repair the canonical user
-      // record before returning a session: the mobile app requires this row's
-      // patient role to load Home after PIN verification.
+      // Repair missing registration fields, never replace a Firebase record
+      // with the backend's stale local signup/login cache. Firebase owns the
+      // patient's saved details and clinic-managed account status.
       const savedPatient = saveLocalPatientAccount({
         ...(separatePatientProviders ? { authProviderId: "password" } : {}),
         email: result.email || email,
@@ -3719,7 +3730,7 @@ app.post("/api/auth/login", async (req, res) => {
           status: 503,
         });
       }
-      const userMirrored = await realtimeSet(`users/${result.localId}`, savedPatient.user, result.idToken);
+      const userMirrored = await mirrorPatientAccount(`users/${result.localId}`, savedPatient.user, result.idToken);
       if (!userMirrored) {
         throw Object.assign(new Error("Your patient account is still syncing. Please try again."), {
           status: 503,
@@ -3728,7 +3739,7 @@ app.post("/api/auth/login", async (req, res) => {
 
       // A profile mirror is useful but the canonical patient role above is
       // what prevents a successful PIN login from being bounced back to login.
-      void realtimeSet(`patientProfiles/${result.localId}`, savedPatient.profile, result.idToken).catch(
+      void mirrorPatientAccount(`patientProfiles/${result.localId}`, savedPatient.profile, result.idToken).catch(
         (error) => console.warn("Unable to repair patient profile during login.", error.message),
       );
     }
@@ -4039,13 +4050,13 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
       error.status = 503;
       throw error;
     }
-    const userMirrored = await realtimeSet(`users/${user.uid}`, savedPatient.user, session.idToken);
+    const userMirrored = await mirrorPatientAccount(`users/${user.uid}`, savedPatient.user, session.idToken);
     if (!userMirrored) {
       const error = new Error("Your patient account is still syncing. Please try again.");
       error.status = 503;
       throw error;
     }
-    void realtimeSet(`patientProfiles/${user.uid}`, savedPatient.profile, session.idToken).catch((error) => {
+    void mirrorPatientAccount(`patientProfiles/${user.uid}`, savedPatient.profile, session.idToken).catch((error) => {
       console.warn("Unable to mirror patient profile during PIN recovery.", error.message);
     });
     clearLoginFailures(email, "patient");
@@ -4301,12 +4312,12 @@ app.post("/api/patient-auth/signup", async (req, res) => {
       // These Firebase mirrors are best effort. Keep a stalled database write
       // from holding the mobile signup response (and PIN confirmation) open.
       void Promise.all([
-        realtimeSet(`users/${result.localId}`, localPatientAccount.user, result.idToken).catch(
+        mirrorPatientAccount(`users/${result.localId}`, localPatientAccount.user, result.idToken).catch(
           (error) => {
             console.warn("Unable to mirror signup user to Firebase.", error.message);
           },
         ),
-        realtimeSet(
+        mirrorPatientAccount(
           `patientProfiles/${result.localId}`,
           localPatientAccount.profile,
           result.idToken,

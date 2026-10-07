@@ -347,7 +347,7 @@ async function requestRoute(route, config = {}) {
       f.local.users[value.uid] = user;
       return { user, profile: value };
     },
-    realtimeSet: async (name) => {
+    mirrorPatientAccount: async (name) => {
       writes.push(name);
       if (config.realtimeSetFailure === name) {
         throw Object.assign(new Error("Firebase write unavailable"), { status: 503 });
