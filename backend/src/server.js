@@ -10,6 +10,7 @@ const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes"
 const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
+const { registerPatientPasswordChangeRoutes } = require("./patient-password-change");
 const { createPatientAccountMirror } = require("./patient-account-mirror");
 const { registrationPhoneError } = require("./registration-phone");
 const { patientProviderId, providerRegistryKey, legacyRegistryKey, providerCollections, providerEmail,
@@ -3049,9 +3050,7 @@ const accountPatientPins = createPatientAccountPin({
   },
 });
 
-registerPatientAccountPinRoutes(app, {
-  pins: accountPatientPins,
-  authenticate: async req => {
+async function authenticatePatientAccount(req) {
     const idToken = String(req.headers.authorization || "").match(/^Bearer (\S+)$/i)?.[1];
     const instance = firebaseAdminApp();
     if (!idToken || !instance) throw Object.assign(new Error("Please sign in again."), { status: 401 });
@@ -3068,7 +3067,42 @@ registerPatientAccountPinRoutes(app, {
     }
     const email = providerEmail(user, provider) || (provider === "google.com" ? await readVerifiedGoogleEmail(decoded.uid, user) : "");
     await verifyPatientLogin({ localId: decoded.uid, email, idToken, authProviderId: provider });
-    return { uid: decoded.uid, authProviderId: provider, authTime: decoded.auth_time };
+    return { uid: decoded.uid, email, authProviderId: provider, authTime: decoded.auth_time, user };
+}
+
+registerPatientAccountPinRoutes(app, {
+  pins: accountPatientPins,
+  authenticate: authenticatePatientAccount,
+});
+
+registerPatientPasswordChangeRoutes(app, {
+  authenticate: authenticatePatientAccount,
+  reauthenticate: async (account, currentPassword) => {
+    assertLoginAllowed(readStore(), account.email, "patient");
+    try {
+      const result = await firebaseSignInWithPassword(account.email, currentPassword);
+      if (result.localId === account.uid) clearLoginFailures(account.email, "patient");
+      return result;
+    } catch (cause) {
+      if (!isFirebaseInvalidCredentials(cause)) throw cause;
+      const locked = recordLoginFailure(account.email, "patient");
+      throw Object.assign(new Error(locked ? "Too many incorrect attempts. Please try again in 15 minutes." : "Your current password is incorrect. Please try again."), {
+        status: locked ? 429 : 400, code: "PATIENT_PASSWORD_CHANGE_CURRENT_INCORRECT",
+      });
+    }
+  },
+  updatePassword: (idToken, password) => firebaseRequest("accounts:update", { idToken, password, returnSecureToken: true }),
+  createChallenge, verifyChallenge, forgetChallenge, isStrongPassword, passwordRulesMessage, maskEmail, resendDelaySeconds,
+  sendEmail: async (account, challenge) => {
+    if (!emailReady()) throw Object.assign(new Error("Verification email is unavailable. Please contact the clinic."), { status: 503 });
+    await sendMail({ fromEmail: alphastarSenderEmail, fromName: "Alphastar Laboratory", to: account.email,
+      subject: "Alphastar password change verification code",
+      html: securityCodeEmailHtml({ appLabel: "Alphastar mobile app", code: challenge.code, expiresLabel: challengeDurationLabel,
+        intro: "Use this one-time code to confirm the password change you requested in Security Settings. Do not share this code with anyone.",
+        recipientName: account.user.displayName || "", title: "Confirm your password change",
+      }),
+      text: `Your Alphastar password change verification code is ${challenge.code}. It expires in ${challengeDurationLabel}. If you did not request this change, do not share this code.`,
+    });
   },
 });
 

@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createPatientAccountPin, ITERATIONS } = require("../src/patient-account-pin");
+const { createPatientAccountPin, registerPatientAccountPinRoutes, ITERATIONS } = require("../src/patient-account-pin");
 
 const password = { uid: "password-patient", authProviderId: "password" };
 const google = { uid: "google-patient", authProviderId: "google.com" };
@@ -142,4 +142,73 @@ test("a reset racing verification cannot unlock using the previous PIN", async (
   await checking;
   await assert.rejects(altered.verify(password, "123456"), { code: "PATIENT_PIN_CHANGED" });
   await f.pins.reset(password, "654321", token);
+});
+
+test("changing a PIN requires a correct current PIN and consumes its approval once", async () => {
+  const f = fixture(); await f.pins.create(password, "012345");
+  await assert.rejects(f.pins.change(password, "654321", "a".repeat(64)), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+  await assert.rejects(f.pins.beginChange(password, "012346"), { code: "PATIENT_PIN_INCORRECT" });
+  assert.equal([...f.records.values()][0].changeGrant, undefined);
+  const grant = await f.pins.beginChange(password, "012345");
+  assert.match(grant.changeToken, /^[a-f0-9]{64}$/);
+  assert.equal(grant.expiresAt, 1_300_000);
+  const row = [...f.records.values()][0];
+  assert.equal(JSON.stringify(row).includes(grant.changeToken), false);
+  assert.equal(row.changeGrant.revision, row.revision);
+  await f.pins.change(password, "654321", grant.changeToken);
+  assert.equal([...f.records.values()][0].changeGrant, undefined);
+  await f.pins.verify(password, "654321");
+  await assert.rejects(f.pins.verify(password, "012345"), { code: "PATIENT_PIN_INCORRECT" });
+  await assert.rejects(f.pins.change(password, "111111", grant.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+});
+
+test("change approval survives restart but is isolated by UID/provider and expires", async () => {
+  const f = fixture(); await f.pins.create(password, "012345"); await f.pins.create(google, "234567");
+  const grant = await f.pins.beginChange(password, "012345");
+  const restarted = createPatientAccountPin(f.options);
+  await assert.rejects(restarted.change(google, "654321", grant.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+  await assert.rejects(restarted.change({ ...password, authProviderId: "google.com" }, "654321", grant.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+  f.advance(300_000);
+  await assert.rejects(restarted.change(password, "654321", grant.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+  await restarted.verify(password, "012345");
+});
+
+test("a recovery or competing change invalidates old approvals and concurrent changes have one winner", async () => {
+  const f = fixture(); await f.pins.create(password, "012345");
+  const old = await f.pins.beginChange(password, "012345");
+  await f.pins.reset(password, "654321", await f.pins.issueResetGrant(password));
+  await assert.rejects(f.pins.change(password, "111111", old.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+  const grant = await f.pins.beginChange(password, "654321");
+  const results = await Promise.allSettled([f.pins.change(password, "112233", grant.changeToken), f.pins.change(password, "332211", grant.changeToken)]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(results.filter(result => result.status === "rejected")[0].reason.code, "PATIENT_PIN_CHANGE_REQUIRED");
+});
+
+test("ordinary verify and forged extra arguments never issue a change approval", async () => {
+  const f = fixture(); await f.pins.create(password, "012345");
+  assert.equal(await f.pins.verify(password, "012345", true), undefined);
+  assert.equal([...f.records.values()][0].changeGrant, undefined);
+  const grant = await f.pins.beginChange(password, "012345");
+  const key = [...f.records.keys()][0];
+  f.records.set(key, { ...f.records.get(key), revision: "a".repeat(32) });
+  await assert.rejects(f.pins.change(password, "654321", grant.changeToken), { code: "PATIENT_PIN_CHANGE_REQUIRED" });
+});
+
+test("change routes derive the owner from authentication, pass only their own grant and fail closed", async () => {
+  const routes = new Map(), calls = [];
+  const pins = { ready() {}, beginChange: async (...args) => { calls.push(args); return { changeToken: "a".repeat(64), expiresAt: 123 }; }, change: async (...args) => { calls.push(args); } };
+  registerPatientAccountPinRoutes({ post: (path, handler) => routes.set(path, handler) }, { pins, authenticate: async () => password });
+  async function request(action, body) {
+    let status = 200, response, headers = {};
+    await routes.get(`/api/patient-auth/pin/${action}`)({ body }, { set: (key, value) => { headers[key] = value; }, status: code => { status = code; return { json: value => { response = value; } }; }, json: value => { response = value; } });
+    return { status, response, headers };
+  }
+  const first = await request("beginChange", { pin: "012345", uid: "attacker", resetToken: "forged" });
+  assert.equal(first.response.changeToken, "a".repeat(64)); assert.equal(first.headers["Cache-Control"], "no-store");
+  await request("change", { pin: "654321", changeToken: "change", resetToken: "wrong", uid: "attacker" });
+  assert.deepEqual(calls[1], [password, "654321", "change"]);
+  pins.change = async () => { throw Object.assign(new Error("Verify again"), { status: 403, code: "PATIENT_PIN_CHANGE_REQUIRED" }); };
+  assert.equal((await request("change", {})).status, 403);
+  registerPatientAccountPinRoutes({ post: (path, handler) => routes.set(path, handler) }, { pins, authenticate: async () => { throw Object.assign(new Error("Sign in"), { status: 401 }); } });
+  assert.equal((await request("beginChange", {})).status, 401);
 });
