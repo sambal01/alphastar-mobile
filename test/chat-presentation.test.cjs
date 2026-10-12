@@ -107,7 +107,13 @@ test('topic buttons use website teal/white styling, remain 44px tappable, and sh
   assert.equal(styles.assistantHeader.backgroundColor, '#0d847b');
   assert.equal(styles.assistantHeaderTitle.color, '#ffffff');
   assert.equal(styles.assistantHeaderTitle.fontSize, 12);
-  assert.equal(styles.assistantLanguageText.textDecorationLine, 'underline');
+  assert.equal(styles.assistantLanguageText.textDecorationLine, undefined);
+  assert.equal(styles.assistantLanguageButton.minHeight, 44);
+  assert.equal(styles.assistantLanguageFrame.height, 32);
+  assert.equal(styles.assistantLanguageFrame.gap, 5);
+  assert.equal(styles.assistantLanguageFrame.borderWidth, 1);
+  assert.equal(styles.assistantLanguageFrame.borderColor, '#ffffff');
+  assert.equal(styles.assistantLanguageFrame.borderRadius, 6);
   assert.equal(styles.assistantLanguageText.color, '#ffffff');
   assert.equal(styles.assistantActionButton.backgroundColor, '#0d847b');
   assert.equal(styles.assistantActionText.color, '#ffffff');
@@ -141,4 +147,41 @@ test('language commands are explicit, and feedback wording never claims an exter
   assert.equal(presentation.assistantRequestedLanguage('My English address must stay unchanged'), undefined);
   assert.match(presentation.assistantFeedbackCopy('helpful').english, /stays in this chat only/);
   assert.match(presentation.assistantFeedbackCopy('unhelpful').tagalog, /magtanong ulit/);
+});
+
+test('feedback shows understandable Yes/Not yet labels and a translated acknowledgement after voting', () => {
+  const message = { id: 'answer', role: 'assistant', text: 'Answer', createdAt: 1 };
+  for (const [language, yes, notYet] of [['english', 'Yes', 'Not yet'], ['tagalog', 'Oo', 'Hindi pa']]) {
+    const f = bubble(message, { language });
+    assert.ok(f.nodes.some(node => node.props?.children === yes));
+    assert.ok(f.nodes.some(node => node.props?.children === notYet));
+    const rated = bubble(message, { language, feedback: 'unhelpful' });
+    assert.ok(rated.nodes.some(node => node.props?.accessibilityLiveRegion === 'polite'));
+    assert.equal(styles.assistantFeedbackButtons.flexWrap, 'wrap');
+    assert.ok(styles.assistantRatingButton.minHeight >= 44);
+    assert.ok(styles.assistantRatingButton.minWidth >= 44);
+    assert.equal(styles.assistantRatingButton.height, undefined, 'Longer text does not get a fixed-height clipping box');
+  }
+});
+
+test('the mobile translation icon matches the website geometry and does not intercept taps', () => {
+  const module = { exports: {} };
+  const iconSource = fs.readFileSync(path.join(__dirname, '../src/components/ChatTranslationIcon.tsx'), 'utf8');
+  vm.runInNewContext(ts.transpileModule(iconSource, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, {
+    exports: module.exports, module,
+    require: name => name === 'react-native-svg' ? { __esModule: true, default: 'Svg', Rect: 'Rect', Path: 'Path' } : require(name),
+  });
+  const icon = module.exports.default();
+  assert.equal(icon.type, 'Svg');
+  assert.equal(icon.props.width, 18); assert.equal(icon.props.height, 18);
+  assert.equal(icon.props.viewBox, '0 0 28 28');
+  assert.equal(icon.props.accessible, false); assert.equal(icon.props.pointerEvents, 'none');
+  const shapes = React.Children.toArray(icon.props.children);
+  assert.deepEqual(shapes.map(shape => shape.type), ['Rect', 'Path', 'Rect', 'Path']);
+  assert.equal(shapes[0].props.stroke, '#ffffff');
+  assert.equal(shapes[2].props.fill, '#ffffff');
+  assert.equal(shapes[3].props.stroke, '#0d847b');
+  assert.equal(shapes[3].props.d, 'm15.5 22.5 3.5-7 3.5 7M16.5 20.5h5');
 });

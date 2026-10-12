@@ -12,6 +12,9 @@ import { cardSurface, colors, headerDividerShadow, layout } from "./theme/layout
 import AppIcon, { type AppIconName } from "./components/AppIcon";
 import WorkspaceIcon from "./components/WorkspaceIcon";
 import ChatLauncherIcon from "./components/ChatLauncherIcon";
+import ChatTranslationIcon from "./components/ChatTranslationIcon";
+import ChatTypingIndicator from "./components/ChatTypingIndicator";
+import { assistantFeedbackTopic, assistantRecoveryActions, assistantSimplerExplanation } from "./lib/chatFeedback";
 import { privacyPolicyNotice, termsAndConditionsNotice, type PatientLegalNotice } from "./lib/legalNotices";
 import { createHelpPromptCycle } from "./lib/helpPromptCycle";
 import {
@@ -315,6 +318,7 @@ type AssistantMessage = {
   text: string;
   localizedCopy?: AssistantLocalizedCopy;
   feedbackEligible?: boolean;
+  feedbackTopic?: ClinicAssistantTopic;
 };
 
 type AssistantBookingStep =
@@ -885,13 +889,14 @@ function replyForLanguage(language: AssistantLanguage, english: string, tagalog:
 
 function isMedicalAdviceRequest(text: string) {
   // "Diagnostic services" is a clinic FAQ, not a request for a diagnosis.
+  if (/\b(stop|change|start|take|taking|tigil|itigil|inumin)\b.*\b(medicines?|medications?|gamot)\b/i.test(text)) return true;
   return /\b(diagnos(?:e|is|es|ing|ed)|prescriptions?|gamot|reseta|symptoms?|sakit|lagnat|ubo|pain|masakit|treatments?|doses?|dosage|inom)\b/i.test(
     text,
   );
 }
 
 function isUrgentMedicalConcern(text: string) {
-  return /(emergency|urgent|hirap huminga|can't breathe|chest pain|severe bleeding|stroke|seizure|unconscious|matinding sakit)/i.test(
+  return /(emergency|urgent|hirap huminga|can(?:not|['’]t)\s+breathe|chest pain|severe bleeding|stroke|seizure|unconscious|matinding sakit)/i.test(
     text,
   );
 }
@@ -7899,7 +7904,7 @@ function Chat({
     return text;
   }
 
-  function queueAssistantMessage(text: string, actions?: AssistantAction[], delay?: number, options?: { feedback?: boolean }) {
+  function queueAssistantMessage(text: string, actions?: AssistantAction[], delay?: number, options?: { feedback?: boolean; topic?: ClinicAssistantTopic }) {
     const copy = localizedReplyRef.current?.text === text ? localizedReplyRef.current.copy : undefined;
     localizedReplyRef.current = null;
     const greeting = copy?.english === assistantWelcomeCopy.english;
@@ -7908,6 +7913,7 @@ function Chat({
       ...(copy ? { localizedCopy: copy } : {}),
       ...(greeting ? { greetingName: "Patient" } : {}),
       feedbackEligible: options?.feedback ?? !greeting,
+      feedbackTopic: options?.topic ?? assistantFeedbackTopic(actions) ?? lastClinicTopicRef.current,
     };
     pendingAssistantMessagesRef.current.push(message);
     setIsTyping(true);
@@ -7931,11 +7937,9 @@ function Chat({
     feedbackRef.current = { ...feedbackRef.current, [messageId]: vote };
     setFeedback(feedbackRef.current);
     appendPatientMessage(assistantActionLabel(vote === "helpful" ? "Yes, That Helped" : "No, I Still Need Help", assistantLanguage));
-    const copy = assistantFeedbackCopy(vote);
-    queueAssistantMessage(replyForLanguage(assistantLanguage, copy.english, copy.tagalog), vote === "helpful" ? assistantQuickActions : [
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
-      { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
-    ], CHAT_TOPIC_DELAY_MS, { feedback: false });
+    const actions = vote === "helpful" ? assistantQuickActions : assistantRecoveryActions(message);
+    const copy = assistantFeedbackCopy(vote, actions.some(action => action.id.startsWith("feedback-explain:")));
+    queueAssistantMessage(replyForLanguage(assistantLanguage, copy.english, copy.tagalog), actions, CHAT_TOPIC_DELAY_MS, { feedback: false });
   }
 
   function appendPatientMessage(text: string) {
@@ -8094,6 +8098,7 @@ function Chat({
         { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "staff", kind: "staff", label: "Talk to Agent Support" },
       ],
+      undefined, { topic: "appointment-status" },
     );
   }
 
@@ -8310,7 +8315,7 @@ function Chat({
       ...(topic === "identity" ? [{ id: "about", kind: "quick" as const, label: "About Alphastar" }] : []),
       { id: "staff", kind: "staff", label: "Talk to Agent Support" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
-    ]);
+    ], undefined, { topic });
   }
 
   function startStaffHandoff(handoffMessages = messages) {
@@ -8352,6 +8357,7 @@ function Chat({
           "Para sa urgent medical concern, tumawag po sa emergency services o pumunta agad sa pinakamalapit na medical facility.",
           "For urgent medical concern po, contact emergency services or visit the nearest medical facility right away.",
         ),
+        undefined, undefined, { feedback: false },
       );
       return;
     }
@@ -8365,6 +8371,7 @@ function Chat({
           "I cannot provide diagnosis or prescription po. I can help with appointment booking or connect you with Alphastar staff.",
         ),
         [{ id: "staff", kind: "staff", label: "Talk to Agent Support" }],
+        undefined, { feedback: false },
       );
       return;
     }
@@ -8381,6 +8388,7 @@ function Chat({
           "Para sa privacy, hindi ko pwedeng ipakita ang password, verification code, private staff information, o records ng ibang patient.",
           "For privacy po, I cannot show passwords, verification codes, private staff info, or another patient's records.",
         ),
+        undefined, undefined, { feedback: false },
       );
       return;
     }
@@ -8672,6 +8680,20 @@ function Chat({
   function dispatchAssistantAction(action: AssistantAction) {
     if (isSubmittingBooking) return;
 
+    if (action.id.startsWith("feedback-explain:")) {
+      const messageId = action.id.slice("feedback-explain:".length);
+      const original = messages.find(message => message.id === messageId && message.role === "assistant");
+      if (!original || original.greetingName || original.feedbackEligible === false || feedbackRef.current[messageId] !== "unhelpful") return;
+      const copy = assistantSimplerExplanation(original.feedbackTopic ?? assistantFeedbackTopic(original.actions));
+      if (!copy) return;
+      appendPatientMessage(assistantActionLabel(action.label, assistantLanguage));
+      queueAssistantMessage(replyForLanguage(assistantLanguage, copy.english, copy.tagalog), [
+        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "main-menu", kind: "quick", label: "Choose Another Topic" },
+      ], CHAT_TOPIC_DELAY_MS, { feedback: false });
+      return;
+    }
+
     if (action.id === "book") {
       onOpenBooking();
       return;
@@ -8891,7 +8913,10 @@ function Chat({
         <Pressable accessibilityLabel={assistantLanguage === "english" ? "Switch chat to Tagalog" : "Gawing English ang chat"}
           accessibilityRole="button" onPress={toggleAssistantLanguage}
           style={({ pressed }) => [styles.assistantLanguageButton, pressed && styles.assistantHeaderPressed]}>
-          <Text allowFontScaling={false} style={styles.assistantLanguageText}>{assistantLanguage === "english" ? "Tagalog" : "English"}</Text>
+          <View pointerEvents="none" style={styles.assistantLanguageFrame}>
+            <ChatTranslationIcon />
+            <Text numberOfLines={1} allowFontScaling={false} style={styles.assistantLanguageText}>{assistantLanguage === "english" ? "Tagalog" : "English"}</Text>
+          </View>
         </Pressable>
         <Pressable accessibilityLabel={assistantLanguage === "english" ? "Close Alphastar Assistant" : "Isara ang Alphastar Help Bot"} accessibilityRole="button"
           onPress={onBack} style={styles.assistantBackButton}>
@@ -9209,7 +9234,9 @@ function AssistantBubble({
         </Text>
         {!isPatient && !isSystem && !message.greetingName && message.feedbackEligible !== false && onFeedback && <View
           accessibilityLabel={tagalog ? "Nakatulong ba ito?" : "Was this helpful?"} style={styles.assistantFeedback}>
-          <Text allowFontScaling={false} style={styles.assistantFeedbackText}>{tagalog ? "Nakatulong ba ito?" : "Did this help?"}</Text>
+          <Text accessibilityLiveRegion="polite" allowFontScaling={false} style={styles.assistantFeedbackText}>
+            {feedback ? (feedback === "helpful" ? (tagalog ? "Salamat! Nakatulong ang sagot." : "Thanks! This answer helped.") : (tagalog ? "Salamat. Piliin ang susunod na hakbang sa ibaba." : "Thanks. Choose a next step below.")) : (tagalog ? "Nakatulong ba ito?" : "Did this help?")}
+          </Text>
           <View style={styles.assistantFeedbackButtons}>
             {(["helpful", "unhelpful"] as const).map(vote => <Pressable
               key={vote} accessibilityRole="button"
@@ -9221,6 +9248,7 @@ function AssistantBubble({
                 (isBusy || Boolean(feedback)) && feedback !== vote && styles.assistantRatingDisabled,
                 pressed && styles.assistantActionPressed]}>
               <AppIcon name={vote === "helpful" ? "thumbs-up" : "thumbs-down"} size={20} color="#0d847b" />
+              <Text allowFontScaling={false} style={styles.assistantRatingText}>{vote === "helpful" ? (tagalog ? "Oo" : "Yes") : (tagalog ? "Hindi pa" : "Not yet")}</Text>
             </Pressable>)}
           </View>
         </View>}
@@ -9243,11 +9271,7 @@ function AssistantBubble({
 }
 
 function TypingIndicator({ language = "english" }: { language?: AssistantLanguage }) {
-  return <View style={styles.typingRow} accessibilityRole="progressbar"
-    accessibilityLabel={language === "english" ? "Loading reply" : "Inihahanda ang sagot"}>
-    <ActivityIndicator size="small" color="#0d847b" />
-    <Text allowFontScaling={false} style={styles.assistantTimestamp}>{language === "english" ? "Loading…" : "Sandali…"}</Text>
-  </View>;
+  return <ChatTypingIndicator language={language} logoSource={profileLogoImage} />;
 }
 
 function MenuRow({
@@ -10954,8 +10978,9 @@ const styles = StyleSheet.create({
     width: 44,
     borderWidth: 0,
   },
-  assistantLanguageButton: { alignItems: "center", justifyContent: "center", minWidth: 68, minHeight: 44, paddingHorizontal: 8 },
-  assistantLanguageText: { ...typography.semibold, color: "#ffffff", fontSize: 12, lineHeight: 17, textDecorationLine: "underline" },
+  assistantLanguageButton: { alignItems: "center", justifyContent: "center", minWidth: 44, minHeight: 44, paddingHorizontal: 0 },
+  assistantLanguageFrame: { flexDirection: "row", alignItems: "center", justifyContent: "center", height: 32, paddingHorizontal: 7, gap: 5, borderWidth: 1, borderColor: "#ffffff", borderRadius: 6 },
+  assistantLanguageText: { ...typography.semibold, color: "#ffffff", fontSize: 12, lineHeight: 17 },
   assistantHeaderPressed: { opacity: 0.8 },
   assistantHeaderAvatar: {
     alignItems: "center",
@@ -11145,8 +11170,9 @@ const styles = StyleSheet.create({
   assistantPatientTimestamp: { textAlign: "right" },
   assistantFeedback: { marginTop: 8, padding: 10, borderWidth: 1, borderColor: "#e2e2e2", borderRadius: 3 },
   assistantFeedbackText: { ...typography.bodySmall, color: "#123b37", fontSize: 12, lineHeight: 18, marginBottom: 6 },
-  assistantFeedbackButtons: { flexDirection: "row", gap: 8 },
-  assistantRatingButton: { alignItems: "center", justifyContent: "center", width: 44, height: 44, borderRadius: 3, borderWidth: 1, borderColor: "#cfe5e1", backgroundColor: "#ffffff" },
+  assistantFeedbackButtons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  assistantRatingButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 3, borderWidth: 1, borderColor: "#cfe5e1", backgroundColor: "#ffffff" },
+  assistantRatingText: { ...typography.semibold, color: "#0d847b", fontSize: 12, lineHeight: 17 },
   assistantRatingSelected: { backgroundColor: "#eaf7f5", borderColor: "#0d847b" },
   assistantRatingDisabled: { opacity: 0.55 },
   assistantTopicsLoading: {
@@ -11335,20 +11361,6 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 9,
-  },
-  typingDot: {
-    backgroundColor: "#7fb6ae",
-    borderRadius: 3,
-    height: 6,
-    width: 6,
-  },
-  typingRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    paddingLeft: 50,
-    paddingVertical: 10,
-    marginBottom: 12,
   },
   divider: {
     backgroundColor: "#e2e8f0",

@@ -37,6 +37,7 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Show Clinic Topics": "Ipakita ang Mga Paksa", "Try Again": "Subukan Ulit", "Edit details": "Baguhin ang Detalye",
   "Confirm appointment request": "Kumpirmahin ang Request", "Check Appointment Status": "Tingnan ang Status",
   "Yes, That Helped": "Oo, Nakatulong", "No, I Still Need Help": "Hindi, Kailangan Pa ng Tulong",
+  "Explain More Simply": "Ipaliwanag nang Mas Simple", "Choose Another Topic": "Pumili ng Ibang Paksa",
 };
 export function assistantActionLabel(label: string, language: ChatLanguage) {
   return language === "english" ? label : TAGALOG_LABELS[label] || label;
@@ -104,13 +105,17 @@ export function assistantSentTime(createdAt: number) {
   return new Date(createdAt).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
-export function assistantFeedbackCopy(vote: ChatFeedback): AssistantLocalizedCopy {
+export function assistantFeedbackCopy(vote: ChatFeedback, canExplain = true): AssistantLocalizedCopy {
   return vote === "helpful" ? {
     english: "Glad that helped! Your feedback stays in this chat only. What else do you need?",
     tagalog: "Mabuti at nakatulong! Dito lang sa chat ang feedback mo. Ano pa ang kailangan mo?",
   } : {
-    english: "Sorry that did not help. You can ask another question or talk to clinic staff.",
-    tagalog: "Pasensya kung hindi nakatulong. Puwede kang magtanong ulit o kumausap ng clinic staff.",
+    english: canExplain
+      ? "Thanks for letting me know. Choose Explain More Simply for the steps, choose another topic, or talk to clinic staff."
+      : "Thanks for letting me know. You can ask another question, choose another topic, or talk to clinic staff.",
+    tagalog: canExplain
+      ? "Salamat sa pagsabi. Piliin ang Ipaliwanag nang Mas Simple para sa mga hakbang. Puwede ring magtanong ulit, pumili ng ibang paksa, o kumausap ng staff."
+      : "Salamat sa pagsabi. Puwede kang magtanong ulit, pumili ng ibang paksa, o kumausap ng staff.",
   };
 }
 

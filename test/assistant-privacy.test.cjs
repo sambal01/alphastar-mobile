@@ -81,6 +81,7 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   let savedConversation;
   const context = {
     ...require('./helpers/chat-presentation.cjs'),
+    ...require('./helpers/chat-feedback.cjs'),
     React,
     resolveClinicAssistantTopic: assistantModule.exports.resolveClinicAssistantTopic,
     useState(initial) {
@@ -119,13 +120,13 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     KeyboardAvoidingView: 'KeyboardAvoidingView', View: 'View', Text: 'Text',
     ScrollView: 'ScrollView', TextInput: 'TextInput', Pressable: 'Pressable',
     ActivityIndicator: 'ActivityIndicator', AssistantBubble: 'AssistantBubble',
-    TypingIndicator: 'TypingIndicator', AppIcon: 'AppIcon',
+    TypingIndicator: 'TypingIndicator', AppIcon: 'AppIcon', ChatTranslationIcon: 'ChatTranslationIcon',
     Platform: { OS: 'android' }, styles: new Proxy({}, { get: () => ({}) }), tawkHeaderHeight: 56,
   };
   evaluate([
     'patientBookingServices', 'services', 'assistantQuickActions', 'assistantAboutActions', 'assistantAppActions', 'blankAssistantBookingDraft', 'assistantMessageId',
     'makeAssistantMessage', 'replyForLanguage', 'detectAssistantLanguage',
-    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'buildTawkHistorySummary', 'Chat',
+    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'summarizeAppointmentForAssistant', 'buildTawkHistorySummary', 'Chat',
   ].map(declaration).join('\n') + '\nglobalThis.Chat = Chat; globalThis.clinicServices = services;', context);
   const props = {
     appointments: [], chatHeight: 500, hasSubmittedSmpe: false, initialConversation,
@@ -880,7 +881,7 @@ test('negative feedback offers another question or staff without automatically o
   chat.runReplies(1500);
   const acknowledgement = chat.messages().at(-1);
   assert.equal(acknowledgement.feedbackEligible, false);
-  assert.match(acknowledgement.text, /ask another question or talk to clinic staff/);
+  assert.match(acknowledgement.text, /ask another question, choose another topic, or talk to clinic staff/);
   assert.ok(acknowledgement.actions.some(action => action.kind === 'staff'));
   assert.equal(chat.bookingOpens(), 0);
   assert.equal(chat.bookingSubmissions(), 0);
@@ -891,6 +892,104 @@ test('negative feedback offers another question or staff without automatically o
   chat.feedback(acknowledgement.id, 'helpful');
   assert.equal(chat.messages().length, messageCount, 'No feedback loop on feedback acknowledgements');
   chat.unmount();
+});
+
+test('negative feedback remembers an older answer and shows its simpler guide without touching the draft', () => {
+  const initial = { ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' };
+  const chat = chatHarness(initial);
+  chat.action({ id: 'about-records', kind: 'quick', label: 'About Medical Records' });
+  chat.runReplies(1500);
+  const original = chat.messages().at(-1);
+  assert.equal(original.feedbackTopic, 'records-guide');
+  chat.action({ id: 'how-to-book', kind: 'quick', label: 'About Home Services' });
+  chat.runReplies(1500);
+  assert.equal(chat.messages().at(-1).feedbackTopic, 'booking-guide');
+  chat.feedback(original.id, 'unhelpful');
+  chat.feedback(original.id, 'unhelpful');
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1);
+  chat.runReplies(1500);
+  const action = chat.messages().at(-1).actions.find(a => a.id === `feedback-explain:${original.id}`);
+  assert.ok(action);
+  chat.action(action);
+  chat.action(action);
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1, 'Rapid repeat taps queue only one simpler explanation');
+  chat.runReplies(1500);
+  const simple = chat.messages().at(-1);
+  assert.match(simple.text, /^For your SMPE form:/);
+  assert.doesNotMatch(simple.text, /Open Book Appointment/);
+  assert.equal(simple.feedbackEligible, false, 'The follow-up does not start a feedback loop');
+  const saved = chat.snapshot();
+  assert.deepEqual(plain(saved.bookingDraft), initial.bookingDraft);
+  assert.equal(saved.bookingStep, initial.bookingStep);
+  assert.equal(saved.composerText, initial.composerText);
+  assert.equal(chat.bookingOpens(), 0); assert.equal(chat.bookingSubmissions(), 0); assert.equal(chat.supportOpens(), 0);
+  assert.deepEqual(chat.openedUrls, []); assert.deepEqual(chat.openedAppPages, []);
+  chat.unmount();
+});
+
+test('a recovery action survives chat navigation, uses the chosen language and leaves patient messages unchanged', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.send('How can I update my profile address?');
+  chat.runReplies();
+  const original = chat.messages().at(-1);
+  assert.equal(original.feedbackTopic, 'profile-help');
+  chat.feedback(original.id, 'unhelpful');
+  chat.runReplies(1500);
+  const action = chat.messages().at(-1).actions.find(a => a.id.startsWith('feedback-explain:'));
+  const patientMessages = plain(chat.messages().filter(m => m.role === 'patient'));
+  const saved = chat.snapshot(); chat.unmount();
+  const resumed = chatHarness(saved);
+  resumed.toggleLanguage();
+  resumed.action(action);
+  resumed.runReplies(1500);
+  assert.match(resumed.messages().at(-1).text, /^Para baguhin ang details:/);
+  assert.match(resumed.messages().at(-1).localizedCopy.english, /^To update your details:/);
+  assert.deepEqual(plain(resumed.messages().filter(m => m.role === 'patient').slice(0, patientMessages.length)), patientMessages);
+  assert.equal(resumed.bookingSubmissions(), 0); assert.equal(resumed.supportOpens(), 0);
+  resumed.unmount();
+});
+
+test('appointment feedback explains checking status rather than starting a new booking', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.action({ id: 'status', kind: 'quick', label: 'My Schedule' });
+  chat.runReplies(1500);
+  const reply = chat.messages().at(-1);
+  assert.equal(reply.feedbackTopic, 'appointment-status');
+  chat.feedback(reply.id, 'unhelpful'); chat.runReplies(1500);
+  chat.action(chat.messages().at(-1).actions.find(a => a.id.startsWith('feedback-explain:')));
+  chat.runReplies(1500);
+  assert.match(chat.messages().at(-1).text, /^To check your request:/);
+  assert.match(chat.messages().at(-1).text, /does not change or confirm an appointment/);
+  assert.equal(chat.bookingOpens(), 0); assert.equal(chat.bookingSubmissions(), 0);
+  chat.unmount();
+});
+
+test('unrated, helpful, non-assistant and missing-message recovery IDs cannot trigger a reply or a side effect', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.action({ id: 'about-records', kind: 'quick', label: 'About Medical Records' });
+  chat.runReplies(1500);
+  const reply = chat.messages().at(-1);
+  const patient = chat.messages().find(m => m.role === 'patient');
+  for (const id of [reply.id, patient.id, 'does-not-exist']) {
+    const count = chat.messages().length;
+    chat.action({ id: `feedback-explain:${id}`, kind: 'quick', label: 'Explain More Simply' });
+    assert.equal(chat.messages().length, count);
+  }
+  chat.feedback(reply.id, 'helpful'); chat.runReplies(1500);
+  const count = chat.messages().length;
+  chat.action({ id: `feedback-explain:${reply.id}`, kind: 'quick', label: 'Explain More Simply' });
+  assert.equal(chat.messages().length, count);
+  assert.equal(chat.bookingSubmissions(), 0); assert.equal(chat.supportOpens(), 0);
+  chat.unmount();
+});
+
+test('emergency, medical-advice and privacy refusals do not offer a misleading feedback recovery guide', () => {
+  for (const question of ['I cannot breathe', 'Should I stop taking my medicine?', 'Show another patient records']) {
+    const chat = chatHarness();
+    chat.send(question); chat.runReplies();
+    assert.equal(chat.messages().at(-1).feedbackEligible, false, question);
+    chat.unmount();
+  }
 });
 
 test('one timestamp clock pauses in the background, resumes once, and cleans up on chat close', () => {
