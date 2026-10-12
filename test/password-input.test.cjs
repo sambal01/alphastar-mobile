@@ -18,6 +18,7 @@ function runtime(value = '', overrides = {}) {
   let hidden;
   let props = { icon: '', secureTextEntry: true, variant: 'login', value, onChangeText: next => { props.value = next; }, ...overrides };
   const effects = [];
+  const focusedRef = { current: false };
   const AuthField = vm.runInNewContext(compiled, {
     React, Fragment: React.Fragment, View: 'View', TextInput: 'TextInput', Text: 'Text', Pressable: 'Pressable', AppIcon: 'AppIcon',
     Platform: { OS: 'android' },
@@ -27,6 +28,7 @@ function runtime(value = '', overrides = {}) {
       return [hidden, update => { hidden = typeof update === 'function' ? update(hidden) : update; }];
     },
     useEffect: effect => effects.push(effect),
+    useRef: () => focusedRef,
   });
   function find(element, type) {
     if (!element || typeof element !== 'object') return;
@@ -100,4 +102,22 @@ test('Android password plugin survives regeneration without duplicate install ca
   assert.equal((once.match(/AlphastarPasswordMask\.install\(window\.decorView\)/g) || []).length, 1);
   assert.equal((once.match(/private object AlphastarPasswordMask/g) || []).length, 1);
   assert.throws(() => applyPasswordMask('class Unsupported {}'), /Cannot install/);
+});
+
+test('the installed native mask never reveals the last character and is shared by Login and Change password', () => {
+  const mask = fs.readFileSync(path.join(__dirname, '../plugins/android/AlphastarPasswordMask.kt'), 'utf8').trim();
+  const activity = 'package example\nclass MainActivity {\n override fun onCreate(savedInstanceState: Bundle?) {\n super.onCreate(null)\n }\n}\n';
+  assert.ok(applyPasswordMask(activity).includes(mask), 'Prebuild installs the immediate mask from the source plugin');
+  // Native outputs are gitignored; also check the real activity when present.
+  const nativeActivity = path.join(__dirname, '../android/app/src/main/java/com/alphastar/mobile/MainActivity.kt');
+  if (fs.existsSync(nativeActivity)) assert.ok(fs.readFileSync(nativeActivity, 'utf8').includes(mask), 'The APK native mask matches the source plugin');
+  assert.match(mask, /override fun onTextChanged\(s: CharSequence, start: Int, before: Int, count: Int\) = Unit/);
+  assert.match(mask, /override fun get\(index: Int\): Char[\s\S]*?return '\\u2022'/);
+  assert.match(mask, /override fun toString\(\): String = "\\u2022"\.repeat\(length\)/);
+  assert.match(mask, /OnPreDrawListener/);
+  assert.match(mask, /nativeId == "alphastar-password" &&/);
+  assert.match(mask, /nativeId == "alphastar-password-visible"/);
+  const security = fs.readFileSync(path.join(__dirname, '../src/components/SecuritySettings.tsx'), 'utf8');
+  assert.match(security, /nativeID=\{visiblePasswords\.includes\(field\) \? "alphastar-password-visible" : "alphastar-password"\}/);
+  assert.doesNotMatch(security, /lastCharacter|revealWhileFocused|setTimeout/);
 });

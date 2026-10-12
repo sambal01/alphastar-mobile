@@ -7,6 +7,7 @@ const plugins = [...(baseConfig.plugins || [])];
 
 plugins.push("./plugins/with-android-cxx-runtime");
 plugins.push("./plugins/with-android-password-mask");
+plugins.push("./plugins/with-android-autofill-highlight");
 plugins.push("expo-secure-store");
 
 if (googleIosUrlScheme) {

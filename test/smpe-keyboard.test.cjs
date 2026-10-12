@@ -15,12 +15,20 @@ function runtime() {
   const measurements = [], scrolls = [];
   let cursor = 0, now = 0, timerId = 0;
   let nativeFocusedInput = null;
+  let nativeKeyboardMetrics;
   const sameDependencies = (left, right) => left?.length === right.length
     && right.every((value, index) => Object.is(value, left[index]));
   const react = {
     useRef(initial) {
       const index = cursor++;
       return slots[index] ||= { current: initial };
+    },
+    useState(initial) {
+      const index = cursor++;
+      slots[index] ||= { value: initial };
+      return [slots[index].value, value => {
+        slots[index].value = typeof value === 'function' ? value(slots[index].value) : value;
+      }];
     },
     useCallback(callback, dependencies) {
       const index = cursor++;
@@ -44,7 +52,7 @@ function runtime() {
     require(name) {
       if (name === 'react') return react;
       assert.equal(name, 'react-native');
-      return { TextInput: { State: { currentlyFocusedInput: () => nativeFocusedInput } }, Keyboard: { addListener(name, callback) {
+      return { TextInput: { State: { currentlyFocusedInput: () => nativeFocusedInput } }, Keyboard: { metrics: () => nativeKeyboardMetrics, addListener(name, callback) {
         const callbacks = listeners.get(name) || new Set();
         callbacks.add(callback);
         listeners.set(name, callbacks);
@@ -84,6 +92,7 @@ function runtime() {
       listeners.get(name)?.forEach(callback => callback({ endCoordinates: { screenY } }));
     },
     nativeFocus(input) { nativeFocusedInput = input; r.hook.onFocus(); },
+    keyboardMetrics(metrics) { nativeKeyboardMetrics = metrics; },
     field(top = 450, height = 64) {
       return {
         top, height, focused: true,
@@ -117,6 +126,80 @@ test('geometry preserves visible fields and clears either the keyboard or resize
     'An overlay keyboard limits the visible bottom');
   assert.equal(target({ ...base, viewportHeight: 350, inputTop: 430, keyboardTop: 500 }), 268,
     'A resized Android viewport can end above the keyboard screen coordinate');
+});
+
+test('keyboard space covers only overlap, not an already resized viewport', () => {
+  const { keyboardOverlapInset: inset } = runtime().library;
+  assert.equal(inset(100, 700, 500), 300);
+  assert.equal(inset(100, 400, 500), 0);
+  assert.equal(inset(100, 350, 500), 0);
+  assert.equal(inset(100, 700), 0);
+  assert.equal(inset(100, 0, 500), 0);
+  assert.equal(inset(100, 400, 50), 400);
+});
+
+test('focusing a form while the keyboard is already open reads native metrics', () => {
+  const r = runtime(), field = r.field(650);
+  r.scroll.height = 700;
+  r.keyboardMetrics({ screenY: 500, height: 300 });
+  r.nativeFocus(field); // No new show event when switching to this form.
+  r.advance(); r.measureAll(); r.render();
+  assert.equal(r.hook.bottomInset, 300);
+  assert.deepEqual(r.scrolls[0], { y: 238, animated: true });
+});
+
+test('the last field can clear an overlay keyboard after extra space commits', () => {
+  const r = runtime(), field = r.field(700);
+  r.scroll.height = 700;
+  const contentHeight = 900;
+  let appliedY = 0;
+  r.scroll.scrollTo = ({ y }) => {
+    // Model native ScrollView clamping, which the old tests did not simulate.
+    appliedY = Math.min(y, contentHeight + r.hook.bottomInset - r.scroll.height);
+    r.setOffset(appliedY);
+    field.top = 800 - appliedY;
+  };
+  r.setOffset(100);
+  r.hook.focusInput(field);
+  r.keyboard('keyboardDidShow', 500);
+  r.advance(); r.measureAll();
+  assert.equal(appliedY, 200, 'The initial scroll hits the old content end');
+  assert.ok(field.top + field.height > 500, 'The field is still covered at that limit');
+  r.render(); // Commit the inset and run its layout retry.
+  assert.equal(r.hook.bottomInset, 300);
+  r.advance(); r.measureAll();
+  assert.equal(appliedY, 388);
+  assert.equal(field.top + field.height, 476, 'The whole field clears the keyboard by 24px');
+});
+
+test('native resizing removes overlay space, and hiding clears it even without focus', () => {
+  const r = runtime(), field = r.field(600);
+  r.scroll.height = 700;
+  r.hook.focusInput(field);
+  r.keyboard('keyboardDidShow', 500);
+  r.advance(); r.measureAll(); r.render();
+  assert.equal(r.hook.bottomInset, 300);
+  r.scroll.height = 400;
+  r.hook.keepFocusedVisible();
+  r.advance(); r.measureAll(); r.render();
+  assert.equal(r.hook.bottomInset, 0, 'No double padding after Android resizes');
+  r.scroll.height = 700;
+  r.hook.keepFocusedVisible();
+  r.advance(); r.measureAll(); r.render();
+  assert.equal(r.hook.bottomInset, 300);
+  r.hook.blurInput(field);
+  r.keyboard('keyboardDidHide');
+  r.render();
+  assert.equal(r.hook.bottomInset, 0);
+});
+
+test('all three affected forms apply the inset and SMPE rechecks content layout', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+  assert.match(source, /paddingBottom: sy\(80\) \+ authKeyboard\.bottomInset/);
+  assert.match(source, /contentBottomPadding\) \+ mainKeyboard\.bottomInset/);
+  assert.match(source, /paddingBottom: 32 \+ recordKeyboard\.bottomInset/);
+  assert.match(source, /onContentSizeChange=\{recordKeyboard\.keepFocusedVisible\}/);
+  assert.match(source, /paddingBottom: styles\.profileDetailsModalContent\.paddingBottom \+ profileDetailsKeyboard\.bottomInset/);
 });
 
 test('geometry reveals fields above the viewport and handles oversized or unusable bounds', () => {

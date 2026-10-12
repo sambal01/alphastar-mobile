@@ -226,6 +226,33 @@ function appointmentIds(result) {
   return Array.from(result.appointments, row => row.id).sort();
 }
 
+test('logout/cleared app storage restores saved account information from Firebase, without another patient\'s records', async () => {
+  const r = patientApi();
+  Object.assign(r.root.patientProfiles.patient, {
+    address: 'Saved address', village: 'Saved Village', birthDate: '1990-01-02', allergies: 'Saved allergies',
+    profilePhotoUrl: 'https://photos.example.test/patient.jpg', patientNumber: 'KEEP-123',
+  });
+  r.root.medicalRecords = {
+    smpe: { userId: 'patient', recordedAt: '2026-09-01', medicalHistory: { asthma: 'yes' }, medicalHistoryDetails: { asthma: 'Saved detail' } },
+    other: { userId: 'other-patient', privateDetail: 'Not this account' },
+  };
+  r.root.notifications = { notice: { userId: 'patient', message: 'Saved notice' } };
+  r.root.payments = { paid: { userId: 'patient', status: 'paid' } };
+  r.root.queueEntries = { ticket: { userId: 'patient', queueNumber: 12 } };
+  const before = await r.api.loadPatientData(r.session);
+  const cloudBefore = JSON.stringify(r.root);
+  r.cache.clear(); // Logout/uninstall removes phone-only storage, not Firebase.
+  assert.equal(await r.api.loadCachedPatientData(r.session), null);
+  const restored = await r.api.loadPatientData({ ...r.session, idToken: 'new-login-token' });
+  assert.deepEqual(restored.profile, before.profile);
+  for (const collection of ['appointments', 'records', 'notifications', 'payments', 'queue']) {
+    assert.deepEqual(restored[collection], before[collection], collection);
+  }
+  assert.equal(restored.records.length, 1);
+  assert.equal(restored.records[0].medicalHistoryDetails.asthma, 'Saved detail');
+  assert.equal(JSON.stringify(r.root), cloudBefore);
+});
+
 test('mobile refresh prefers the shared profile and saves a complete account-specific snapshot', async () => {
   const r = patientApi();
   const result = await r.api.loadPatientData(r.session);

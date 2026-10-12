@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { History, Search } from "lucide-react-native";
 import { typography } from "../theme/typography";
 import { cardSurface, colors, layout } from "../theme/layout";
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Appointment, QueueEntry, Session } from "../lib/api";
 import { readCache, writeCache } from "../lib/cache";
 
@@ -38,6 +38,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
   const [searchQuery, setSearchQuery] = useState("");
   const [seenHistoryEvents, setSeenHistoryEvents] = useState<Set<string>>(() => new Set());
   const [historyNoticeReady, setHistoryNoticeReady] = useState(false);
+  const historyOpenRequested = useRef(historyOpen);
   const pendingHistoryAcknowledgements = useRef(new Map<string, Set<string>>());
   const activePatientId = useRef(session.uid);
   const historyNoticeKey = (uid: string) => `alphastar-mobile:v2:history-notices:${encodeURIComponent(uid)}`;
@@ -93,6 +94,16 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
       return writeCache(key, [...merged]);
     });
   };
+  useEffect(() => {
+    historyOpenRequested.current = historyOpen;
+  }, [session.uid, historyOpen]);
+  const openHistory = () => {
+    if (historyOpen || historyOpenRequested.current) return;
+    historyOpenRequested.current = true;
+    Keyboard.dismiss();
+    acknowledgeHistory();
+    onHistoryOpenChange(true);
+  };
   const activeAppointment = ordered[0];
   const dateLabel = (value?: string) => {
     const date = new Date(value || "");
@@ -147,11 +158,8 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
     {!historyOpen && <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Appointment history${hasUnreadHistory ? ", unread updates" : ""}`}
-      accessibilityHint="Opens appointment history and marks new updates as seen"
-      onPress={() => {
-        acknowledgeHistory();
-        onHistoryOpenChange(true);
-      }}
+      accessibilityHint="Opens appointment history"
+      onPress={openHistory}
       style={({ pressed }) => [styles.historySearchButton, pressed && styles.pressed]}
     >
       <History size={25} color={colors.accent} />

@@ -27,7 +27,7 @@ function evaluate(code, context) {
   return vm.runInNewContext(compiled, context);
 }
 
-function authScroll(authMode, height = 800) {
+function authScroll(authMode, height = 800, bottomInset = 0) {
   const styleObject = declaration('styles').initializer.arguments[0];
   const styleNames = new Set(['authContent', 'authContentLogin', 'authContentOtp']);
   const styleProperties = styleObject.properties.filter(node => styleNames.has(node.name?.getText(ast)));
@@ -41,6 +41,7 @@ function authScroll(authMode, height = 800) {
     React, ScrollView: 'ScrollView', authMode, resetStep: 'email',
     Dimensions: { get: () => ({ width: 360, height }) },
     authKeyboard: {
+      bottomInset,
       scrollRef: { current: null },
       onFocus() {}, onBlur() {}, keepFocusedVisible() {}, onScroll() {},
     },
@@ -56,6 +57,61 @@ test('login keeps its original top offset across phone sizes without moving othe
     }
     assert.equal(authScroll('otp', height).style.paddingTop, Math.round(340 * height / 2048));
   }
+});
+
+test('create account keeps its layout and adds enough padding for a keyboard overlay', () => {
+  const normal = authScroll('signup').style;
+  const covered = authScroll('signup', 800, 320).style;
+  assert.equal(covered.paddingBottom, normal.paddingBottom + 320);
+  assert.equal(covered.paddingTop, normal.paddingTop);
+  assert.equal(authScroll('signup', 800, 0).style.paddingBottom, normal.paddingBottom);
+});
+
+test('Google patient-details cancellation matches the create-account footer and returns to login', () => {
+  const cancelButton = find(node => ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'Pressable' &&
+    node.openingElement.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(ast) === 'onPress' &&
+      prop.initializer?.expression?.getText(ast) === 'cancelGoogleProfileCompletion'));
+  const signupButton = find(node => ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'Pressable' &&
+    node.getText(ast).includes('Already have an account?'));
+  assert.ok(cancelButton, 'Missing Google patient-details cancellation link');
+  assert.ok(signupButton, 'Missing create-account footer');
+  const styles = new Proxy({}, { get: (_, name) => name });
+  const signup = evaluate(`(${signupButton.getText(ast)});`, { React, Pressable: 'Pressable', Text: 'Text', styles });
+  function textContent(node) {
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(textContent).join('');
+    return node ? textContent(node.props.children) : '';
+  }
+  let cancelled = 0;
+  const cancelGoogleProfileCompletion = () => { cancelled += 1; };
+  for (const loading of [false, true]) {
+    const button = evaluate(`(${cancelButton.getText(ast)});`, {
+      React, Pressable: 'Pressable', Text: 'Text', styles, loading, cancelGoogleProfileCompletion,
+    });
+    assert.equal(textContent(button), 'Do you want to cancel? Go back to login');
+    assert.equal(button.props.accessibilityRole, 'button');
+    assert.equal(button.props.disabled, loading);
+    assert.equal(button.props.onPress, cancelGoogleProfileCompletion);
+    assert.deepEqual(Array.from(button.props.children.props.style), Array.from(signup.props.children.props.style));
+    assert.equal(button.props.children.props.children[2].props.style, 'authSwitchStrong');
+    if (!loading) button.props.onPress();
+  }
+  assert.equal(cancelled, 1);
+  const handler = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'cancelGoogleProfileCompletion');
+  const state = {};
+  const cancel = evaluate(`${handler.getText(ast)}; cancelGoogleProfileCompletion;`, {
+    setPendingGoogleSession: value => { state.pendingSession = value; },
+    setGoogleProfileForm: value => { state.form = value; },
+    setGoogleProfileErrors: value => { state.errors = value; },
+    setAuthError: value => { state.error = value; },
+    setAuthMode: value => { state.mode = value; },
+  });
+  cancel();
+  assert.equal(state.mode, 'login');
+  assert.equal(state.pendingSession, null);
+  assert.equal(state.error, '');
+  assert.deepEqual(Object.keys(state.errors), []);
+  assert.deepEqual(Object.values(state.form), ['', '', '']);
 });
 
 test('auth fills its safe-area viewport and permits keyboard overflow without edge bounce', () => {

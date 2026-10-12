@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Image, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { PatientModal as Modal } from "./PatientPrivacyBoundary";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import PinRecoveryProgress from "./PinRecoveryProgress";
 
 type Props = {
   mode: "create" | "unlock";
+  recoveryFlow?: boolean;
   email: string;
   onSubmit: (pin: string) => Promise<void>;
   onExit: () => void;
@@ -14,14 +17,17 @@ type Props = {
   onSuccess?: () => void;
 };
 
-export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForgot, busyMessage, successMessage, onSuccess }: Props) {
+export default function PatientPinScreen({ mode, recoveryFlow = false, email, onSubmit, onExit, onForgot, busyMessage, successMessage, onSuccess }: Props) {
   const { width, height } = useWindowDimensions();
   const compact = height < 700;
+  const loginLogoSize = Math.min(compact ? 84 : 104, width - 48);
   const keySize = Math.max(48, Math.min(compact ? 48 : 56, (width - 112) / 3));
   const [digits, setDigits] = useState("");
   const firstPin = useRef("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [retryFocusRequest, setRetryFocusRequest] = useState(0);
+  const appliedFocusRequest = useRef(-1);
   const busyRef = useRef(false);
   const digitsRef = useRef("");
   const [error, setError] = useState("");
@@ -42,11 +48,21 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
   }, []);
 
   useEffect(() => {
-    if (mode !== "unlock") return;
-    // Give the PIN screen time to mount before asking Android to animate in its keyboard.
-    const focusTimer = setTimeout(() => pinInputRef.current?.focus(), 350);
+    if (mode !== "unlock" || busy || successMessage || appliedFocusRequest.current === retryFocusRequest) return;
+    // Focus only after editable=true and the cleared PIN have committed. Calling
+    // focus directly after setBusy(false) still sees a disabled native input.
+    const focusTimer = setTimeout(() => {
+      const input = pinInputRef.current;
+      if (mounted.current && !busyRef.current && input) {
+        // Android can retain focus while its keyboard is closed. Reset that
+        // focus on retries so focus() cannot silently ignore the request.
+        if (retryFocusRequest > 0) input.blur();
+        input.focus();
+        appliedFocusRequest.current = retryFocusRequest;
+      }
+    }, retryFocusRequest > 0 ? 0 : 350);
     return () => clearTimeout(focusTimer);
-  }, [mode]);
+  }, [mode, busy, retryFocusRequest, successMessage]);
 
   async function submitDigits(next: string) {
     if (busyRef.current || successMessage) return;
@@ -68,8 +84,10 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
     }
     busyRef.current = true;
     setBusy(true);
+    let shouldRefocusAfterFailure = false;
     try { await onSubmit(next); }
     catch (cause) {
+      shouldRefocusAfterFailure = true;
       if (mounted.current) {
         const message = cause instanceof Error ? cause.message : "Unable to check your PIN. Please try again.";
         setError(message);
@@ -79,7 +97,11 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
     finally {
       busyRef.current = false;
       digitsRef.current = "";
-      if (mounted.current) { setBusy(false); setDigits(""); }
+      if (mounted.current) {
+        setBusy(false);
+        setDigits("");
+        if (shouldRefocusAfterFailure && mode === "unlock") setRetryFocusRequest(request => request + 1);
+      }
     }
   }
 
@@ -103,22 +125,26 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
     <SafeAreaView style={s.page}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={[s.content, compact && { paddingVertical: 8 }]} bounces={false}
-        keyboardShouldPersistTaps="handled" onTouchStart={mode === "unlock" ? Keyboard.dismiss : undefined}>
-        <View style={s.body}>
+        keyboardShouldPersistTaps="handled">
+        <View style={[s.body, mode === "unlock" && s.loginBody]}>
+          {recoveryFlow && <PinRecoveryProgress activeStep={confirm ? 3 : 2} />}
           {mode === "unlock" && <Image source={require("../../assets/alphastarlogo.png")} resizeMode="contain" accessibilityLabel="Alphastar logo"
-            style={{ width: compact ? 56 : 80, height: compact ? 56 : 80, marginBottom: 12 }} />}
-          <Text style={[s.title, compact && { fontSize: 22, lineHeight: 28 }]} accessibilityRole="header">{mode === "unlock" ? "Login to Alphastar" : confirm ? "Confirm your PIN" : "Create your PIN"}</Text>
-          {mode === "unlock" && <Text style={s.email}>{email}</Text>}
-          <Text style={[s.hint, compact && { marginTop: 8, fontSize: 13, lineHeight: 18 }]}>{mode === "unlock" ? "Enter your 6-digit PIN" : confirm ? "Enter the same 6 digits to confirm." : "Choose a private 6-digit PIN."}</Text>
-          <Pressable style={[s.dots, compact && { marginTop: 14 }]} accessible accessibilityRole={mode === "unlock" ? "button" : undefined}
-            accessibilityLabel={pinFailed ? "Incorrect PIN. Enter all 6 digits again." : `${digits.length} of 6 PIN digits entered${mode === "unlock" ? ". Tap to enter your PIN." : ""}`}
-            onPress={mode === "unlock" ? () => pinInputRef.current?.focus() : undefined}>
-            {Array.from({ length: 6 }, (_, i) => <View key={i} style={[s.dot, pinFailed ? s.failedDot : i < digits.length && s.filledDot]} />)}
-          </Pressable>
-          {mode === "unlock" && <TextInput ref={pinInputRef} value={digits} onChangeText={updateDigits}
+            style={[s.loginLogo, { width: loginLogoSize, height: loginLogoSize }, compact && { marginBottom: 12 }]} />}
+          <Text style={[s.title, compact && { fontSize: 22, lineHeight: 28 }]} accessibilityRole="header"
+            numberOfLines={mode === "unlock" ? 1 : undefined} adjustsFontSizeToFit={mode === "unlock"} minimumFontScale={0.85}
+          >{mode === "unlock" ? "Login to Alphastar" : confirm ? "Confirm your PIN" : "Create your PIN"}</Text>
+          {mode === "unlock" && <Text style={[s.email, s.loginEmail]} numberOfLines={1} ellipsizeMode="middle"
+            adjustsFontSizeToFit minimumFontScale={0.85}>{email}</Text>}
+          <Text style={[s.hint, mode === "unlock" && s.loginHint, compact && { marginTop: 8, fontSize: 13, lineHeight: 18 }]}>{mode === "unlock" ? "Enter your 6-digit PIN" : confirm ? "Enter the same 6 digits to confirm." : "Choose a private 6-digit PIN."}</Text>
+          <View style={[s.dots, compact && { marginTop: 14 }]}
+            accessibilityLabel={mode === "create" ? `${digits.length} of 6 PIN digits entered` : undefined}>
+            {Array.from({ length: 6 }, (_, i) => <View pointerEvents="none" key={i} style={[s.dot, i < digits.length && (pinFailed ? s.failedDot : s.filledDot)]} />)}
+            {mode === "unlock" && <TextInput ref={pinInputRef} value={digits} onChangeText={updateDigits}
             keyboardType="number-pad" autoComplete="off" importantForAutofill="no" textContentType="none"
             secureTextEntry caretHidden maxLength={6} showSoftInputOnFocus accessibilityLabel="Enter your 6-digit PIN"
+            editable={!busy && !successMessage} selectionColor="transparent" underlineColorAndroid="transparent"
             style={s.hiddenPinInput} />}
+          </View>
           <Text style={s.count} accessibilityLiveRegion="polite">{busy ? busyMessage || "Finishing…" : `${digits.length} of 6 digits entered`}</Text>
           <View style={[s.feedback, compact && { minHeight: 32, paddingVertical: 4 }]} accessibilityLiveRegion="polite">
             {busy ? <ActivityIndicator color="#0f8f82" accessibilityLabel="Please wait" /> : <Text style={s.error}>{error || " "}</Text>}
@@ -136,11 +162,11 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
           {mode === "unlock" ? <Pressable disabled={busy} onPress={onForgot} style={s.linkButton}><Text style={s.link}>Forgot PIN?</Text></Pressable>
             : confirm ? <Pressable disabled={busy} style={s.linkButton} onPress={() => {
               firstPin.current = ""; digitsRef.current = ""; setDigits(""); setConfirm(false); setError(""); setPinFailed(false);
-            }}><Text style={s.link}>Choose a different PIN</Text></Pressable> : !compact && <Text style={s.note}>Your PIN is for this device. Never share it.</Text>}
+            }}><Text style={s.link}>Choose a different PIN</Text></Pressable> : !compact && <Text style={s.note}>Your PIN is linked to this patient account. Never share it.</Text>}
         </View>
-        <Pressable onPress={onExit} style={[s.exit, compact && { marginTop: 0 }]} accessibilityRole="button">
-          <Text style={s.exitText}>{busy ? "Taking too long? " : mode === "unlock" ? "Not you? " : "Want to return? "}<Text style={s.link}>{busy ? "Cancel and return to login" : mode === "unlock" ? "Log out" : "Back to login"}</Text></Text>
-        </Pressable>
+        {mode === "unlock" && <Pressable onPress={onExit} style={[s.exit, compact && { marginTop: 0 }]} accessibilityRole="button" accessibilityLabel="Log out">
+          <Text style={s.exitText}>Need to change account? <Text style={s.link}>Log out</Text></Text>
+        </Pressable>}
       </ScrollView>
       <Modal transparent animationType="fade" visible={Boolean(successMessage)} onRequestClose={onSuccess}>
         <View style={s.backdrop}><View style={s.card}>
@@ -151,7 +177,7 @@ export default function PatientPinScreen({ mode, email, onSubmit, onExit, onForg
             style={s.successLogo}
           />
           <Text style={s.title}>Congratulations!</Text><Text style={s.success}>{successMessage}</Text>
-          <Pressable onPress={onSuccess} accessibilityRole="button" style={s.ok}><Text style={s.okText}>OK</Text></Pressable>
+          <Pressable onPress={onSuccess} accessibilityRole="button" style={s.ok}><Text style={s.okText}>{recoveryFlow ? "Continue" : "OK"}</Text></Pressable>
         </View></View>
       </Modal>
     </SafeAreaView>
@@ -162,11 +188,17 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#c2ece3" },
   content: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 16 },
   body: { width: "100%", maxWidth: 400, alignItems: "center", flexGrow: 1, justifyContent: "center" },
+  // Lift the centered login group slightly without absolute positioning, so
+  // short screens and the native keyboard can still scroll every action.
+  loginBody: { paddingBottom: 16 },
+  loginLogo: { backgroundColor: "transparent", flexShrink: 0, marginBottom: 14 },
+  loginEmail: { marginTop: 8, maxWidth: "100%" },
+  loginHint: { marginTop: 10 },
   title: { fontFamily: "Inter_700Bold", fontSize: 24, lineHeight: 32, color: "#123e36", textAlign: "center" },
   email: { fontFamily: "Inter_600SemiBold", fontSize: 15, lineHeight: 22, color: "#276457", textAlign: "center", marginTop: 10 },
   hint: { fontFamily: "Inter_400Regular", fontSize: 14, lineHeight: 21, textAlign: "center", color: "#526e66", marginTop: 12 },
-  dots: { flexDirection: "row", gap: 24, justifyContent: "center", marginTop: 18 },
-  hiddenPinInput: { position: "absolute", width: 1, height: 1, opacity: 0, left: 0, top: 0 },
+  dots: { position: "relative", minHeight: 48, flexDirection: "row", gap: 24, justifyContent: "center", alignItems: "center", marginTop: 18 },
+  hiddenPinInput: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, color: "transparent", backgroundColor: "transparent", fontSize: 1, padding: 0 },
   count: { marginTop: 10, minHeight: 19, color: "#526e66", fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 19, textAlign: "center" },
   dot: { width: 15, height: 15, borderRadius: 8, borderWidth: 2, borderColor: "#0f8f82" },
   filledDot: { backgroundColor: "#0f8f82" },

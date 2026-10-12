@@ -9,11 +9,72 @@ import {
 } from "./firebase";
 
 export type Session = {
+  authProviderId?: "password" | "google.com";
   email: string;
   idToken: string;
   refreshToken: string;
   uid: string;
 };
+
+export type PatientPinRecoverySession = Session & { pinResetToken?: string };
+
+async function accountPinRequest<T>(session: Session, action: string, body: Record<string, unknown> = {}): Promise<T> {
+  try {
+    return await authenticatedApiRequest<T>(`/patient-auth/pin/${action}`, session, {
+      ...body, ...(session.authProviderId ? { authProviderId: session.authProviderId } : {}),
+    });
+  } catch (cause) {
+    if ((cause as RequestError)?.status === 401 && (cause as RequestError)?.code !== "PATIENT_PIN_FRESH_LOGIN_REQUIRED") {
+      const refreshed = await refreshFirebaseSession(session);
+      if (refreshed.uid !== session.uid) throw new Error("Please sign in again with your original patient account.");
+      return authenticatedApiRequest<T>(`/patient-auth/pin/${action}`, refreshed, {
+        ...body, ...(session.authProviderId ? { authProviderId: session.authProviderId } : {}),
+      });
+    }
+    if ((cause as RequestError)?.status === 404) {
+      throw new Error("Account PIN access needs a backend update. Please contact the clinic.");
+    }
+    throw cause;
+  }
+}
+
+export async function loadPatientAccountPinStatus(session: Session) {
+  const result = await accountPinRequest<{ configured: boolean }>(session, "status");
+  if (typeof result?.configured !== "boolean") throw new Error("Unable to check your account PIN. Please try again shortly.");
+  return result;
+}
+
+export async function createPatientAccountPin(session: Session, pin: string) {
+  await accountPinRequest(session, "create", { pin });
+}
+
+export async function verifyPatientAccountPin(session: Session, pin: string) {
+  await accountPinRequest(session, "verify", { pin });
+}
+
+export async function resetPatientAccountPin(session: Session, pin: string, resetToken: string) {
+  await accountPinRequest(session, "reset", { pin, resetToken });
+}
+
+export async function beginPatientAccountPinChange(session: Session, pin: string) {
+  const result = await accountPinRequest<{ changeToken: string; expiresAt: number }>(session, "beginChange", { pin });
+  if (!/^[a-f0-9]{64}$/.test(result?.changeToken || "") || !Number.isFinite(result?.expiresAt)) {
+    throw new Error("Unable to verify your current PIN. Please try again.");
+  }
+  return result;
+}
+
+export async function changePatientAccountPin(session: Session, pin: string, changeToken: string) {
+  try {
+    await accountPinRequest(session, "change", { pin, changeToken });
+  } catch (cause) {
+    // If a successful response was lost, only the server can confirm the new
+    // PIN. Never accept a local verifier as proof of an account change.
+    if ((cause as RequestError)?.code !== "PATIENT_PIN_CHANGE_REQUIRED") throw cause;
+    try { await verifyPatientAccountPin(session, pin); }
+    catch { throw cause; }
+  }
+}
 
 export type TawkPatientIdentity = {
   hash: string;
@@ -310,6 +371,14 @@ type PasswordResetCodeVerifyResult = {
   resetTokenExpiresAt?: string;
 };
 
+type PatientPinRecoveryCodeStartResult = {
+  challengeToken: string;
+  expiresAt?: string;
+  expiresIn?: number;
+  maskedEmail?: string;
+  resendAfterSeconds?: number;
+};
+
 type PatientProfilePictureInput = {
   fileName?: string | null;
   fileSize?: number;
@@ -560,6 +629,7 @@ function isNetworkRequestError(error: unknown) {
     error.name === "AbortError" ||
     message.includes("FETCH FAILED") ||
     message.includes("NETWORK REQUEST FAILED") ||
+    message.includes("CANNOT REACH THE ALPHASTAR BACKEND") ||
     message.includes("FAILED TO FETCH") ||
     message.includes("LOAD FAILED")
   );
@@ -702,6 +772,7 @@ export async function refreshFirebaseSession(session: Session): Promise<Session>
   }
 
   return {
+    ...session,
     email: session.email,
     idToken: result.id_token,
     refreshToken: result.refresh_token || session.refreshToken,
@@ -1319,6 +1390,7 @@ export async function signIn(email: string, password: string): Promise<Session> 
     password,
   });
   return finishPatientSignIn({
+    authProviderId: "password",
     email: normalizeEmail(result.email || email),
     idToken: result.idToken,
     refreshToken: result.refreshToken,
@@ -1338,7 +1410,8 @@ export async function signInPatientWithGoogleCredential(
     refreshToken: string;
     requiresProfile?: boolean;
   }>("/patient-auth/google/sign-in", { googleIdToken });
-  const session = {
+  const session: Session = {
+    authProviderId: "google.com",
     email: normalizeEmail(result.email),
     idToken: result.idToken,
     refreshToken: result.refreshToken,
@@ -1383,6 +1456,64 @@ function assertStrongPassword(password: string) {
       "Use at least 8 characters with uppercase, lowercase, number, and special character.",
     );
   }
+}
+
+export type PatientPasswordChangeProof = { challengeToken: string; code: string };
+export type PatientPasswordChangeChallenge = { challengeToken: string; expiresAt: string; expiresIn: number; serverNow: string; maskedEmail: string; resendAfterSeconds: number };
+
+function validatePatientPasswordChange(session: Session, currentPassword: string, password: string, confirmPassword: string) {
+  if (session.authProviderId === "google.com") throw new Error("Google manages this account's password. Use Google Account settings.");
+  if (!currentPassword) throw new Error("Enter your current password.");
+  if (currentPassword.length > 128 || password.length > 128) throw new Error("Passwords must be 128 characters or fewer.");
+  assertStrongPassword(password);
+  if (password !== confirmPassword) throw new Error("Your new passwords do not match.");
+  if (password === currentPassword) throw new Error("Choose a different password from your current password.");
+}
+
+async function patientPasswordChangeRequest<T>(session: Session, action: "send" | "confirm", body: Record<string, unknown>): Promise<T> {
+  const path = `/patient-auth/password-change/otp/${action}`;
+  const input = { ...body, authProviderId: session.authProviderId || "password" };
+  try { return await authenticatedApiRequest<T>(path, session, input); }
+  catch (cause) {
+    if ((cause as RequestError)?.status === 401) {
+      const refreshed = await refreshFirebaseSession(session);
+      if (refreshed.uid !== session.uid) throw new Error("Please sign in again with your original patient account.");
+      return authenticatedApiRequest<T>(path, refreshed, input);
+    }
+    if ((cause as RequestError)?.status === 404) throw new Error("Password verification is temporarily unavailable. Please try again later or contact the clinic.");
+    throw cause;
+  }
+}
+
+export async function beginPatientPasswordChange(session: Session, currentPassword: string, password: string, confirmPassword: string): Promise<PatientPasswordChangeChallenge> {
+  validatePatientPasswordChange(session, currentPassword, password, confirmPassword);
+  const result = await patientPasswordChangeRequest<PatientPasswordChangeChallenge>(session, "send", { currentPassword, password, confirmPassword });
+  if (!result?.challengeToken || !Number.isFinite(result.expiresIn) || result.expiresIn <= 0 || !result.maskedEmail) throw new Error("Unable to send your email verification code. Please try again.");
+  return result;
+}
+
+export async function changePatientPassword(session: Session, currentPassword: string, password: string, confirmPassword: string, verification?: PatientPasswordChangeProof): Promise<Session> {
+  validatePatientPasswordChange(session, currentPassword, password, confirmPassword);
+  if (!verification?.challengeToken || !/^\d{6}$/.test(verification.code)) throw new Error("Verify the 6-digit code sent to your email before changing your password.");
+  let result: { localId: string; idToken: string; refreshToken: string };
+  try {
+    result = await patientPasswordChangeRequest<typeof result>(session, "confirm", { currentPassword, password, confirmPassword, ...verification });
+  } catch (cause) {
+    if (!isNetworkRequestError(cause) && (cause as RequestError)?.code !== "PATIENT_PASSWORD_CHANGE_UNCONFIRMED") throw cause;
+    // A timed-out response can follow a committed password change. Confirm the
+    // new credential on the server; do not repeat a mutation with an old token.
+    try {
+      result = await publicApiRequest<typeof result>("/auth/login", {
+        audience: "patient", email: normalizeEmail(session.email), password,
+      });
+    } catch {
+      throw new Error("Unable to confirm the password change. Your password may have changed. Please sign in again using your new password, or use Forgot password.");
+    }
+  }
+  if (result.localId !== session.uid || !result.idToken || !result.refreshToken) {
+    throw new Error("Your password may have changed. Please sign in again using your new password.");
+  }
+  return { ...session, idToken: result.idToken, refreshToken: result.refreshToken };
 }
 
 export async function requestPatientSignupCode(input: {
@@ -1463,6 +1594,65 @@ export async function confirmPatientPasswordReset(input: {
   });
 }
 
+async function patientPinRecoveryRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  try {
+    return await publicApiRequest<T>(path, body);
+  } catch (cause) {
+    if ((cause as RequestError)?.status === 404 && cause instanceof Error && /^No Alphastar endpoint for POST /i.test(cause.message)) {
+      const error = new Error("PIN recovery is temporarily unavailable. Please try again later or contact the clinic.") as RequestError;
+      error.code = "PIN_RECOVERY_UNAVAILABLE";
+      error.status = 503;
+      throw error;
+    }
+    throw cause;
+  }
+}
+
+export async function requestPatientPinRecoveryCode(email: string, authProviderId: Session["authProviderId"] = "password", patientUid?: string): Promise<PatientPinRecoveryCodeStartResult> {
+  const result = await patientPinRecoveryRequest<PatientPinRecoveryCodeStartResult>(
+    "/patient-auth/pin-reset/otp/send",
+    { email: email.trim().toLowerCase(), authProviderId, ...(patientUid ? { patientUid } : {}) },
+  );
+  if (!result?.challengeToken) throw new Error("Unable to send the verification code. Please try again.");
+  return result;
+}
+
+export async function verifyPatientPinRecoveryCode(input: {
+  patientUid?: string;
+  authProviderId?: Session["authProviderId"];
+  challengeToken: string;
+  code: string;
+  email: string;
+}): Promise<PatientPinRecoverySession> {
+  const result = await patientPinRecoveryRequest<{
+    email: string;
+    idToken: string;
+    localId: string;
+    refreshToken: string;
+    pinResetToken?: string;
+  }>("/patient-auth/pin-reset/otp/verify", {
+    ...(input.patientUid ? { patientUid: input.patientUid } : {}),
+    authProviderId: input.authProviderId || "password",
+    challengeToken: input.challengeToken,
+    code: input.code.trim(),
+    email: input.email.trim().toLowerCase(),
+  });
+  const session: Session = {
+    authProviderId: input.authProviderId || "password",
+    email: normalizeEmail(result.email || input.email),
+    idToken: result.idToken,
+    refreshToken: result.refreshToken,
+    uid: result.localId,
+  };
+  if (!session.email || !session.idToken || !session.refreshToken || !session.uid) {
+    throw new Error("Unable to verify the code. Please request a new code and try again.");
+  }
+  if (input.patientUid && session.uid !== input.patientUid) {
+    throw new Error("This code belongs to a different patient account. Sign in with your original account and try again.");
+  }
+  return { ...session, ...(result.pinResetToken ? { pinResetToken: result.pinResetToken } : {}) };
+}
+
 export async function signUp(
   fullName: string,
   email: string,
@@ -1491,7 +1681,8 @@ export async function signUp(
   });
   const now = new Date().toISOString();
   const phoneDigits = contactNumber.replace(/\D/g, "");
-  const session = {
+  const session: Session = {
+    authProviderId: "password",
     email: result.email,
     idToken: result.idToken,
     refreshToken: result.refreshToken,

@@ -66,17 +66,21 @@ function conversation() {
 function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   const slots = [];
   const timers = new Map();
+  const intervals = new Map();
+  const appStateListeners = new Set();
   const openedUrls = [];
   const openedAppPages = [];
   const alerts = [];
   let bookingOpens = 0;
   let bookingSubmissions = 0;
+  let supportOpens = 0;
   let cursor = 0;
   let timerId = 0;
   let dirty = false;
   let pendingEffects = [];
   let savedConversation;
   const context = {
+    ...require('./helpers/chat-presentation.cjs'),
     React,
     resolveClinicAssistantTopic: assistantModule.exports.resolveClinicAssistantTopic,
     useState(initial) {
@@ -104,6 +108,11 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     },
     setTimeout(callback, delay) { const id = ++timerId; timers.set(id, { callback, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
+    setInterval(callback, delay) { const id = ++timerId; intervals.set(id, { callback, delay }); return id; },
+    clearInterval(id) { intervals.delete(id); },
+    AppState: { currentState: 'active', addEventListener(_event, listener) {
+      appStateListeners.add(listener); return { remove: () => appStateListeners.delete(listener) };
+    } },
     clinicDate: () => today,
     Linking: { async openURL(url) { openedUrls.push(url); } },
     Alert: { alert(...args) { alerts.push(args); } },
@@ -121,7 +130,7 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   const props = {
     appointments: [], chatHeight: 500, hasSubmittedSmpe: false, initialConversation,
     patientName: 'Test Patient', patientEmail: 'patient@example.test', patientPhone: '09123456789',
-    onBack() {}, onOpenHumanSupport() {}, onRefreshAppointments: async () => {},
+    onBack() {}, onOpenHumanSupport() { supportOpens++; }, onRefreshAppointments: async () => {},
     onOpenAppPage(page) { openedAppPages.push(page); },
     onOpenBooking() { bookingOpens++; },
     onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: value => { savedConversation = value; },
@@ -142,19 +151,23 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     render,
     savedConversation: () => savedConversation,
     messages: () => render().filter(node => node.type === 'AssistantBubble').map(node => node.props.message),
-    setComposer(text) { render().find(node => node.type === 'TextInput').props.onChangeText(text); },
+    ensureReady() { render(); this.runReplies(2000); },
+    setComposer(text) { this.ensureReady(); render().find(node => node.type === 'TextInput').props.onChangeText(text); },
     send(text) {
       this.setComposer(text);
-      render().find(node => node.props?.accessibilityLabel === 'Send message').props.onPress();
+      render().find(node => ['Send message', 'Ipadala ang mensahe'].includes(node.props?.accessibilityLabel)).props.onPress();
     },
-    action(action) { render().find(node => node.type === 'AssistantBubble').props.onActionPress(action); },
+    action(action) { this.ensureReady(); render().find(node => node.type === 'AssistantBubble').props.onActionPress(action); },
+    toggleLanguage() { render().find(node => ['Switch chat to Tagalog', 'Gawing English ang chat'].includes(node.props?.accessibilityLabel)).props.onPress(); },
+    feedback(id, vote) { render().find(node => node.type === 'AssistantBubble').props.onFeedback(id, vote); },
+    displayedMessages() { return render().filter(node => node.type === 'AssistantBubble').map(node => ({ ...node.props, text: context.assistantMessageText(node.props.message, node.props.language) })); },
     snapshot() {
       this.action({ id: 'open-privacy-policy', kind: 'quick', label: 'View Privacy Policy' });
       return savedConversation;
     },
-    runReplies(delay = 420) {
+    runReplies(delay) {
       for (const [id, timer] of [...timers]) {
-        if (timer.delay !== delay) continue;
+        if (delay === undefined ? ![420, 1500].includes(timer.delay) : timer.delay !== delay) continue;
         timers.delete(id);
         timer.callback();
       }
@@ -166,7 +179,10 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     alerts,
     bookingOpens: () => bookingOpens,
     bookingSubmissions: () => bookingSubmissions,
+    supportOpens: () => supportOpens,
     timers,
+    intervals,
+    appStateListeners,
   };
 }
 
@@ -182,11 +198,13 @@ function navigationHarness(screen = 'dashboard') {
     assistantMedicalRecordReturnRef: { current: null }, assistantConversationResumeRef: { current: null },
     medicalHistoryReturnRef: { current: null }, medicalHistoryRecordIdRef: { current: null },
     scheduleNotificationReturnRef: { current: null },
+    recordsStepRef: { current: 0 }, bookingStepRef: { current: 0 },
     Keyboard: { dismiss() { context.keyboardDismissals++; } },
     tawkBubbleProgress: { stopAnimation() {}, setValue() {} },
     Animated: { spring: () => ({ start() {} }) },
     setRecordsFormOpen() {}, setSavedRecordOpenRequest() {}, setScheduleHistoryOpen() {},
     setProfileDetailsOpen() {}, setOpenLatestRecordForEdit() {},
+    setRecordsResumeStep() {}, setBookingResumeStep() {},
     setTawkPromptVisible(value) { pendingState.tawkPromptVisible = value; },
     setTawkBubbleOpen(value) { pendingState.tawkBubbleOpen = value; },
     setHumanSupportBubbleOpen(value) { pendingState.humanSupportBubbleOpen = value; },
@@ -244,7 +262,7 @@ test('Privacy topic replies inside chat without opening the policy or clearing t
   chat.action({ id: 'privacy-policy', kind: 'quick', label: 'Privacy Policy' });
   assert.equal(chat.savedConversation(), undefined);
   assert.equal(chat.messages().at(-1).role, 'patient');
-  assert.equal(chat.messages().at(-1).text, 'Privacy Policy');
+  assert.equal(chat.messages().at(-1).text, 'Privacy ng Datos');
   assert.equal(chat.render().some(node => node.type === 'TypingIndicator'), true);
   assert.equal(chat.render().find(node => node.type === 'TextInput').props.value, original.composerText);
 
@@ -303,10 +321,10 @@ test('Privacy retains a pending assistant reply when navigation precedes its typ
   const chat = chatHarness(conversation());
   chat.action({ id: 'hours', kind: 'quick', label: 'Clinic Schedule' });
   assert.equal(chat.render().some(node => node.type === 'TypingIndicator'), true);
-  assert.equal(chat.messages().some(message => /regular clinic schedule/.test(message.text)), false);
+  assert.equal(chat.messages().some(message => /regular clinic schedule/.test(message.localizedCopy?.english || message.text)), false);
 
   const saved = chat.snapshot();
-  const pending = saved.messages.filter(message => /regular clinic schedule/.test(message.text));
+  const pending = saved.messages.filter(message => /regular clinic schedule/.test(message.localizedCopy?.english || message.text));
   assert.equal(pending.length, 1);
   chat.unmount();
   assert.equal(chat.timers.size, 0);
@@ -320,7 +338,7 @@ test('a completed assistant reply is saved once, without a duplicate pending rep
   const chat = chatHarness(conversation());
   chat.action({ id: 'hours', kind: 'quick', label: 'Clinic Schedule' });
   chat.runReplies();
-  assert.equal(chat.snapshot().messages.filter(message => /regular clinic schedule/.test(message.text)).length, 1);
+  assert.equal(chat.snapshot().messages.filter(message => /regular clinic schedule/.test(message.localizedCopy?.english || message.text)).length, 1);
   chat.unmount();
 });
 
@@ -388,13 +406,14 @@ test('opening chat normally discards a saved Privacy conversation', () => {
   assert.ok(nav.chatInitialConversations().every(saved => saved === undefined));
 });
 
-test('the main menu shows clinic topics after the three-second loading state', () => {
+test('the main menu appears after the matching two-second opening intro', () => {
   const chat = chatHarness();
-  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Loading clinic topics'), true);
-  assert.equal(chat.messages()[0].actions, undefined);
-  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 3000).length, 1);
-  chat.runReplies(3000);
-  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Loading clinic topics'), false);
+  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), true);
+  assert.equal(chat.messages().length, 0);
+  assert.equal(chat.render().some(node => node.type === 'TextInput'), false, 'Composer is hidden during the intro');
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 2000).length, 1);
+  chat.runReplies(2000);
+  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), false);
   assert.equal(chat.snapshot().welcomeTopicsReady, true);
   const menu = chat.messages()[0].actions;
   assert.deepEqual(plain(menu.map(({ id, label }) => ({ id, label }))), [
@@ -775,4 +794,123 @@ test('main menu and unrelated questions clear short-follow-up context', () => {
     assert.equal(chat.snapshot().lastClinicTopic, undefined);
     chat.unmount();
   }
+});
+
+test('manual language selection translates past and pending bot replies while preserving patient text and drafts', () => {
+  const original = { ...conversation(), assistantLanguage: 'english' };
+  const chat = chatHarness(original);
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  const before = plain(chat.messages().filter(message => message.role === 'patient'));
+  chat.toggleLanguage();
+  assert.equal(chat.render().find(node => node.type === 'TextInput').props.value, original.composerText);
+  chat.runReplies(1500);
+  const reply = chat.messages().at(-1);
+  assert.ok(reply.localizedCopy?.english && reply.localizedCopy?.tagalog);
+  assert.equal(chat.displayedMessages().at(-1).text, reply.localizedCopy.tagalog);
+  assert.deepEqual(plain(chat.messages().filter(message => message.role === 'patient')), before);
+  chat.toggleLanguage();
+  assert.equal(chat.displayedMessages().at(-1).text, reply.localizedCopy.english);
+  chat.toggleLanguage();
+  const saved = chat.snapshot();
+  assert.equal(saved.languagePinned, true);
+  assert.deepEqual(plain(saved.bookingDraft), original.bookingDraft);
+  assert.equal(saved.composerText, original.composerText);
+  chat.unmount();
+
+  const resumed = chatHarness({ ...saved, bookingStep: 'idle' });
+  resumed.send('How do I book a home service?');
+  resumed.runReplies(420);
+  assert.equal(resumed.displayedMessages().at(-1).language, 'tagalog', 'English input does not override a manually selected language');
+  assert.equal(resumed.displayedMessages().at(-1).text, resumed.messages().at(-1).localizedCopy.tagalog);
+  assert.equal(resumed.messages().at(-2).text, 'How do I book a home service?');
+  resumed.unmount();
+});
+
+test('browse replies load for 1.5 seconds and repeated browse/send taps cannot duplicate pending messages', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  const messageCount = chat.messages().length;
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1);
+  assert.ok(chat.render().some(node => node.type === 'TypingIndicator'));
+  assert.ok(chat.displayedMessages().every(message => message.isBusy));
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  chat.send('Do not lose this unfinished question');
+  assert.equal(chat.messages().length, messageCount);
+  assert.equal(chat.render().find(node => node.type === 'TextInput').props.value, 'Do not lose this unfinished question');
+  chat.runReplies(420);
+  assert.equal(chat.messages().length, messageCount, 'Typed-message delay does not complete a browse reply early');
+  chat.runReplies(1500);
+  assert.equal(chat.messages().length, messageCount + 1);
+  assert.equal(chat.render().some(node => node.type === 'TypingIndicator'), false);
+  assert.equal(chat.render().find(node => node.type === 'TextInput').props.value, 'Do not lose this unfinished question');
+  chat.unmount();
+  assert.equal(chat.timers.size, 0);
+});
+
+test('helpful feedback is local, locks one vote, and survives chat page navigation', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  chat.runReplies(1500);
+  const reply = chat.messages().at(-1);
+  chat.feedback(reply.id, 'helpful');
+  const messageCount = chat.messages().length;
+  chat.feedback(reply.id, 'unhelpful');
+  assert.equal(chat.messages().length, messageCount);
+  assert.equal(chat.displayedMessages().find(message => message.message.id === reply.id).feedback, 'helpful');
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1);
+  const saved = chat.snapshot();
+  assert.deepEqual(plain(saved.feedback), { [reply.id]: 'helpful' });
+  assert.match(saved.messages.at(-1).localizedCopy.english, /feedback stays in this chat only/);
+  assert.equal(saved.messages.at(-1).feedbackEligible, false);
+  chat.unmount();
+
+  const resumed = chatHarness(saved);
+  resumed.feedback(reply.id, 'unhelpful');
+  assert.equal(resumed.messages().length, saved.messages.length);
+  assert.equal(resumed.displayedMessages().find(message => message.message.id === reply.id).feedback, 'helpful');
+  resumed.unmount();
+});
+
+test('negative feedback offers another question or staff without automatically opening support or submitting a request', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' });
+  chat.action({ id: 'app', kind: 'quick', label: 'About the App' });
+  chat.runReplies(1500);
+  const reply = chat.messages().at(-1);
+  chat.feedback(reply.id, 'unhelpful');
+  chat.runReplies(1500);
+  const acknowledgement = chat.messages().at(-1);
+  assert.equal(acknowledgement.feedbackEligible, false);
+  assert.match(acknowledgement.text, /ask another question or talk to clinic staff/);
+  assert.ok(acknowledgement.actions.some(action => action.kind === 'staff'));
+  assert.equal(chat.bookingOpens(), 0);
+  assert.equal(chat.bookingSubmissions(), 0);
+  assert.deepEqual(chat.openedAppPages, []);
+  assert.deepEqual(chat.openedUrls, []);
+  assert.equal(chat.supportOpens(), 0);
+  const messageCount = chat.messages().length;
+  chat.feedback(acknowledgement.id, 'helpful');
+  assert.equal(chat.messages().length, messageCount, 'No feedback loop on feedback acknowledgements');
+  chat.unmount();
+});
+
+test('one timestamp clock pauses in the background, resumes once, and cleans up on chat close', () => {
+  const chat = chatHarness({ ...conversation(), assistantLanguage: 'english' });
+  const originalMessages = plain(chat.messages());
+  chat.render(); chat.render();
+  assert.equal(chat.intervals.size, 1);
+  assert.equal([...chat.intervals.values()][0].delay, 15000);
+  assert.equal(chat.appStateListeners.size, 1);
+  const listener = [...chat.appStateListeners][0];
+  listener('inactive');
+  assert.equal(chat.intervals.size, 0);
+  listener('background');
+  assert.equal(chat.intervals.size, 0);
+  listener('active'); listener('active');
+  assert.equal(chat.intervals.size, 1);
+  [...chat.intervals.values()][0].callback();
+  assert.deepEqual(plain(chat.messages()), originalMessages, 'Clock updates never rewrite message creation timestamps');
+  chat.unmount();
+  assert.equal(chat.intervals.size, 0);
+  assert.equal(chat.appStateListeners.size, 0);
+  assert.equal(chat.timers.size, 0);
 });

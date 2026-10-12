@@ -8,7 +8,8 @@ const ts = require('typescript');
 const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
 const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ['startGoogleSignIn', 'clearGoogleSignInSession', 'logoutPatient', 'finishPatientSignIn',
-  'activatePatientSession', 'submitPatientPin', 'completePatientPin'];
+  'activatePatientSession', 'submitPatientPin', 'completePatientPin', 'setGooglePickerSuppressed',
+  'openPatientHomeAfterUnlock', 'openScreen'];
 const functions = new Map();
 function visit(node) {
   if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
@@ -54,18 +55,30 @@ function runtime(options = {}) {
   const context = {
     Error,
     Platform: { OS: 'android' },
+    screen: 'dashboard',
     loading: false,
     googleAuthLoading: false,
     googleSignInPendingRef: { current: false },
+    googlePickerOpenRef: { current: false },
+    appStateRef: { current: 'active' },
     logoutPendingRef: { current: false },
     sessionRef: { current: null },
     authGenerationRef: { current: 0 },
+    restoredPatientUidRef: { current: null }, recordsStepRef: { current: 0 }, bookingStepRef: { current: 0 },
     pinRecoveryUidRef: { current: null },
     pinCreatedSessionRef: { current: null },
+    pinResetTokenRef: { current: '' },
     pinSubmissionRef: { current: false },
+    pinUnlockAttemptRef: { current: 0 },
     pinGateRef: { current: null },
     lastPatientActivityRef: { current: 0 },
+    lastPatientActivityPersistedRef: { current: 0 },
+    PRIVATE_LAST_ACTIVE_KEY: 'last-active',
+    privateStoreOptions: {},
+    SecureStore: { setItemAsync: async (key, value) => { storage.set(key, value); } },
     patientPin: { has: async () => true, verify: async () => {} },
+    patientDrafts: { clearAccount: async () => {} },
+    accountPinAccess: { unlock: async () => {} },
     showPinGate: value => { context.pinGateRef.current = value; state.pinGate = value; },
     setPinSuccess() {}, setLoginForm() {},
     googleSignInConfig: { webClientId: 'web-client-id' },
@@ -80,7 +93,9 @@ function runtime(options = {}) {
     },
     saveAuthSession: async session => storage.set('session', session),
     enqueueAuthStorage: task => task(),
-    clearAuthSession: async () => { events.push('clear-session'); storage.delete('session'); },
+    clearAuthSession: async () => {
+      events.push('clear-session'); storage.delete('session'); storage.delete('last-active');
+    },
     loadCachedPatientData: async () => null,
     patientDataCacheKey: uid => `patient:${uid}`,
     removeCache: async key => { events.push(`clear-cache:${key}`); storage.delete(key); },
@@ -89,6 +104,7 @@ function runtime(options = {}) {
     setLoading: value => { state.loading = value; },
     setGoogleAuthLoading: value => { state.googleAuthLoading = value; },
     setGooglePickerOpen: value => { state.googlePickerOpen = value; },
+    setPrivacyCovered: value => { state.privacyCovered = value; },
     friendlyErrorMessage: error => error.message,
     refreshCoordinator: { invalidate: () => events.push('invalidate-refresh') },
     Keyboard: { dismiss() {} },
@@ -103,10 +119,14 @@ function runtime(options = {}) {
     'setResetSuccessMessage', 'setOtpSentMessage', 'setOpenLatestRecordForEdit',
     'setScheduleHistoryOpen', 'setLastSyncedAt', 'setSyncMessage', 'setSyncStatus',
     'setPendingGoogleSession', 'setGoogleProfileForm', 'setGoogleProfileErrors', 'setAuthMode',
+    'setProfileDetailsOpen', 'setRecordsFormOpen', 'setRecordsSavedFormOpen',
+    'setRecordsResumeStep', 'setBookingResumeStep',
+    'setAppointmentSuccessVisible', 'setLogoutConfirmVisible', 'setTawkPromptVisible',
   ]) context[name] = () => {};
   for (const name of [
     'previousScreenRef', 'medicalHistoryReturnRef', 'medicalHistoryNotificationsReturnRef',
     'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef',
+    'assistantPrivacyReturnRef', 'scheduleNotificationReturnRef',
   ]) context[name] = { current: null };
   const actions = vm.runInNewContext(compiled, context, { filename: 'App.auth.test.js' });
   return { ...actions, context, state, events, storage, mock, googleModule };
@@ -160,8 +180,21 @@ test('Google chooser suppresses the logo privacy cover only during the public lo
   const r = runtime();
   await r.startGoogleSignIn();
   assert.equal(r.state.googlePickerOpen, false);
-  assert.match(source, /privacyCovered\s*&&\s*Platform\.OS\s*!==\s*"web"\s*&&\s*!googlePickerOpen/);
-  assert.match(functions.get('startGoogleSignIn'), /setGooglePickerOpen\(true\)[\s\S]*GoogleSignin\.signIn\(\)[\s\S]*setGooglePickerOpen\(false\)/);
+  assert.match(source, /privacyCovered\s*&&\s*Platform\.OS\s*!==\s*"web"\s*&&\s*\(session\s*\|\|\s*pinGate\s*\|\|\s*pinRecoveryOpen\)/);
+  assert.equal(r.context.googlePickerOpenRef.current, false);
+  assert.equal(r.state.privacyCovered, false);
+  assert.match(functions.get('startGoogleSignIn'), /setGooglePickerSuppressed\(true\)[\s\S]*GoogleSignin\.signIn\(\)[\s\S]*setGooglePickerSuppressed\(false\)/);
+});
+
+test('returning Google patients with cleared device storage must unlock or recover, not create a PIN', async () => {
+  const r = runtime();
+  r.context.patientPin.has = async () => false;
+  await r.startGoogleSignIn();
+  assert.equal(r.state.pinGate.kind, 'unlock');
+  assert.equal(r.state.pinGate.session.uid, 'patient-a');
+  assert.equal(r.state.session, null);
+  assert.equal(r.storage.get('session').uid, 'patient-a');
+  assert.equal(r.storage.get('last-active'), '0');
 });
 
 test('a failed Google session reset does not silently sign in the previous account', async () => {

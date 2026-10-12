@@ -38,3 +38,17 @@ export const cardSurface = {
   shadowRadius: 8,
   elevation: 1,
 } satisfies ViewStyle;
+
+// Shadow only beneath the existing divider, without Android elevation's top halo.
+// Negative spread keeps the shadow attached to the bottom edge; no extra line or spacing.
+export const headerDividerShadow = {
+  boxShadow: [{
+    offsetX: 0,
+    offsetY: 4,
+    blurRadius: 4,
+    spreadDistance: -4,
+    color: "rgba(33, 76, 68, 0.16)",
+  }],
+  overflow: "visible",
+  zIndex: 2,
+} satisfies ViewStyle;

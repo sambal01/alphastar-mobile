@@ -1,0 +1,144 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const React = require('react');
+const presentation = require('./helpers/chat-presentation.cjs');
+const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function find(predicate, node = ast) { if (predicate(node)) return node; return ts.forEachChild(node, child => find(predicate, child)); }
+const plain = value => JSON.parse(JSON.stringify(value));
+const styleDeclaration = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'styles');
+const chatStyles = styleDeclaration.initializer.arguments[0].properties.filter(node => /^assistant|^typingRow$/.test(node.name?.getText(ast)));
+const theme = require('./helpers/theme-layout.cjs');
+const styles = vm.runInNewContext(ts.transpileModule(`({${chatStyles.map(node => node.getText(ast)).join(',')}})`, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+}).outputText, { typography: new Proxy({}, { get: () => ({}) }), tawkHeaderHeight: 44, ...theme });
+const flatten = style => Object.assign({}, ...(Array.isArray(style) ? style.filter(Boolean) : [style]));
+const nodes = element => !element || typeof element !== 'object' ? [] : [element, ...React.Children.toArray(element.props?.children).flatMap(nodes)];
+function bubble(message, { language = 'english', feedback, isBusy = false, now = message.createdAt + 60000 } = {}) {
+  const calls = [], actions = [], declaration = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'AssistantBubble');
+  class Value { interpolate({ outputRange }) { return outputRange[outputRange.length - 1]; } }
+  const context = { ...presentation, React, styles, Image: 'Image', View: 'View', Text: 'Text', Pressable: 'Pressable', AppIcon: 'AppIcon',
+    profileLogoImage: 'public-logo', useRef: value => ({ current: value }), useEffect() {},
+    Animated: { Value, View: 'AnimatedView' }, Easing: {},
+  };
+  const fn = vm.runInNewContext(ts.transpileModule(`${declaration.getText(ast)}; AssistantBubble`, {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+  }).outputText, context);
+  const tree = fn({ message, language, feedback, isBusy, now, onFeedback: (...args) => calls.push(args), onActionPress: action => actions.push(action) });
+  return { tree, nodes: nodes(tree), calls, actions };
+}
+
+test('welcome wording matches the website, with generic Patient/Pasyente and no account identity', () => {
+  const message = { id: 'welcome', role: 'assistant', text: '', greetingName: 'Private full name', createdAt: 1 };
+  assert.equal(presentation.assistantMessageText(message, 'english'), 'Hello, Patient! I’m the Alphastar Help Bot. Choose a topic below or type your question. I’m here to guide you.');
+  assert.match(presentation.assistantMessageText(message, 'tagalog'), /^Hello, Pasyente! Ako ang Alphastar Help Bot\./);
+  for (const language of ['english', 'tagalog']) {
+    const f = bubble(message, { language });
+    assert.ok(!f.nodes.some(node => node.props?.children === 'Private full name'));
+    assert.ok(f.nodes.some(node => node.type === 'Text' && node.props.children === (language === 'english' ? 'Patient' : 'Pasyente')));
+    assert.ok(!f.nodes.some(node => node.props?.accessibilityLabel === 'Was this helpful?'));
+  }
+});
+
+test('relative timestamps update through minute, hour and day boundaries without altering the sent time', () => {
+  const sentAt = new Date(2026, 9, 12, 12, 13).getTime();
+  const samples = [[0, 'Just now'], [59999, 'Just now'], [60000, '1 minute ago'], [120000, '2 minutes ago'], [3600000, '1 hour ago'], [7200000, '2 hours ago'], [86400000, '1 day ago'], [172800000, '2 days ago']];
+  for (const [elapsed, expected] of samples) {
+    assert.equal(presentation.assistantRelativeTime(sentAt, sentAt + elapsed, 'english'), expected);
+    const f = bubble({ id: 'reply', role: 'assistant', text: 'Answer', createdAt: sentAt }, { now: sentAt + elapsed });
+    assert.ok(f.nodes.some(node => node.props?.children === `${expected} · 12:13 PM`));
+  }
+  assert.equal(presentation.assistantRelativeTime(sentAt, sentAt - 100, 'english'), 'Just now');
+  assert.equal(presentation.assistantRelativeTime(sentAt, sentAt + 60000, 'tagalog'), '1 minuto na');
+  assert.equal(presentation.assistantRelativeTime(sentAt, sentAt + 86400000, 'tagalog'), '1 araw na');
+});
+
+test('language changes translate bot copies and labels but never patient messages or draft values', () => {
+  const patient = { id: 'patient', role: 'patient', text: 'Keep this patient message exactly: Test address 42', createdAt: 1 };
+  const reply = { id: 'reply', role: 'assistant', text: 'Original', localizedCopy: { english: 'English explanation', tagalog: 'Tagalog na paliwanag' }, createdAt: 1 };
+  for (const language of ['english', 'tagalog', 'taglish']) assert.equal(presentation.assistantMessageText(patient, language), patient.text);
+  assert.equal(presentation.assistantMessageText(reply, 'tagalog'), 'Tagalog na paliwanag');
+  assert.equal(presentation.assistantMessageText(reply, 'english'), 'English explanation');
+  assert.equal(presentation.assistantCopyText({ english: 'English', tagalog: 'Tagalog', taglish: 'Mixed wording' }, 'taglish'), 'Tagalog');
+  assert.equal(presentation.assistantActionLabel('About Alphastar', 'tagalog'), 'Tungkol sa Alphastar');
+  assert.equal(presentation.assistantActionLabel('About Alphastar', 'english'), 'About Alphastar');
+  assert.equal(presentation.assistantActionLabel('Unmapped service value', 'tagalog'), 'Unmapped service value');
+  assert.match(presentation.assistantMessageText({ role: 'assistant', text: 'Full name: Test Patient\nNote: Patient wording stays unchanged' }, 'tagalog'), /^Buong pangalan: Test Patient\nNote: Patient wording stays unchanged$/);
+});
+
+test('patient message has a right-side Me/Ako avatar and its own timestamp', () => {
+  for (const language of ['english', 'tagalog']) {
+    const f = bubble({ id: 'patient', role: 'patient', text: 'Question', createdAt: 1 }, { language });
+    const avatar = f.nodes.find(node => node.type === 'View' && node.props.style === styles.assistantPatientAvatar);
+    assert.ok(avatar);
+    assert.equal(avatar.props.importantForAccessibility, 'no-hide-descendants');
+    assert.equal(avatar.props.children.props.children, language === 'english' ? 'Me' : 'Ako');
+    const avatarStyle = flatten(avatar.props.style);
+    assert.equal(avatarStyle.right, 0); assert.equal(avatarStyle.width, 32); assert.equal(avatarStyle.height, 32);
+    assert.equal(avatarStyle.borderRadius, 16); assert.equal(avatarStyle.backgroundColor, '#0d847b');
+    assert.equal(styles.assistantPatientWrap.paddingRight, 40);
+    assert.equal(styles.assistantPatientTimestamp.textAlign, 'right');
+  }
+});
+
+test('thumbs up/down have accessible labels, selection state, and one-vote disabled feedback', () => {
+  const message = { id: 'reply', role: 'assistant', text: 'Answer', createdAt: 1 };
+  const f = bubble(message);
+  const positive = f.nodes.find(node => node.props?.accessibilityLabel === 'Yes, That Helped');
+  const negative = f.nodes.find(node => node.props?.accessibilityLabel === 'No, I Still Need Help');
+  positive.props.onPress(); negative.props.onPress();
+  assert.deepEqual(f.calls, [['reply', 'helpful'], ['reply', 'unhelpful']]);
+  for (const vote of ['helpful', 'unhelpful']) {
+    const rated = bubble(message, { feedback: vote });
+    const buttons = rated.nodes.filter(node => node.type === 'Pressable' && /Help/.test(node.props.accessibilityLabel || ''));
+    assert.equal(buttons.length, 2);
+    assert.ok(buttons.every(node => node.props.disabled));
+    assert.equal(buttons.filter(node => node.props.accessibilityState.selected).length, 1);
+  }
+  assert.ok(!bubble({ ...message, role: 'patient' }).nodes.some(node => /Help/.test(node.props?.accessibilityLabel || '')));
+  assert.ok(!bubble({ ...message, feedbackEligible: false }).nodes.some(node => /Help/.test(node.props?.accessibilityLabel || '')));
+});
+
+test('topic buttons use website teal/white styling, remain 44px tappable, and show busy state', () => {
+  assert.equal(styles.assistantHeader.backgroundColor, '#0d847b');
+  assert.equal(styles.assistantHeaderTitle.color, '#ffffff');
+  assert.equal(styles.assistantHeaderTitle.fontSize, 12);
+  assert.equal(styles.assistantLanguageText.textDecorationLine, 'underline');
+  assert.equal(styles.assistantLanguageText.color, '#ffffff');
+  assert.equal(styles.assistantActionButton.backgroundColor, '#0d847b');
+  assert.equal(styles.assistantActionText.color, '#ffffff');
+  assert.equal(styles.assistantActionButton.minHeight, 44);
+  assert.equal(styles.assistantComposer.minHeight, 44);
+  const f = bubble({ id: 'reply', role: 'assistant', text: 'Answer', createdAt: 1,
+    actions: [{ id: 'about', kind: 'quick', label: 'About Alphastar' }, { id: 'open-records', kind: 'quick', label: 'Go to Medical Records' }] }, { isBusy: true });
+  const actions = f.nodes.filter(node => node.type === 'Pressable' && !node.props.accessibilityLabel);
+  assert.equal(actions[0].props.disabled, true, 'Repeated browse taps cannot queue duplicate replies');
+  assert.equal(actions[1].props.disabled, false, 'Explicit page navigation can preserve the pending reply');
+  assert.equal(presentation.CHAT_INTRO_DELAY_MS, 2000);
+  assert.equal(presentation.CHAT_TOPIC_DELAY_MS, 1500);
+});
+
+test('message column and action card fit the compact popup on small phones and tablets', () => {
+  for (const viewportWidth of [280, 320, 360, 390, 414, 768, 1024]) {
+    const popup = Math.min(325, viewportWidth - 32), inner = popup - 2 - 20;
+    const botContent = inner - styles.assistantBotMessageWrap.paddingLeft;
+    const buttons = botContent - styles.assistantActionWrap.padding * 2 - 2;
+    assert.ok(buttons >= 120, `${viewportWidth}: topic label has usable width`);
+    assert.ok(inner - styles.assistantPatientWrap.paddingLeft - styles.assistantPatientWrap.paddingRight >= 100);
+    assert.equal(styles.assistantBody.minHeight, 0);
+    assert.equal(styles.assistantMessages.flex, 1);
+    assert.equal(styles.assistantMessageContent.width, '100%');
+  }
+});
+
+test('language commands are explicit, and feedback wording never claims an external submission', () => {
+  for (const text of ['Tagalog', 'tagalog po', 'Use Tagalog', 'Filipino please']) assert.equal(presentation.assistantRequestedLanguage(text), 'tagalog');
+  for (const text of ['English', 'English please', 'switch to English']) assert.equal(presentation.assistantRequestedLanguage(text), 'english');
+  assert.equal(presentation.assistantRequestedLanguage('My English address must stay unchanged'), undefined);
+  assert.match(presentation.assistantFeedbackCopy('helpful').english, /stays in this chat only/);
+  assert.match(presentation.assistantFeedbackCopy('unhelpful').tagalog, /magtanong ulit/);
+});

@@ -6,6 +6,7 @@ const ts = require('typescript');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let viewport = { width: 360, height: 800 };
 const code = ts.transpileModule(fs.readFileSync('src/components/PatientPinScreen.tsx', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -16,16 +17,19 @@ vm.runInNewContext(code, { module: mod, exports: mod.exports, Error, setTimeout,
     ActivityIndicator: 'Spinner', Image: 'Image', Pressable: 'Button', ScrollView: 'Scroll', Text: 'Text', TextInput: 'Input', View: 'View',
     Keyboard: { dismiss() {} },
     Modal: ({ visible, children }) => visible ? children : null,
-    StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 360, height: 800 }),
+    StyleSheet: { create: x => x }, useWindowDimensions: () => viewport,
     BackHandler: { addEventListener: () => ({ remove() {} }) },
   };
   if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeArea' };
   if (name === 'expo-status-bar') return { StatusBar: () => null };
+  if (name === './PatientPrivacyBoundary') return { PatientModal: ({ visible, children }) => visible ? children : null };
+  if (name === './PinRecoveryProgress') return { __esModule: true, default: ({ activeStep }) => React.createElement('Progress', { activeStep }) };
   if (name.endsWith('.png')) return 'test-logo';
   throw new Error(name);
 } });
 const Screen = mod.exports.default;
-async function fixture(props = {}) {
+async function fixture(props = {}, dimensions = { width: 360, height: 800 }) {
+  viewport = dimensions;
   const calls = [];
   let tree;
   await act(() => { tree = create(React.createElement(Screen, { mode: 'create', email: 'patient@example.test',
@@ -85,4 +89,135 @@ test('success is an explicit OK popup after parent confirms storage', async () =
   assert.match(f.text(), /AlphaStar logo/); assert.doesNotMatch(f.text(), /✓/);
   await f.enter('123456'); assert.equal(f.calls.length, 0);
   await f.close();
+});
+
+test('recovery success uses the branded popup and Continue calls the parent PIN-login action', async () => {
+  let continued = 0;
+  const f = await fixture({ recoveryFlow: true, successMessage: 'Your PIN was successfully changed.',
+    onSuccess() { continued++; } });
+  try {
+    assert.match(f.text(), /Congratulations/); assert.match(f.text(), /AlphaStar logo/);
+    assert.match(f.text(), /Your PIN was successfully changed/);
+    const button = f.tree.root.findAllByType('Button').find(n =>
+      n.findAllByType('Text').some(t => t.props.children === 'Continue'));
+    assert.ok(button);
+    await act(() => button.props.onPress());
+    assert.equal(continued, 1);
+    assert.equal(f.calls.length, 0);
+  } finally { await f.close(); }
+});
+
+test('email PIN recovery keypad uses the matching create and confirm progress stages', async () => {
+  const f = await fixture({ recoveryFlow: true });
+  assert.equal(f.tree.root.findByType('Progress').props.activeStep, 2);
+  await f.enter('123456');
+  assert.equal(f.tree.root.findByType('Progress').props.activeStep, 3);
+  assert.match(f.text(), /Confirm your PIN/);
+  await f.close();
+});
+
+test('PIN boxes expose a full-size native input without a keyboard-dismiss touch handler', async () => {
+  const f = await fixture({ mode: 'unlock' });
+  try {
+    const input = f.input();
+    const style = input.props.style;
+    assert.equal(input.props.showSoftInputOnFocus, true);
+    assert.equal(input.props.editable, true);
+    assert.equal(style.position, 'absolute');
+    for (const edge of ['top', 'bottom', 'left', 'right']) assert.equal(style[edge], 0);
+    assert.equal(style.width, undefined);
+    assert.equal(style.height, undefined);
+    assert.equal(style.opacity, undefined);
+    assert.equal(style.color, 'transparent');
+    assert.equal(input.parent.props.style[0].minHeight, 48);
+    assert.equal(f.tree.root.findByType('Scroll').props.onTouchStart, undefined);
+    assert.equal(f.tree.root.findByType('Scroll').props.keyboardShouldPersistTaps, 'handled');
+    assert.equal(input.parent.findAllByType('View').filter(node => node.props.pointerEvents === 'none').length, 6);
+  } finally { await f.close(); }
+});
+
+test('PIN login uses a larger transparent logo and tidy, slightly raised spacing on compact and regular phones', async () => {
+  for (const dimensions of [{ width: 320, height: 568 }, { width: 360, height: 800 },
+    { width: 390, height: 844 }, { width: 360, height: 500 }]) {
+    const email = 'a-long-patient-account-name@example.test';
+    const f = await fixture({ mode: 'unlock', email }, dimensions);
+    try {
+      const flatten = styles => Object.assign({}, ...styles.filter(Boolean));
+      const logo = f.tree.root.findByType('Image');
+      const logoStyle = flatten(logo.props.style);
+      assert.equal(logo.props.resizeMode, 'contain');
+      assert.equal(logoStyle.width, dimensions.height < 700 ? 84 : 104);
+      assert.equal(logoStyle.height, logoStyle.width);
+      assert.ok(logoStyle.width <= dimensions.width - 48);
+      assert.equal(logoStyle.backgroundColor, 'transparent');
+      assert.ok(logoStyle.marginBottom >= 12);
+      const bodyStyle = flatten(logo.parent.props.style);
+      assert.equal(bodyStyle.paddingBottom, 16);
+      assert.equal(bodyStyle.width, '100%');
+      assert.equal(bodyStyle.position, undefined, 'No fixed coordinates that clip under the keyboard');
+      const title = f.tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'header');
+      assert.equal(title.props.children, 'Login to Alphastar');
+      assert.equal(title.props.numberOfLines, 1);
+      assert.equal(title.props.adjustsFontSizeToFit, true);
+      const identity = f.tree.root.findAllByType('Text').find(node => node.props.children === email);
+      assert.equal(identity.props.numberOfLines, 1);
+      assert.equal(identity.props.ellipsizeMode, 'middle');
+      assert.equal(flatten(identity.props.style).marginTop, 8);
+      assert.equal(f.tree.root.findByType('Scroll').props.scrollEnabled, undefined);
+      assert.equal(f.input().props.editable, true);
+      assert.match(f.text(), /Forgot PIN/);
+      assert.match(f.text(), /Log out/);
+    } finally { await f.close(); }
+  }
+});
+
+test('PIN screens no longer show provider account labels, while unlock keeps the account email', async () => {
+  assert.doesNotMatch(fs.readFileSync('src/App.tsx', 'utf8'), /accountLabel=|Email\/password patient account|Google patient account/);
+  assert.doesNotMatch(fs.readFileSync('src/components/PatientPinScreen.tsx', 'utf8'), /accountLabel/);
+  const f = await fixture({ mode: 'unlock' });
+  try {
+    assert.doesNotMatch(f.text(), /Email\/password patient account|Google patient account/);
+    assert.match(f.text(), /patient@example.test/);
+  } finally { await f.close(); }
+});
+
+test('email and Google PIN creation have no return-to-login footer before, during or after saving', async () => {
+  for (const busyMessage of ['Creating your account and saving your PIN…', 'Finishing sign-in and saving your PIN…']) {
+    let finish;
+    const saving = new Promise(resolve => { finish = resolve; });
+    const f = await fixture({ busyMessage, onSubmit: () => saving });
+    const assertNoFooter = () => assert.doesNotMatch(f.text(), /Taking too long|Cancel and return to login|Back to login|Want to return|Need to change account|Log out/i);
+    try {
+      assertNoFooter();
+      await f.enter('123456');
+      assert.match(f.text(), /Confirm your PIN/);
+      assertNoFooter();
+      await f.enter('123456');
+      assertNoFooter();
+      assert.ok(f.text().includes(busyMessage));
+      assert.equal(f.tree.root.findAllByType('Spinner').length, 1);
+      assert.ok(f.tree.root.findAllByType('Button').filter(node => /^[0-9]$/.test(node.props.accessibilityLabel || '')).every(node => node.props.disabled));
+      await act(async () => { finish(); await saving; });
+      assertNoFooter();
+    } finally { finish(); await f.close(); }
+  }
+});
+
+test('PIN login retains normal Log out even while checking, without the taking-too-long message or cancel-login link', async () => {
+  let finish;
+  let exits = 0;
+  const checking = new Promise(resolve => { finish = resolve; });
+  const f = await fixture({ mode: 'unlock', busyMessage: 'Checking your PIN…',
+    onSubmit: () => checking, onExit: () => { exits++; } });
+  try {
+    await f.enterNative('123456');
+    assert.match(f.text(), /Checking your PIN/);
+    assert.match(f.text(), /Log out/);
+    assert.doesNotMatch(f.text(), /Taking too long|Cancel and return to login|Back to login/i);
+    const logout = f.tree.root.findAllByType('Button').find(node => node.findAllByType('Text').some(text => text.props.children === 'Log out'));
+    assert.ok(logout);
+    await act(() => logout.props.onPress());
+    assert.equal(exits, 1);
+    await act(async () => { finish(); await checking; });
+  } finally { finish(); await f.close(); }
 });

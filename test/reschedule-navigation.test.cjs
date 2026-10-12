@@ -41,6 +41,7 @@ function runtime() {
   const context = {
     screen: 'schedule', loading: false, rescheduleTarget: null, scheduleHistoryOpen: false,
     session: { uid: 'patient-1' },
+    patientDrafts: { remove: async () => {} },
     data: { appointments: [{ ...pendingAppointment }], notifications: [] },
     appointmentForm: { date: '2026-10-20', time: '14:00', serviceName: 'Urinalysis', serviceIds: ['urinalysis'], notes: 'Keep this draft' },
     clinicDate: () => '2026-10-02', isBookingDate: dateExports.isBookingDate,
@@ -65,11 +66,11 @@ function runtime() {
     isStaleAppointmentError: error => error.code === 'APPOINTMENT_NOT_FOUND',
     showError(error) { errors.push(error); },
   };
-  for (const name of ['setProfileDetailsOpen', 'setRecordsFormOpen', 'setOpenLatestRecordForEdit']) {
+  for (const name of ['setProfileDetailsOpen', 'setRecordsFormOpen', 'setOpenLatestRecordForEdit', 'setRecordsResumeStep', 'setBookingResumeStep']) {
     context[name] = () => {};
   }
   for (const name of ['assistantPrivacyReturnRef', 'previousScreenRef', 'medicalHistoryReturnRef',
-    'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef', 'scheduleNotificationReturnRef']) {
+    'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef', 'scheduleNotificationReturnRef', 'recordsStepRef', 'bookingStepRef']) {
     context[name] = { current: null };
   }
   evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'closeNotificationScreen',
@@ -276,6 +277,7 @@ function componentRuntime(dimensions = { height: 800, fontScale: 1 }) {
   };
   const imports = {
     react: hooks,
+    '../lib/usePatientDraft': { usePatientDraft(uid, form, initial) { return hooks.useState(initial); } },
     'react-native': {
       View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator',
       StyleSheet: { create: value => value }, useWindowDimensions: () => dimensions,

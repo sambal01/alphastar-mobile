@@ -48,17 +48,30 @@ private object AlphastarPasswordMask {
 
   private fun applyTo(view: android.view.View): Boolean {
     var changed = false
-    if (view is android.widget.EditText &&
-        view.getTag(com.facebook.react.R.id.view_tag_native_id) == "alphastar-password" &&
-        view.transformationMethod is android.text.method.PasswordTransformationMethod &&
-        view.transformationMethod !== mask) {
-      val start = view.selectionStart
-      val end = view.selectionEnd
-      view.transformationMethod = mask
-      if (start >= 0 && end >= 0) {
-        view.setSelection(start.coerceAtMost(view.length()), end.coerceAtMost(view.length()))
+    if (view is android.widget.EditText) {
+      val nativeId = view.getTag(com.facebook.react.R.id.view_tag_native_id)
+      val inputVariation = view.inputType and android.text.InputType.TYPE_MASK_VARIATION
+      val isPasswordInput = inputVariation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+        inputVariation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+      val isVisiblePasswordInput =
+        nativeId == "alphastar-password-visible" ||
+          inputVariation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+
+      // The custom PasswordTransformationMethod can survive a secureTextEntry
+      // toggle on some Android keyboards. Remove our own mask before showing
+      // text, even if React Native has not updated the nativeID tag yet.
+      if (view.transformationMethod === mask && isVisiblePasswordInput) {
+        replaceTransformation(view, null)
+        changed = true
+      } else if (
+        nativeId == "alphastar-password" &&
+          isPasswordInput &&
+          view.transformationMethod is android.text.method.PasswordTransformationMethod &&
+          view.transformationMethod !== mask
+      ) {
+        replaceTransformation(view, mask)
+        changed = true
       }
-      changed = true
     }
     if (view is android.view.ViewGroup) {
       for (index in 0 until view.childCount) {
@@ -66,5 +79,17 @@ private object AlphastarPasswordMask {
       }
     }
     return changed
+  }
+
+  private fun replaceTransformation(
+    view: android.widget.EditText,
+    transformation: android.text.method.TransformationMethod?,
+  ) {
+    val start = view.selectionStart
+    val end = view.selectionEnd
+    view.transformationMethod = transformation
+    if (start >= 0 && end >= 0) {
+      view.setSelection(start.coerceAtMost(view.length()), end.coerceAtMost(view.length()))
+    }
   }
 }

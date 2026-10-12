@@ -8,6 +8,7 @@ import { typography } from "../theme/typography";
 import BookingDatePicker from "./BookingDatePicker";
 import ServiceTimeSlots from "./ServiceTimeSlots";
 import AppIcon from "./AppIcon";
+import { usePatientDraft } from "../lib/usePatientDraft";
 
 type Props = {
   session: Session;
@@ -22,12 +23,14 @@ export default function RescheduleAppointment({ session, appointment, appointmen
   const { height, fontScale } = useWindowDimensions();
   const inlineActions = height < 640 || fontScale > 1.3;
   // This draft belongs only to the appointment being rescheduled.
-  const [date, setDate] = useState(() => {
+  const [draft, setDraft] = usePatientDraft(session.uid, `reschedule.${appointment.id}`, () => {
     const scheduled = new Date(appointment.scheduledAt || "");
     const originalDate = Number.isFinite(scheduled.getTime()) ? clinicDate(scheduled) : clinicDate();
-    return originalDate < clinicDate() ? clinicDate() : originalDate;
+    return { date: originalDate < clinicDate() ? clinicDate() : originalDate, time: "" };
   });
-  const [time, setTime] = useState("");
+  const { date, time } = draft;
+  const setDate = (date: string) => setDraft(current => ({ ...current, date }));
+  const setTime = (time: string) => setDraft(current => ({ ...current, time }));
   const [slotValid, setSlotValid] = useState(false);
   const submitting = useRef(false);
   const serviceName = appointment.serviceName || "";

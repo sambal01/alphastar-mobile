@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, TextInput, type KeyboardEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from "react-native";
 
 /** Move only obscured fields, preserving the patient's scroll position otherwise. */
@@ -21,6 +21,12 @@ export function keyboardScrollTarget({ scrollY, viewportTop, viewportHeight, inp
   return Math.max(0, scrollY + delta);
 }
 
+/** Reserve only the keyboard area still overlapping this particular viewport. */
+export function keyboardOverlapInset(viewportTop: number, viewportHeight: number, keyboardTop?: number) {
+  if (keyboardTop === undefined || !Number.isFinite(keyboardTop) || viewportHeight <= 0) return 0;
+  return Math.max(0, Math.min(viewportHeight, viewportTop + viewportHeight - keyboardTop));
+}
+
 export function useKeyboardFormScroll(resetKey: string) {
   const scrollRef = useRef<ScrollView | null>(null);
   const focusedInput = useRef<TextInput | null>(null);
@@ -28,6 +34,7 @@ export function useKeyboardFormScroll(resetKey: string) {
   const keyboardTop = useRef<number | undefined>(undefined);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generation = useRef(0);
+  const [bottomInset, setBottomInset] = useState(0);
 
   const cancelPending = useCallback(() => {
     generation.current += 1;
@@ -47,6 +54,10 @@ export function useKeyboardFormScroll(resetKey: string) {
       const isCurrent = () => generation.current === request && focusedInput.current === input && input.isFocused();
       scroll.getNativeScrollRef()?.measureInWindow((_x, viewportTop, _width, viewportHeight) => {
         if (!isCurrent() || viewportHeight <= 0) return;
+        // adjustResize is not enough when an edge-to-edge window is overlaid.
+        // Adding only the measured overlap also avoids double keyboard padding
+        // when Android (or KeyboardAvoidingView on iOS) already resized us.
+        setBottomInset(keyboardOverlapInset(viewportTop, viewportHeight, keyboardTop.current));
         input.measureInWindow((_inputX, inputTop, _inputWidth, inputHeight) => {
           if (!isCurrent() || inputHeight <= 0) return;
           const nextY = keyboardScrollTarget({
@@ -60,6 +71,9 @@ export function useKeyboardFormScroll(resetKey: string) {
   }, [cancelPending]);
 
   const focusInput = useCallback((input: TextInput | null) => {
+    // A form may mount or receive focus while the keyboard is already open.
+    const metrics = Keyboard.metrics?.();
+    if (metrics) keyboardTop.current = metrics.screenY;
     focusedInput.current = input;
     keepFocusedVisible();
   }, [keepFocusedVisible]);
@@ -89,6 +103,7 @@ export function useKeyboardFormScroll(resetKey: string) {
     };
     const hide = () => {
       keyboardTop.current = undefined;
+      setBottomInset(0);
       cancelPending();
     };
     const subscriptions = [
@@ -106,12 +121,19 @@ export function useKeyboardFormScroll(resetKey: string) {
 
   useEffect(() => {
     focusedInput.current = null;
+    setBottomInset(0);
     cancelPending();
   }, [resetKey, cancelPending]);
+
+  // The first scroll can be clamped at the old content end. Retry only after
+  // React has committed the extra space, so the last field can move far enough.
+  useEffect(() => {
+    keepFocusedVisible();
+  }, [bottomInset, keepFocusedVisible]);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrollY.current = event.nativeEvent.contentOffset.y;
   }, []);
 
-  return { scrollRef, focusInput, blurInput, keepFocusedVisible, onScroll, onFocus, onBlur };
+  return { scrollRef, bottomInset, focusInput, blurInput, keepFocusedVisible, onScroll, onFocus, onBlur };
 }

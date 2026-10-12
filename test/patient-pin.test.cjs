@@ -115,9 +115,10 @@ test('integration gates private UI, fresh login, restore, signup and PIN recover
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const pinRender = app.indexOf('if (pinGate) {');
   assert.ok(pinRender < app.indexOf('const assistantPrivacyReturn ='));
-  assert.match(app, /pinRecoveryUidRef\.current === nextSession\.uid/);
-  assert.match(app, /await patientPin\.verify\(gate\.session\.uid, pin\)/);
-  assert.match(app, /await patientPin\.set\(created\.uid, pin\)/);
+  assert.match(app, /kind: "pinRecovery"/);
+  assert.match(app, /await accountPinAccess\.unlock\(gate\.session, pin\)/);
+  assert.match(app, /await accountPinAccess\.enroll\(created, pin\)/);
+  assert.match(app, /await accountPinAccess\.recover\(created, pin, pinResetTokenRef\.current\)/);
   assert.match(app, /showPinGate\(\{ kind: "emailSignup", email: signupForm\.email\.trim\(\), registrationToken: verification\.registrationToken/);
   assert.match(app, /showPinGate\(\{ kind: "googleSignup"/);
   assert.match(app, /kind: "unlock", email: savedSession\.email, session: savedSession/);

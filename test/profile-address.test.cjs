@@ -96,9 +96,15 @@ function componentRuntime(profile = completeProfile) {
   const requirements = find(appAst, node => ts.isVariableDeclaration(node) && node.name.getText(appAst) === 'homeAddressRequirements');
   const context = {
     React, ...hooks, ...address,
+    usePatientDraft(uid, form, initial) {
+      const [value, setter] = hooks.useState(initial);
+      return [value, setter, (next, expected) => setter(current => !expected || current === expected ? next : current), true];
+    },
     View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', AppIcon: 'AppIcon',
     Field: 'Field', ProfileLocationField: 'ProfileLocationField', PrimaryButton: 'PrimaryButton',
     styles: {}, setTimeout: () => 0, clearTimeout() {},
+    Keyboard: { dismiss() {} },
+    BackHandler: { addEventListener: () => ({ remove() {} }) },
     getPhilippineProvinces: () => request('provinces'),
     getCitiesAndMunicipalities: parent => request('cities', parent),
     getBarangays: parent => request('barangays', parent),
@@ -308,6 +314,38 @@ test('known ZIP keeps its value and remains editable without the suggestion expl
   assert.doesNotMatch(text, /Suggested ZIP|You can correct it if your postal area/);
   r.field('ZIP code').onChangeText('1999');
   assert.equal(r.field('ZIP code').value, '1999');
+});
+
+test('Profile Details removes the generic ZIP suggestion paragraph without leaving a blank hint', () => {
+  assert.doesNotMatch(namedFunction(appAst, 'ProfileDetailsForm'), /Select your province and city for a ZIP suggestion|If none is available, enter the 4-digit ZIP/);
+  for (const override of [
+    { province: '', provinceCode: '', city: '', cityCode: '', barangay: '', barangayCode: '', zipCode: '' },
+    { province: 'Fixture province', city: 'Fixture city', zipCode: '' },
+    { province: 'Fixture province', city: 'Fixture city', zipCode: '1234' },
+  ]) {
+    const r = componentRuntime({ ...completeProfile, ...override });
+    const text = r.render().filter(node => node.type === 'Text').map(node => node.props.children).join(' ');
+    assert.doesNotMatch(text, /ZIP suggestion|If none is available|several postal areas/);
+    const zip = r.field('ZIP code');
+    assert.equal(zip.keyboardType, 'number-pad'); assert.equal(zip.maxLength, 4);
+    assert.equal(zip.placeholder, '4-digit postal code');
+    assert.equal(zip.value, override.zipCode);
+    zip.onChangeText('12a34');
+    assert.equal(r.field('ZIP code').value, '1234');
+    assert.equal(r.field('ZIP code').error, undefined);
+    r.field('ZIP code').onChangeText('12');
+    assert.equal(r.field('ZIP code').error, 'Enter a valid 4-digit ZIP code.');
+  }
+});
+
+test('removing the generic ZIP paragraph preserves the warning for an ambiguous postal area', () => {
+  const profile = { ...completeProfile, city: antipolo.name, cityCode: antipolo.code, barangay: '', barangayCode: '', village: 'Fixture village', zipCode: '' };
+  assert.equal(address.resolvePhilippinePostalCode(profile).scope, 'ambiguous');
+  const r = componentRuntime(profile);
+  const text = r.render().filter(node => node.type === 'Text').map(node => node.props.children).join(' ');
+  assert.match(text, /This city has several postal areas/);
+  assert.doesNotMatch(text, /Select your province and city for a ZIP suggestion/);
+  assert.equal(r.field('ZIP code').value, '', 'Do not choose an inaccurate ZIP automatically');
 });
 
 test('saving establishes the new baseline and prevents repeat saves or rapid double taps', async () => {

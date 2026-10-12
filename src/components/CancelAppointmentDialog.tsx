@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { PatientModal as Modal } from "./PatientPrivacyBoundary";
 import { cardSurface, colors } from "../theme/layout";
 import { typography } from "../theme/typography";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";

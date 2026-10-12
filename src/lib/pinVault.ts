@@ -14,6 +14,10 @@ export function pinNeedsLock(lastActivity: number, now: number) {
   return now < lastActivity || now - lastActivity >= PIN_IDLE_MS;
 }
 
+export function shouldRequirePinOnResume(lastActivity: number | null, now: number) {
+  return typeof lastActivity !== "number" || !Number.isSafeInteger(lastActivity) || pinNeedsLock(lastActivity, now);
+}
+
 export function createPinVault(deps: Dependencies) {
   const now = deps.now || Date.now;
   // Serialize checks so rapid taps cannot race the persisted attempt counter.
@@ -54,7 +58,7 @@ export function createPinVault(deps: Dependencies) {
     verify(uid: string, pin: string) {
       return serialized(async () => {
         const record = await read(uid);
-        if (!record) throw new Error("Please use Forgot PIN to sign in again and create your PIN.");
+        if (!record) throw new Error("Your saved PIN is missing on this device. Use Forgot PIN to verify your email and restore PIN access.");
         if (record.failures >= 10) throw new Error("Too many incorrect attempts. Use Forgot PIN to sign in again.");
         if (record.blockedUntil > now()) {
           throw new Error(`Please wait ${Math.ceil((record.blockedUntil - now()) / 1000)} seconds before trying again.`);
