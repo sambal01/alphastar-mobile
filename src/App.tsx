@@ -175,8 +175,10 @@ const helpCardWidth = Math.round(clamp(homeCardWidth * 0.58, 180, 270));
 const tawkNavSize = 54;
 const tawkNavSideInset = 16;
 const tawkHeaderHeight = 44;
-const tawkBubbleSideInset = 16;
-const tawkBubbleWidth = Math.round(Math.min(325, SCREEN.width - tawkBubbleSideInset * 2));
+const tawkBubbleSideInset = 12;
+const tawkBubbleMaxWidth = 380;
+const tawkBubbleMaxHeight = 520;
+const tawkBubbleWidth = Math.round(Math.max(0, Math.min(tawkBubbleMaxWidth, SCREEN.width - tawkBubbleSideInset * 2)));
 const homeHeaderLogoWidth = Math.round(clamp(homeCardWidth * 0.56, 162, 240));
 const homeHeaderLogoHeight = Math.round(homeHeaderLogoWidth / 4.25);
 const homeHeaderButtonSize = Math.round(clamp(SCREEN.width * 0.13, 44, 54));
@@ -1263,11 +1265,12 @@ export default function App() {
     Math.max(1, SCREEN.height - insets.top - bottomNavHeight),
   );
   const contentBottomPadding = bottomNavHeight + hsy(36);
-  const tawkAvailableHeight = Math.max(0, (tawkModalViewportHeight || viewportHeight) - insets.top - bottomNavHeight - 12);
+  const tawkBubbleIdleBottom = bottomNavHeight + hsy(24);
+  const tawkAvailableHeight = Math.max(0, (tawkModalViewportHeight || viewportHeight) - insets.top - tawkBubbleIdleBottom - 12);
   // Android uses adjustResize, so track the reduced app window while the keyboard is open.
   const fullChatAvailableHeight = Math.max(294, viewportHeight - insets.top - insets.bottom);
   const tawkBubbleHeight = Math.round(
-    Math.min(392, tawkAvailableHeight),
+    Math.min(tawkBubbleMaxHeight, tawkAvailableHeight),
   );
   const tawkBubbleKeyboardOpen = keyboardVisible && keyboardHeight > 0;
   const tawkBubbleKeyboardInset = tawkBubbleKeyboardOpen
@@ -1286,7 +1289,7 @@ export default function App() {
     : tawkBubbleHeight;
   const tawkBubblePanelBottom = tawkBubbleKeyboardOpen
     ? tawkBubbleKeyboardInset + hsy(12)
-    : bottomNavHeight + hsy(24);
+    : tawkBubbleIdleBottom;
   const humanSupportPanelLayout = supportChatLayout({
     viewportWidth: tawkModalViewportWidth || viewportWidth,
     viewportHeight: tawkModalViewportHeight,
@@ -4723,7 +4726,7 @@ export default function App() {
                   {
                     bottom: tawkBubblePanelBottom,
                     height: tawkBubblePanelHeight,
-                    width: Math.max(0, Math.min(325, (tawkModalViewportWidth || viewportWidth) - tawkBubbleSideInset * 2)),
+                    width: Math.max(0, Math.min(tawkBubbleMaxWidth, (tawkModalViewportWidth || viewportWidth) - tawkBubbleSideInset * 2)),
                     opacity: tawkBubbleProgress,
                     transform: [
                       { translateY: tawkBubbleTranslateY },
@@ -4736,7 +4739,7 @@ export default function App() {
                   key={session.uid}
                   activeQueue={activeQueue}
                   appointments={data?.appointments || []}
-                  chatHeight={Math.max(0, tawkBubblePanelHeight - tawkHeaderHeight)}
+                  chatHeight={Math.max(0, tawkBubblePanelHeight - tawkHeaderHeight - 2)}
                   compact
                   initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
                   onBack={closeTawkAssistant}

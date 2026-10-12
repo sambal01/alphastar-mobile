@@ -124,7 +124,7 @@ test('topic buttons use website teal/white styling, remain 44px tappable, and sh
 
 test('message column and action card fit the compact popup on small phones and tablets', () => {
   for (const viewportWidth of [280, 320, 360, 390, 414, 768, 1024]) {
-    const popup = Math.min(325, viewportWidth - 32), inner = popup - 2 - 20;
+    const popup = Math.min(380, viewportWidth - 24), inner = popup - 2 - 20;
     const botContent = inner - styles.assistantBotMessageWrap.paddingLeft;
     const buttons = botContent - styles.assistantActionWrap.padding * 2 - 2;
     assert.ok(buttons >= 120, `${viewportWidth}: topic label has usable width`);
