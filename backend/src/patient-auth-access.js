@@ -105,6 +105,7 @@ async function verifyPatientSignInAccess({ uid, email, idToken, authProviderId }
   if (inactive(authUser) || inactive(user) || inactive(local.users?.[uid])) {
     throw accessError("This patient account is inactive. Please contact the clinic for help.", 403, "PATIENT_INACTIVE");
   }
+  if (options.assertAuthenticatorAccess) await options.assertAuthenticatorAccess(decoded);
   return { user };
 }
 

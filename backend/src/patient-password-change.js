@@ -69,7 +69,7 @@ function registerPatientPasswordChangeRoutes(app, {
       // Verification consumes the code synchronously before the asynchronous
       // mutation, so parallel requests cannot reuse it or change another UID.
       let updated;
-      try { updated = await updatePassword(fresh.idToken, body.password); }
+      try { updated = await updatePassword(fresh.idToken, body.password, account); }
       catch (cause) {
         if (cause.status) throw cause;
         // Firebase may have committed before its response was interrupted.

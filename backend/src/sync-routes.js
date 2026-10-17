@@ -41,6 +41,10 @@ function registerSyncRoutes(app, options) {
     try { decoded = await getAuth(firebaseApp).verifyIdToken(token, true); }
     catch { throw new SyncError("Your session expired. Sign in again.", 401, "SYNC_UNAUTHENTICATED"); }
     if (!decoded.uid || /[.#$\[\]/]/.test(decoded.uid) || !Number.isFinite(decoded.exp) || now() >= decoded.exp * 1000) throw new SyncError("Your session expired. Sign in again.", 401, "SYNC_UNAUTHENTICATED");
+    if (options.assertAuthenticatorAccess) {
+      try { await options.assertAuthenticatorAccess(decoded); }
+      catch (cause) { throw new SyncError("Sign in again to verify your account security.", cause.status === 401 ? 401 : 503, cause.status === 401 ? "SYNC_UNAUTHENTICATED" : "SYNC_UNAVAILABLE"); }
+    }
     const database = getDatabase(firebaseApp);
     const [userSnap, staffSnap] = await Promise.all([database.ref(`users/${decoded.uid}`).get(), database.ref(`staff/${decoded.uid}`).get()]);
     const user = userSnap.val();

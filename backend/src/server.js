@@ -11,6 +11,9 @@ const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
 const { registerPatientPasswordChangeRoutes } = require("./patient-password-change");
+const { createPatientAuthenticator, writePatientAuthenticatorPolicy } = require("./patient-authenticator");
+const { registerPatientAuthenticatorRoutes } = require("./patient-authenticator-routes");
+const { createPatientAuthenticatorAccess } = require("./patient-authenticator-access");
 const { createPatientAccountMirror } = require("./patient-account-mirror");
 const { registrationPhoneError } = require("./registration-phone");
 const { patientProviderId, providerRegistryKey, legacyRegistryKey, providerCollections, providerEmail,
@@ -18,6 +21,7 @@ const { patientProviderId, providerRegistryKey, legacyRegistryKey, providerColle
 const { applicationDefault, cert, getApp, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
+const { getFirestore } = require("firebase-admin/firestore");
 const nodemailer = require("nodemailer");
 const { emailProvider, brevoConfig, brevoReady, emailUnavailableError, sendMailViaBrevo } = require("./email-delivery");
 
@@ -3024,7 +3028,7 @@ async function registeredDatabaseAccount(email, audience = "patient", options = 
   return (await adminDatabaseAccount(email, audience, options)) || localAccount;
 }
 
-function verifyPatientLogin(result) {
+function verifyPatientLogin(result, firstFactorOnly = false) {
   return verifyPatientSignInAccess({
     authProviderId: separatePatientProviders ? (result.authProviderId || "password") : undefined,
     email: normalizeEmail(result.email),
@@ -3037,7 +3041,36 @@ function verifyPatientLogin(result) {
     getFirebaseApp: firebaseAdminApp,
     getVerifiedGoogleEmail: readVerifiedGoogleEmail,
     readStore,
+    assertAuthenticatorAccess: firstFactorOnly ? undefined : decoded => patientAuthenticator.assertAccess(decoded),
   });
+}
+
+const patientAuthenticator = createPatientAuthenticator({
+  enabled: process.env.PATIENT_AUTHENTICATOR_ENABLED === "true",
+  encryptionKey: process.env.PATIENT_AUTHENTICATOR_KEY,
+  getDatabase: () => {
+    const instance = firebaseAdminApp();
+    if (!instance || !firebaseDatabaseUrl) throw Object.assign(new Error("Security settings are temporarily unavailable."), { status: 503 });
+    return getDatabase(instance);
+  },
+  writePolicy: (uid, policy) => writePatientAuthenticatorPolicy(getFirestore(firebaseAdminApp()), uid, policy),
+});
+
+async function issuePatientAuthenticatorSession(account, revision) {
+  const instance = firebaseAdminApp();
+  const row = await patientAuthenticator.read(account.uid);
+  if (!row.enabled || row.transition || row.revision !== revision || row.provider !== account.authProviderId) {
+    throw Object.assign(new Error("Your security settings changed. Sign in again."), { status: 401 });
+  }
+  // Additional claims belong ONLY to this verified session, never to the
+  // Firebase user's permanent customClaims (which reach first-factor tokens).
+  const token = await getAuth(instance).createCustomToken(account.uid, {
+    alphastarMfaRevision: revision, alphastarMfaProvider: account.authProviderId,
+  });
+  const result = await firebaseRequest("accounts:signInWithCustomToken", { token, returnSecureToken: true });
+  await verifyPatientLogin({ ...result, localId: account.uid, email: account.email, authProviderId: account.authProviderId });
+  return { uid: account.uid, email: account.email, authProviderId: account.authProviderId,
+    idToken: result.idToken, refreshToken: result.refreshToken };
 }
 
 const accountPatientPins = createPatientAccountPin({
@@ -3050,7 +3083,7 @@ const accountPatientPins = createPatientAccountPin({
   },
 });
 
-async function authenticatePatientAccount(req) {
+async function authenticatePatientAccount(req, firstFactorOnly = false) {
     const idToken = String(req.headers.authorization || "").match(/^Bearer (\S+)$/i)?.[1];
     const instance = firebaseAdminApp();
     if (!idToken || !instance) throw Object.assign(new Error("Please sign in again."), { status: 401 });
@@ -3066,9 +3099,51 @@ async function authenticatePatientAccount(req) {
       throw Object.assign(new Error("Use this account's original sign-in method."), { status: 403 });
     }
     const email = providerEmail(user, provider) || (provider === "google.com" ? await readVerifiedGoogleEmail(decoded.uid, user) : "");
-    await verifyPatientLogin({ localId: decoded.uid, email, idToken, authProviderId: provider });
-    return { uid: decoded.uid, email, authProviderId: provider, authTime: decoded.auth_time, user };
+    await verifyPatientLogin({ localId: decoded.uid, email, idToken, authProviderId: provider }, firstFactorOnly);
+    return { uid: decoded.uid, email, authProviderId: provider, authTime: decoded.auth_time, user, decoded, idToken };
 }
+
+registerPatientAuthenticatorRoutes(app, {
+  service: patientAuthenticator,
+  authenticate: req => authenticatePatientAccount(req, true),
+  reauthenticate: async (account, body) => {
+    assertLoginAllowed(readStore(), account.email, "patient");
+    let result;
+    try {
+      if (account.authProviderId === "google.com") {
+        if (typeof body.googleIdToken !== "string" || !body.googleIdToken || body.googleIdToken.length > 12000) {
+          throw Object.assign(new Error("Confirm your Google account to continue."), { status: 400 });
+        }
+        result = await firebaseSignInWithGoogleIdToken(body.googleIdToken);
+      } else {
+        if (typeof body.currentPassword !== "string" || !body.currentPassword || body.currentPassword.length > 128) {
+          throw Object.assign(new Error("Enter your current password to continue."), { status: 400 });
+        }
+        result = await firebaseSignInWithPassword(account.email, body.currentPassword);
+      }
+    } catch (cause) {
+      if (isFirebaseInvalidCredentials(cause)) {
+        recordLoginFailure(account.email, "patient");
+        throw Object.assign(new Error("Your current password is incorrect."), { status: 400 });
+      }
+      throw cause;
+    }
+    if (String(result.localId) !== account.uid) throw Object.assign(new Error("Choose the same patient account. No settings were changed."), { status: 403 });
+    await verifyPatientLogin({ ...result, email: account.email, authProviderId: account.authProviderId }, true);
+    clearLoginFailures(account.email, "patient");
+    return result;
+  },
+  issueSession: issuePatientAuthenticatorSession,
+  verifyFirstFactor: async result => {
+    await verifyPatientLogin({ ...result, localId: result.uid }, true);
+    return { uid: result.uid, email: result.email, authProviderId: result.authProviderId };
+  },
+});
+
+// Enforce MFA on every bearer-authenticated backend path, including endpoints
+// that use Admin SDK access and therefore bypass Firebase client rules.
+const patientAuthenticatorAccess = createPatientAuthenticatorAccess({ getFirebaseApp: firebaseAdminApp, getAuth, getDatabase });
+app.use("/api", patientAuthenticatorAccess.middleware);
 
 registerPatientAccountPinRoutes(app, {
   pins: accountPatientPins,
@@ -3091,7 +3166,14 @@ registerPatientPasswordChangeRoutes(app, {
       });
     }
   },
-  updatePassword: (idToken, password) => firebaseRequest("accounts:update", { idToken, password, returnSecureToken: true }),
+  updatePassword: async (idToken, password, account) => {
+    const result = await firebaseRequest("accounts:update", { idToken, password, returnSecureToken: true });
+    const policy = await patientAuthenticator.read(result.localId);
+    if (!policy.enabled) return result;
+    await patientAuthenticator.assertAccess(account.decoded);
+    const proof = await issuePatientAuthenticatorSession({ uid: result.localId, email: result.email, authProviderId: "password" }, policy.revision);
+    return { ...result, idToken: proof.idToken, refreshToken: proof.refreshToken };
+  },
   createChallenge, verifyChallenge, forgetChallenge, isStrongPassword, passwordRulesMessage, maskEmail, resendDelaySeconds,
   sendEmail: async (account, challenge) => {
     if (!emailReady()) throw Object.assign(new Error("Verification email is unavailable. Please contact the clinic."), { status: 503 });
@@ -3293,6 +3375,13 @@ async function createFirebaseCustomToken(uid, claims = {}) {
   const appInstance = firebaseAdminApp();
   if (!appInstance || !uid) return "";
 
+  const policy = await patientAuthenticator.read(String(uid));
+  if (policy.enabled || policy.transition) {
+    throw Object.assign(new Error("Sign in and complete authenticator verification before recovering your PIN."), {
+      status: 401, code: "PATIENT_AUTHENTICATOR_REQUIRED",
+    });
+  }
+
   return getAuth(appInstance).createCustomToken(String(uid), claims).catch((error) => {
     console.warn("Unable to create Firebase custom token.", error.message);
     return "";
@@ -3362,6 +3451,7 @@ async function patientActorFromRequest(req) {
   }
 
   const uid = String(decoded.uid || "").trim();
+  await patientAuthenticator.assertAccess(decoded);
   const user = uid ? (await getDatabase(appInstance).ref(`users/${uid}`).get()).val() : null;
   if (!uid || String(user?.role || "").toLowerCase() !== "patient" || user?.active === false || user?.disabled) {
     const error = new Error("Only an active patient account can submit this medical record.");
@@ -3539,6 +3629,10 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
       throw error;
     }
 
+    await verifyPatientLogin({ ...result, email, authProviderId: "google.com" }, true);
+    const challenge = await patientAuthenticator.challenge({ uid, email, authProviderId: "google.com" }, { ...result, email });
+    res.set("Cache-Control", "no-store");
+    if (challenge) return res.json(challenge);
     const access = await verifyPatientLogin({ ...result, email, authProviderId: "google.com" });
     const confirmedOrphanUids = [];
     const [patientAccount, remoteProfile] = await Promise.all([
@@ -3749,6 +3843,10 @@ app.post("/api/auth/login", async (req, res) => {
 
     const result = await firebaseSignInWithPassword(email, password);
     if (audience === "patient") {
+      await verifyPatientLogin({ ...result, email: result.email || email }, true);
+      const challenge = await patientAuthenticator.challenge({ uid: result.localId, email: result.email || email, authProviderId: "password" }, { ...result, email: result.email || email });
+      res.set("Cache-Control", "no-store");
+      if (challenge) return res.json(challenge);
       await verifyPatientLogin({ ...result, email: result.email || email });
 
       // Repair missing registration fields, never replace a Firebase record
@@ -4052,21 +4150,25 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
       throw error;
     }
 
-    // Email verification authorizes a one-use, account/provider-bound reset.
-    const customToken = await createFirebaseCustomToken(user.uid);
-    if (!customToken) {
-      const error = new Error("PIN recovery is temporarily unavailable. Please try again shortly.");
-      error.status = 503;
-      throw error;
+    // Email may reset a PIN, but cannot bypass an enabled authenticator.
+    const policy = await patientAuthenticator.read(user.uid);
+    let session, reuseSession = false;
+    if (policy.enabled || policy.transition) {
+      const verified = await authenticatePatientAccount(req);
+      if (verified.uid !== user.uid || verified.authProviderId !== provider) {
+        throw Object.assign(new Error("Sign in and verify the authenticator for this patient account first."), { status: 401, code: "PATIENT_AUTHENTICATOR_REQUIRED" });
+      }
+      session = { idToken: verified.idToken, localId: user.uid, email: verified.email };
+      reuseSession = true;
+    } else {
+      const customToken = await createFirebaseCustomToken(user.uid);
+      if (!customToken) throw Object.assign(new Error("PIN recovery is temporarily unavailable. Please try again shortly."), { status: 503 });
+      session = await firebaseRequest("accounts:signInWithCustomToken", { returnSecureToken: true, token: customToken });
     }
-    const session = await firebaseRequest("accounts:signInWithCustomToken", {
-      returnSecureToken: true,
-      token: customToken,
-    });
     // Custom-token exchange returns tokens, not localId/email. Bind the
     // session to the OTP's account; verifyPatientLogin below verifies the
     // signed ID token's UID, revocation, provider and patient access.
-    if ((session.localId && String(session.localId) !== user.uid) || !session.idToken || !session.refreshToken) {
+    if ((session.localId && String(session.localId) !== user.uid) || !session.idToken || (!reuseSession && !session.refreshToken)) {
       const error = new Error("Unable to finish account verification. Please request a new code.");
       error.status = 401;
       throw error;
@@ -4101,6 +4203,7 @@ app.post("/api/patient-auth/pin-reset/otp/verify", async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json({
       ...(pinResetToken ? { pinResetToken } : {}),
+      ...(reuseSession ? { reuseSession: true } : {}),
       ...(separatePatientProviders ? { authProviderId: provider } : {}),
       email: normalizeEmail(session.email || email),
       idToken: session.idToken,
@@ -4605,7 +4708,7 @@ void bookingRoutes.processDueAppointments().catch((error) => {
   console.error("Initial appointment reminder/expiry check failed:", error.message || error);
 });
 registerQueueRoutes(app, { getFirebaseApp: firebaseAdminApp });
-registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp });
+registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });
 
 app.post("/api/staff/appointments", async (req, res) => {
   const actor = actorFromRequest(req);

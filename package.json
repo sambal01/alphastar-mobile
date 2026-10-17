@@ -11,6 +11,7 @@
     "@react-native-google-signin/google-signin": "^16.1.5",
     "expo": "~57.0.17",
     "expo-asset": "~57.0.18",
+    "expo-clipboard": "~57.0.2",
     "expo-crypto": "~57.0.3",
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.1",
@@ -23,6 +24,7 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
+    "react-native-qrcode-svg": "^6.3.26",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.2",
@@ -50,6 +52,9 @@
     "verify": "npm run backend:check && tsc --noEmit",
     "test:queue": "node --test test/live-queue.test.cjs backend/test/queue.test.js",
     "test:sync": "node --test test/patient-sync.test.cjs backend/test/sync.test.js"
+  },
+  "overrides": {
+    "xcode": { "uuid": "^11.1.1" }
   },
   "private": true
 }

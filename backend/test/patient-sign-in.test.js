@@ -302,6 +302,7 @@ async function requestRoute(route, config = {}) {
     app: { post: (_, value) => { handler = value; } },
     separatePatientProviders: false,
     requestBody: (req) => req.body,
+    patientAuthenticator: { challenge: async () => config.mfaRequired ? { mfaRequired: true, challengeToken: "synthetic-challenge", expiresIn: 300 } : null },
     normalizeEmail: (value) => String(value || "").trim().toLowerCase(),
     isValidEmail: (value) => value.includes("@"),
     sanitizePlainText: (value) => String(value || "").trim(),
@@ -378,7 +379,7 @@ async function requestRoute(route, config = {}) {
     console,
   };
   vm.runInNewContext(serverSource.slice(start, end), context);
-  const response = { statusCode: 200, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } };
+  const response = { statusCode: 200, set() { return this; }, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } };
   await handler({ headers: { authorization: `Bearer ${identity.idToken}` }, body: {
     googleIdToken: "test-google-token", email: identity.email, password: "test-password", audience: "patient",
     fullName: patient.fullName, phone: patient.phone,
@@ -503,6 +504,14 @@ test("existing Google patients can still sign in with their previously accepted 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.requiresProfile, false);
   assert.ok(writes.includes("local-patient"));
+});
+
+test("both primary login routes withhold sessions and account writes until an enabled authenticator challenge is completed", async () => {
+  for (const route of ["/api/auth/login", "/api/patient-auth/google/sign-in"]) {
+    const { response, writes } = await requestRoute(route, { mfaRequired: true });
+    assert.equal(response.statusCode, 200); assert.equal(response.body.mfaRequired, true);
+    assert.equal(response.body.idToken, undefined); assert.equal(response.body.refreshToken, undefined); assert.deepEqual(writes, []);
+  }
 });
 
 test("signup recovery cannot convert an existing remote-only staff account to patient", async () => {

@@ -42,6 +42,7 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
     getUser: async requested => requested === uid ? authUser : null,
     createCustomToken: async requested => `custom-token-${requested}`,
     verifyIdToken: async token => {
+      if (token === "mfa-approved-patient") return { uid, email, auth_time: authTime, firebase: { sign_in_provider: "custom" }, alphastarMfaRevision: "a".repeat(64), alphastarMfaProvider: "password" };
       if (token === "other-patient-id-token") return { uid: "other-patient", email, firebase: { sign_in_provider: "custom" } };
       if (token !== "patient-id-token") throw Object.assign(new Error("Expired"), { code: "auth/id-token-revoked" });
       return { uid, email, auth_time: authTime, firebase: { sign_in_provider: "custom" } };
@@ -120,9 +121,9 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
   });
   if (!server.listening) await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}`;
-  const post = async (step, body) => {
+  const post = async (step, body, token) => {
     const response = await fetch(`${base}/api/patient-auth/pin-reset/otp/${step}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
   };
@@ -203,5 +204,18 @@ test("patient PIN recovery emails an OTP and returns a patient session only afte
     assert.equal(rejected.body.pinResetToken, undefined, failure);
     assert.equal(rejected.body.idToken, undefined, failure);
     assert.equal(JSON.stringify(remote.patientAccountPins), pinsBeforeFailures, failure);
+  }
+
+  remote.patientAuthenticator = { [uid]: { version: 1, enabled: true, revision: "a".repeat(64), provider: "password", secret: "encrypted-test-placeholder", failures: 0, blockedUntil: 0 } };
+  for (const approved of [false, true]) {
+    const fixtureStore = JSON.parse(fs.readFileSync(dataFile, "utf8")); fixtureStore.authChallengeRequests = {}; fs.writeFileSync(dataFile, JSON.stringify(fixtureStore));
+    const retry = await post("send", { email });
+    const retryCode = sentMail.at(-1).text.match(/\b\d{6}\b/)[0];
+    const result = await post("verify", { email, authProviderId: "password", challengeToken: retry.body.challengeToken, code: retryCode }, approved ? "mfa-approved-patient" : undefined);
+    if (!approved) { assert.equal(result.status, 401); assert.equal(result.body.pinResetToken, undefined); }
+    else {
+      assert.equal(result.status, 200, JSON.stringify(result.body)); assert.equal(result.body.reuseSession, true);
+      assert.equal(result.body.idToken, "mfa-approved-patient"); assert.equal(result.body.refreshToken, undefined); assert.match(result.body.pinResetToken, /^[a-f0-9]{64}$/);
+    }
   }
 });
