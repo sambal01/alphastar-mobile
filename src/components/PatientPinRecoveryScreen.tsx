@@ -7,6 +7,7 @@ import PinRecoveryProgress from "./PinRecoveryProgress";
 import { requestPatientPinRecoveryCode, verifyPatientPinRecoveryCode, type Session, type PatientPinRecoverySession } from "../lib/api";
 
 type Props = {
+  session?: Session;
   patientUid?: string;
   authProviderId?: Session["authProviderId"];
   initialEmail: string;
@@ -25,7 +26,7 @@ function countdown(value: number) {
   return `${Math.floor(value / 60).toString().padStart(2, "0")}:${(value % 60).toString().padStart(2, "0")}`;
 }
 
-export default function PatientPinRecoveryScreen({ initialEmail, patientUid, authProviderId = "password", onBack, onVerified }: Props) {
+export default function PatientPinRecoveryScreen({ initialEmail, patientUid, authProviderId = "password", session, onBack, onVerified }: Props) {
   const { width, height } = useWindowDimensions();
   const compact = height < 700;
   const codeCellWidth = Math.min(40, (Math.min(width - 48, 420) - 45) / 6);
@@ -102,7 +103,7 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
     Keyboard.dismiss();
     let verifiedSession: Session | null = null;
     try {
-      verifiedSession = await verifyPatientPinRecoveryCode({ challengeToken, code, email, authProviderId, patientUid });
+      verifiedSession = await verifyPatientPinRecoveryCode({ challengeToken, code, email, authProviderId, patientUid, session });
     } catch (cause) {
       setCode("");
       inputRef.current?.focus();

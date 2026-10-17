@@ -34,6 +34,7 @@ function runtime(options = {}) {
     module,
     exports: module.exports,
     require: name => {
+      if (name === './firebase') return { googleSignInConfig: { webClientId: 'test-client' } };
       if (name === 'react-native') {
         return {
           Platform: { OS: options.platform || 'android' },

@@ -1,4 +1,5 @@
 import { Platform, TurboModuleRegistry } from "react-native";
+import { googleSignInConfig } from "./firebase";
 
 type GoogleSignInModule = typeof import("@react-native-google-signin/google-signin");
 
@@ -28,4 +29,18 @@ export function getNativeGoogleSignIn(): GoogleSignInModule | null {
   }
 
   return library;
+}
+
+export async function confirmGooglePatientCredential(): Promise<string> {
+  const module = getNativeGoogleSignIn();
+  if (!module || !googleSignInConfig.webClientId) throw new Error(googleSignInBuildRequiredMessage);
+  const { GoogleSignin } = module;
+  GoogleSignin.configure(googleSignInConfig);
+  if (Platform.OS === "android") await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  await GoogleSignin.signOut();
+  const response = await GoogleSignin.signIn();
+  if (response.type === "cancelled") throw new Error("Google confirmation was cancelled. No settings were changed.");
+  const token = response.data.idToken || (await GoogleSignin.getTokens()).idToken;
+  if (!token) throw new Error("Google could not confirm your account. Please try again.");
+  return token;
 }

@@ -9,18 +9,20 @@ import { patientPin } from "../lib/patientPin";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 import { cardSurface, colors, headerDividerShadow } from "../theme/layout";
 import { typography } from "../theme/typography";
+import AuthenticatorSettings, { type AuthenticatorChangeHandler } from "./AuthenticatorSettings";
 
-type Page = "menu" | "pin" | "password" | "passwordOtp";
+type Page = "menu" | "pin" | "password" | "passwordOtp" | "authenticator";
 type PinStep = "current" | "new" | "confirm";
 type Props = {
   session: Session;
+  onAuthenticatorChange?: AuthenticatorChangeHandler;
   onBack: () => void;
   onChangePassword: (current: string, next: string, confirm: string, verification: PatientPasswordChangeProof) => Promise<void>;
 };
 
 const countdown = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
-export default function SecuritySettings({ session, onBack, onChangePassword }: Props) {
+export default function SecuritySettings({ session, onBack, onChangePassword, onAuthenticatorChange }: Props) {
   const [page, setPage] = useState<Page>("menu");
   const [step, setStep] = useState<PinStep>("current");
   const [digits, setDigits] = useState("");
@@ -169,7 +171,7 @@ export default function SecuritySettings({ session, onBack, onChangePassword }: 
       </Pressable>
       <Text accessibilityRole="header" allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={s.headerTitle}>Security Settings</Text>
     </View>
-    {pinPage ? <ScrollView contentContainerStyle={[s.pinContent, { paddingBottom: Math.max(24, insets.bottom) }]} showsVerticalScrollIndicator={false}>
+    {page === "authenticator" && onAuthenticatorChange ? <AuthenticatorSettings session={session} onChange={onAuthenticatorChange} /> : pinPage ? <ScrollView contentContainerStyle={[s.pinContent, { paddingBottom: Math.max(24, insets.bottom) }]} showsVerticalScrollIndicator={false}>
       <View style={s.progress} accessibilityLabel={`Change PIN, step ${step === "current" ? 1 : step === "new" ? 2 : 3} of 3`}>
         <View style={[s.progressFill, { width: step === "current" ? "33.33%" : step === "new" ? "66.67%" : "100%" }]} />
       </View>
@@ -194,7 +196,7 @@ export default function SecuritySettings({ session, onBack, onChangePassword }: 
         onLayout={keyboard.keepFocusedVisible} onContentSizeChange={keyboard.keepFocusedVisible} keyboardShouldPersistTaps="handled"
         contentContainerStyle={[s.content, { paddingBottom: Math.max(24, insets.bottom) + keyboard.bottomInset }]}>
         {page === "menu" ? <View style={s.menuCard}>
-          {[{ label: "Change PIN", page: "pin" as Page }, ...(passwordAccount ? [{ label: "Change password", page: "password" as Page }] : [])].map((item, index, items) => <Pressable key={item.page} accessibilityRole="button" onPress={() => open(item.page)} style={({ pressed }) => [s.menuRow, index < items.length - 1 && s.divider, pressed && s.rowPressed]}>
+          {[{ label: "Change PIN", page: "pin" as Page }, ...(passwordAccount ? [{ label: "Change password", page: "password" as Page }] : []), ...(onAuthenticatorChange ? [{ label: "Authenticator app (Recommended)", page: "authenticator" as Page }] : [])].map((item, index, items) => <Pressable key={item.page} accessibilityRole="button" onPress={() => open(item.page)} style={({ pressed }) => [s.menuRow, index < items.length - 1 && s.divider, pressed && s.rowPressed]}>
             <Text style={s.menuText}>{item.label}</Text><AppIcon name="chevron-right" size={25} color="#a4bdb5" />
           </Pressable>)}
         </View> : page === "passwordOtp" ? <View style={s.otpBody}>

@@ -55,6 +55,7 @@ async function fixture(overrides = {}) {
     if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeArea', useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) };
     if (name === 'expo-status-bar') return { StatusBar: () => null };
     if (name === './AppIcon') return { __esModule: true, default: 'Icon' };
+    if (name === './AuthenticatorSettings') return { __esModule: true, default: 'AuthenticatorSettings' };
     if (name === './PatientPrivacyBoundary') return { PatientModal: ({ visible, children }) => visible ? children : null };
     if (name === '../lib/api') return api;
     if (name === '../lib/patientPin') return { patientPin: local };

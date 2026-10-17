@@ -54,6 +54,8 @@ function runtime(options = {}) {
   };
   const context = {
     Error,
+    PatientAuthenticatorRequired: class PatientAuthenticatorRequired extends Error {},
+    setPendingAuthenticator(value) { state.authenticator = value; },
     Platform: { OS: 'android' },
     screen: 'dashboard',
     loading: false,

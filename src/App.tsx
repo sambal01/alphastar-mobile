@@ -82,6 +82,9 @@ import {
   Session,
   type PatientPinRecoverySession,
   type PatientPasswordChangeProof,
+  PatientAuthenticatorRequired,
+  type AuthenticatorChallenge,
+  type AuthenticatorChange,
   type TawkPatientIdentity,
   cancelAppointment,
   completeGooglePatientProfile,
@@ -134,6 +137,7 @@ const accountPinAccess = createAccountPinAccess({
 import PatientPinScreen from "./components/PatientPinScreen";
 import PatientPinRecoveryScreen from "./components/PatientPinRecoveryScreen";
 import SecuritySettings from "./components/SecuritySettings";
+import AuthenticatorLoginScreen from "./components/AuthenticatorLoginScreen";
 import { createRefreshCoordinator } from "./lib/patientSync";
 import { resolveClinicAssistantTopic, type ClinicAssistantTopic } from "./lib/clinicAssistant";
 import {
@@ -1110,6 +1114,7 @@ export default function App() {
   const authEntryProgress = useRef(new Animated.Value(0)).current;
   const [authMode, setAuthMode] = useState<"login" | "signup" | "reset" | "otp" | "googleProfile">("login");
   const [session, setSession] = useState<Session | null>(null);
+  const [pendingAuthenticator, setPendingAuthenticator] = useState<AuthenticatorChallenge | null>(null);
   const [sessionRestoreLoaded, setSessionRestoreLoaded] = useState(false);
   const authStorageQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [pinGate, setPinGate] = useState<PinGate | null>(null);
@@ -1589,6 +1594,7 @@ export default function App() {
   }
 
   function sendToLoginForExpiredSession() {
+    setPendingAuthenticator(null);
     authGenerationRef.current += 1;
     showPinGate(null);
     refreshCoordinator.invalidate();
@@ -1621,6 +1627,7 @@ export default function App() {
   }
 
   async function logoutPatient() {
+    setPendingAuthenticator(null);
     if (logoutPendingRef.current) return;
     logoutPendingRef.current = true;
     setLogoutConfirmVisible(false);
@@ -2695,6 +2702,27 @@ export default function App() {
     } finally { passwordChangePendingRef.current = false; }
   }
 
+  async function changeAuthenticatorSettings(work: (active: Session) => Promise<AuthenticatorChange>): Promise<AuthenticatorChange> {
+    const active = sessionRef.current;
+    if (!active || logoutPendingRef.current || passwordChangePendingRef.current) throw new Error("Sign in again before changing your security settings.");
+    const generation = authGenerationRef.current;
+    passwordChangePendingRef.current = true;
+    refreshCoordinator.invalidate(); setLoading(false); setRefreshing(false);
+    try {
+      const result = await work(active);
+      if (generation !== authGenerationRef.current || sessionRef.current?.uid !== active.uid || logoutPendingRef.current) throw new Error("Your security settings changed. Sign in again to continue.");
+      if (result.session.uid !== active.uid || result.session.authProviderId !== (active.authProviderId || "password")) throw new Error("The security update belongs to a different account. Sign in again.");
+      refreshCoordinator.invalidate(); sessionRef.current = result.session; setSession(result.session);
+      if (pinGateRef.current?.session?.uid === active.uid) showPinGate({ ...pinGateRef.current, session: result.session });
+      try {
+        await enqueueAuthStorage(async () => {
+          if (generation === authGenerationRef.current && !logoutPendingRef.current && sessionRef.current?.uid === active.uid) await saveAuthSession(result.session);
+        });
+      } catch { result.warning = "Your security setting is saved, but this phone could not save its new sign-in. Keep your recovery codes and sign in again."; }
+      return result;
+    } finally { passwordChangePendingRef.current = false; }
+  }
+
   async function acceptChangedPassword(nextSession: Session) {
     if (sessionRef.current?.uid !== nextSession.uid || logoutPendingRef.current) {
       throw new Error("Your password was changed. Please sign in again using your new password.");
@@ -2807,6 +2835,7 @@ export default function App() {
 
       await finishPatientSignIn(result.session);
     } catch (error) {
+      if (error instanceof PatientAuthenticatorRequired) { setLoginForm(current => ({ ...current, password: "" })); setPendingAuthenticator(error.challenge); return; }
       if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.SIGN_IN_CANCELLED) return;
       if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         setAuthError("Google Play Services is unavailable. Update it or sign in with email and password.");
@@ -3140,6 +3169,7 @@ export default function App() {
 
       await finishPatientSignIn(nextSession);
     } catch (error) {
+      if (error instanceof PatientAuthenticatorRequired) { setLoginForm(current => ({ ...current, password: "" })); setPendingAuthenticator(error.challenge); return; }
       setAuthError(friendlyErrorMessage(error));
     } finally {
       setLoading(false);
@@ -3482,6 +3512,7 @@ export default function App() {
           accessibilityElementsHidden={recoveryCovered}
         >
           <PatientPinRecoveryScreen
+            session={pinGate?.session || session || undefined}
             initialEmail={pinRecoveryEmail}
             patientUid={pinGate?.session?.uid || session?.uid}
             authProviderId={pinRecoveryProvider}
@@ -3499,6 +3530,20 @@ export default function App() {
   // Cover private screens without unmounting their text inputs and form steps.
   // Public login/autofill remains mounted during Android's password picker.
   const patientCovered = Boolean(privacyCovered && Platform.OS !== "web" && (session || pinGate || pinRecoveryOpen));
+
+  if (pendingAuthenticator) {
+    return <PatientPrivacyBoundary covered={privacyCovered && Platform.OS !== "web"}>
+      <AuthenticatorLoginScreen key={pendingAuthenticator.challengeToken} challenge={pendingAuthenticator}
+        onCancel={() => { authGenerationRef.current += 1; setPendingAuthenticator(null); setAuthError(""); }}
+        onVerified={async next => {
+          if (pendingAuthenticator.authProviderId === "password") {
+            setRememberedEmail(rememberMe ? next.email : "");
+            await writeCache<RememberedLogin>(REMEMBERED_LOGIN_KEY, { email: rememberMe ? next.email : "", enabled: rememberMe });
+          }
+          await finishPatientSignIn(next); setPendingAuthenticator(null);
+        }} />
+    </PatientPrivacyBoundary>;
+  }
 
   if (pinGate) {
     const pinBusyMessage = pinGate.kind === "unlock" ? "Checking your PIN…"
@@ -4854,7 +4899,7 @@ export default function App() {
         {screen === "securitySettings" && <View style={[StyleSheet.absoluteFill, { backgroundColor: "#c2ece3", zIndex: 30 }]}>
       <Animated.View style={[styles.flex, { opacity: tabContentOpacity }]}>
         <SecuritySettings key={session.uid} session={session} onBack={() => { Keyboard.dismiss(); openScreen("profile"); }}
-          onChangePassword={changeSignedInPassword} />
+          onChangePassword={changeSignedInPassword} onAuthenticatorChange={changeAuthenticatorSettings} />
       </Animated.View>
     </View>}
     </View>

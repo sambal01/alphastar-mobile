@@ -18,6 +18,60 @@ export type Session = {
 
 export type PatientPinRecoverySession = Session & { pinResetToken?: string };
 
+export type AuthenticatorChallenge = { challengeToken: string; expiresIn: number; email: string; authProviderId: NonNullable<Session["authProviderId"]> };
+export class PatientAuthenticatorRequired extends Error {
+  constructor(public challenge: AuthenticatorChallenge) { super("Enter the code from your authenticator app to continue."); this.name = "PatientAuthenticatorRequired"; Object.defineProperty(this, "challenge", { value: challenge, enumerable: false }); }
+}
+function checkAuthenticatorChallenge(result: { mfaRequired?: boolean; challengeToken?: string; expiresIn?: number | string; email?: string }, authProviderId: NonNullable<Session["authProviderId"]>, email = "") {
+  if (!result.mfaRequired) return;
+  if (typeof result.challengeToken !== "string" || !/^[A-Za-z0-9_-]+\.[a-f0-9]{64}$/.test(result.challengeToken) || result.challengeToken.length > 300 || !Number.isFinite(Number(result.expiresIn)) || Number(result.expiresIn) <= 0 || Number(result.expiresIn) > 300) throw new Error("Unable to start authenticator verification. Sign in again.");
+  throw new PatientAuthenticatorRequired({ challengeToken: result.challengeToken, expiresIn: Number(result.expiresIn), email: result.email || email, authProviderId });
+}
+export type AuthenticatorSetup = { setupToken: string; secret: string; uri: string; expiresIn: number };
+export type AuthenticatorChange = { enabled: boolean; session: Session; recoveryCodes?: string[]; warning?: string };
+export type AuthenticatorCredential = { currentPassword?: string; googleIdToken?: string };
+export type AuthenticatorStatus = { available: boolean; enabled: boolean; recoveryCodesRemaining: number; updating?: boolean };
+async function authenticatorRequest<T>(session: Session, action: string, input: Record<string, unknown> = {}): Promise<T> {
+  try { return await authenticatedApiRequest<T>(`/patient-auth/authenticator/${action}`, session, { ...input, authProviderId: session.authProviderId || "password" }); }
+  catch (cause) {
+    if ((cause as RequestError)?.status === 404) throw new Error("Authenticator setup needs the clinic's backend update. Your current sign-in is unchanged.");
+    throw cause;
+  }
+}
+function checkedAuthenticatorSession(value: Session | undefined, owner?: Session): Session {
+  if (!value?.uid || !value.email || !value.idToken || !value.refreshToken || !["password", "google.com"].includes(value.authProviderId || "") ||
+      (owner && (value.uid !== owner.uid || value.authProviderId !== (owner.authProviderId || "password")))) throw new Error("Your security settings may have changed. Sign in again with your original patient account.");
+  return value;
+}
+export async function loadPatientAuthenticatorStatus(session: Session) {
+  const result = await authenticatorRequest<AuthenticatorStatus>(session, "status");
+  if (typeof result.available !== "boolean" || typeof result.enabled !== "boolean" || !Number.isInteger(result.recoveryCodesRemaining) || result.recoveryCodesRemaining < 0 || result.recoveryCodesRemaining > 8) throw new Error("Unable to check authenticator settings. Please try again.");
+  return result;
+}
+export async function startPatientAuthenticatorSetup(session: Session, credential: AuthenticatorCredential) {
+  const result = await authenticatorRequest<AuthenticatorSetup>(session, "setup", credential);
+  if (!/^[a-f0-9]{64}$/.test(result.setupToken || "") || !/^[A-Z2-7]{32}$/.test(result.secret || "") || !result.uri?.startsWith("otpauth://totp/") || result.expiresIn <= 0) throw new Error("Unable to start authenticator setup. Please try again.");
+  return result;
+}
+export async function enablePatientAuthenticator(session: Session, setupToken: string, code: string) {
+  const result = await authenticatorRequest<AuthenticatorChange>(session, "enable", { setupToken, code });
+  checkedAuthenticatorSession(result.session, session);
+  if (result.enabled !== true || !Array.isArray(result.recoveryCodes) || result.recoveryCodes.length !== 8 || result.recoveryCodes.some(value => !/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/.test(value))) throw new Error("Authenticator settings may have changed. Sign in again to confirm them.");
+  return result;
+}
+export async function disablePatientAuthenticator(session: Session, credential: AuthenticatorCredential, operationToken: string, code: string) {
+  const result = await authenticatorRequest<AuthenticatorChange>(session, "disable", { ...credential, operationToken, code });
+  checkedAuthenticatorSession(result.session, session);
+  if (result.enabled !== false) throw new Error("Unable to confirm the authenticator was turned off. Sign in again to check.");
+  return result;
+}
+export async function verifyPatientAuthenticatorLogin(challenge: AuthenticatorChallenge, code: string) {
+  const result = await publicApiRequest<{ session: Session }>("/patient-auth/authenticator/verify", { challengeToken: challenge.challengeToken, code });
+  const session = checkedAuthenticatorSession(result.session);
+  if (session.authProviderId !== challenge.authProviderId || (challenge.email && normalizeEmail(session.email) !== normalizeEmail(challenge.email))) throw new Error("Sign in again with your original patient account.");
+  return finishPatientSignIn(session);
+}
+
 async function accountPinRequest<T>(session: Session, action: string, body: Record<string, unknown> = {}): Promise<T> {
   try {
     return await authenticatedApiRequest<T>(`/patient-auth/pin/${action}`, session, {
@@ -1379,6 +1433,7 @@ async function finishPatientSignIn(session: Session): Promise<Session> {
 export async function signIn(email: string, password: string): Promise<Session> {
   const result = await publicApiRequest<{
     email: string;
+    mfaRequired?: boolean; challengeToken?: string;
     expiresIn?: string;
     idToken: string;
     localId: string;
@@ -1389,6 +1444,8 @@ export async function signIn(email: string, password: string): Promise<Session> 
     email: normalizeEmail(email),
     password,
   });
+  checkAuthenticatorChallenge(result, "password", normalizeEmail(email));
+  if (!result.localId || !result.idToken || !result.refreshToken) throw new Error("Unable to finish signing in. Please try again.");
   return finishPatientSignIn({
     authProviderId: "password",
     email: normalizeEmail(result.email || email),
@@ -1404,12 +1461,14 @@ export async function signInPatientWithGoogleCredential(
   const result = await publicApiRequest<{
     email: string;
     fullName?: string;
+    mfaRequired?: boolean; challengeToken?: string; expiresIn?: number;
     idToken: string;
     localId: string;
     phone?: string;
     refreshToken: string;
     requiresProfile?: boolean;
   }>("/patient-auth/google/sign-in", { googleIdToken });
+  checkAuthenticatorChallenge(result, "google.com");
   const session: Session = {
     authProviderId: "google.com",
     email: normalizeEmail(result.email),
@@ -1594,9 +1653,9 @@ export async function confirmPatientPasswordReset(input: {
   });
 }
 
-async function patientPinRecoveryRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+async function patientPinRecoveryRequest<T>(path: string, body: Record<string, unknown>, session?: Session): Promise<T> {
   try {
-    return await publicApiRequest<T>(path, body);
+    return session ? await authenticatedApiRequest<T>(path, session, body) : await publicApiRequest<T>(path, body);
   } catch (cause) {
     if ((cause as RequestError)?.status === 404 && cause instanceof Error && /^No Alphastar endpoint for POST /i.test(cause.message)) {
       const error = new Error("PIN recovery is temporarily unavailable. Please try again later or contact the clinic.") as RequestError;
@@ -1618,30 +1677,43 @@ export async function requestPatientPinRecoveryCode(email: string, authProviderI
 }
 
 export async function verifyPatientPinRecoveryCode(input: {
+  session?: Session;
   patientUid?: string;
   authProviderId?: Session["authProviderId"];
   challengeToken: string;
   code: string;
   email: string;
 }): Promise<PatientPinRecoverySession> {
-  const result = await patientPinRecoveryRequest<{
+  let approvedSession = input.session;
+  const request = (owner?: Session) => patientPinRecoveryRequest<{
     email: string;
     idToken: string;
     localId: string;
     refreshToken: string;
     pinResetToken?: string;
+    reuseSession?: boolean;
   }>("/patient-auth/pin-reset/otp/verify", {
     ...(input.patientUid ? { patientUid: input.patientUid } : {}),
     authProviderId: input.authProviderId || "password",
     challengeToken: input.challengeToken,
     code: input.code.trim(),
     email: input.email.trim().toLowerCase(),
-  });
+  }, owner);
+  let result: Awaited<ReturnType<typeof request>>;
+  try { result = await request(approvedSession); }
+  catch (cause) {
+    // An expired bearer token is rejected before the email OTP is consumed.
+    // Do not retry incorrect email codes or an unsatisfied authenticator.
+    if (!approvedSession || (cause as RequestError)?.status !== 401 || !(cause instanceof Error) || !/Your sign-in expired/i.test(cause.message)) throw cause;
+    const refreshed = await refreshFirebaseSession(approvedSession);
+    if (refreshed.uid !== approvedSession.uid) throw new Error("Sign in again with your original patient account.");
+    approvedSession = refreshed; result = await request(approvedSession);
+  }
   const session: Session = {
     authProviderId: input.authProviderId || "password",
     email: normalizeEmail(result.email || input.email),
     idToken: result.idToken,
-    refreshToken: result.refreshToken,
+    refreshToken: result.reuseSession === true && approvedSession?.uid === result.localId ? approvedSession.refreshToken : result.refreshToken,
     uid: result.localId,
   };
   if (!session.email || !session.idToken || !session.refreshToken || !session.uid) {
