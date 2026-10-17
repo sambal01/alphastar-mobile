@@ -114,7 +114,8 @@ test("enrollment flag OFF does not disable protection for enrolled accounts; una
 
 test("interrupted policy transition blocks access and resumes only its already-approved intent after fresh login", async () => {
   const f = fixture(); const setup = await f.service.setup(account); f.failPolicy();
-  await assert.rejects(f.service.enable(account, setup.setupToken, f.code()), /Synthetic policy outage/);
+  await assert.rejects(f.service.enable(account, setup.setupToken, f.code()), error => error.code === "PATIENT_AUTHENTICATOR_POLICY_UNAVAILABLE" &&
+    error.status === 503 && !error.message.includes("Synthetic policy outage"));
   assert.ok(f.row().transition); await assert.rejects(f.service.assertAccess({ uid: account.uid }), /Complete authenticator/);
   const challenge = await f.challenge(); assert.equal(challenge.mfaRequired, true); assert.equal(f.row().transition, undefined);
   const result = await f.service.enable(account, setup.setupToken, f.code()); assert.equal(result.recoveryCodes.length, 8);

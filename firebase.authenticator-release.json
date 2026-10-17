@@ -1,0 +1,4 @@
+{
+  "database": { "rules": "security/authenticator/database.rules.json" },
+  "firestore": { "rules": "firestore.rules" }
+}

@@ -40,7 +40,7 @@ async function fixture(options = {}) {
       if (name === './AppIcon') return { __esModule: true, default: 'Icon' };
       if (name === './PatientPrivacyBoundary') return { PatientModal: ({ visible, children }) => visible ? children : null };
       if (name === '../lib/api') return api;
-      if (name === '../lib/nativeGoogleSignIn') return { async confirmGooglePatientCredential() { calls.push(['google-confirm']); return 'fresh-google'; } };
+      if (name === '../lib/nativeGoogleSignIn') return { async confirmGooglePatientCredential() { calls.push(['google-confirm']); if (options.googleError) throw new Error(options.googleError); return 'fresh-google'; } };
       throw new Error(name);
     },
   });
@@ -67,14 +67,17 @@ test('authenticator is optional and unavailable backend cannot falsely enable th
 test('cancel clears the password and never enables authenticator; setup supports local QR, manual key and explicit copy on narrow screens', async () => {
   const f = await fixture(); await f.toggle(); await f.type('Current password for authenticator', 'synthetic-password'); await f.tap('Cancel');
   assert.equal(f.calls.length, 0); await f.toggle(); assert.equal(f.tree.root.findByType('Input').props.value, '');
-  await f.type('Current password for authenticator', 'synthetic-password'); await f.tap('Continue');
+  assert.match(f.text(), /Step 1 of 2/); assert.match(f.text(), /personal setup QR code will appear next/);
+  await f.type('Current password for authenticator', 'synthetic-password'); await f.tap('Continue to QR code');
   assert.equal(f.calls[0][0], 'setup'); const qr = f.tree.root.findByType('QR'); assert.equal(qr.props.value, setup.uri); assert.ok(qr.props.size + 48 <= 244);
-  await f.tap("Can't scan? Enter the setup key manually"); assert.match(f.text(), new RegExp(secret)); await f.tap('Copy setup key');
+  assert.match(f.text(), /Step 2 of 2/); assert.match(f.text(), /Connect your authenticator app/);
+  await f.tap("Can't scan? Enter the setup key manually"); assert.equal(f.tree.root.findByProps({ accessibilityLabel: 'Authenticator setup key' }).props.children.replace(/ /g, ''), secret); await f.tap('Copy setup key');
   assert.equal(f.calls.at(-1)[1], secret); await f.tap('Show QR code'); assert.equal(f.tree.root.findAllByType('QR').length, 1);
+  assert.equal(f.tree.root.findAllByProps({ accessibilityLabel: 'Authenticator setup key' }).length, 0);
   await f.tap('Cancel'); assert.doesNotMatch(f.text(), new RegExp(secret)); assert.equal(f.tree.root.findByType('Switch').props.value, false); await f.close();
 });
 test('only verified server success switches ON and shows one-time recovery codes; closing removes them', async () => {
-  const f = await fixture(); await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue');
+  const f = await fixture(); await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue to QR code');
   await f.type('Authenticator verification code', '012345'); await f.tap('Verify');
   assert.equal(f.tree.root.findByType('Switch').props.value, true); assert.match(f.text(), /Save your recovery codes/); assert.match(f.text(), new RegExp(recoveryCodes[0]));
   assert.equal(f.button('Close authenticator setup'), undefined, 'Recovery codes require acknowledgement before dismissing');
@@ -83,7 +86,7 @@ test('only verified server success switches ON and shows one-time recovery codes
 });
 test('wrong code keeps OFF and background/resume recalculates real expiry without discarding the setup form', async () => {
   const f = await fixture({ api: { async enablePatientAuthenticator() { throw new Error('Incorrect code'); } } });
-  await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue');
+  await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue to QR code');
   await f.type('Authenticator verification code', '000000'); await f.tap('Verify'); assert.equal(f.tree.root.findByType('Switch').props.value, false); assert.match(f.text(), /Incorrect code/);
   await f.advance(300001); assert.match(f.text(), /Setup time has ended/); assert.equal(f.tree.root.findAllByType('QR').length, 1); await f.close();
 });
@@ -93,9 +96,69 @@ test('disable asks for current password and second factor, uses stable idempoten
   const call = f.calls.find(value => value[0] === 'disable'); assert.equal(call[2].currentPassword, 'synthetic'); assert.match(call[3], /^[a-f0-9]{64}$/);
   assert.equal(f.tree.root.findByType('Switch').props.value, false); await f.close();
 });
-test('Google security setup asks for a fresh Google credential, not a clinic password', async () => {
-  const f = await fixture({ session: { authProviderId: 'google.com' } }); await f.toggle(); assert.equal(f.tree.root.findAllByType('Input').length, 0); await f.tap('Confirm Google account');
-  assert.equal(f.calls[0][0], 'google-confirm'); assert.equal(f.calls[1][2].googleIdToken, 'fresh-google'); await f.close();
+test('Google-linked setup opens the real QR automatically without another Google sign-in', async () => {
+  const f = await fixture({ session: { authProviderId: 'google.com' } }); await f.toggle();
+  assert.equal(f.calls[0][0], 'setup'); assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0][2])), { useRecentSignIn: true });
+  assert.equal(f.calls.some(call => call[0] === 'google-confirm'), false);
+  assert.equal(f.button('Continue to QR code'), undefined); assert.equal(f.button('Confirm Google account'), undefined);
+  assert.equal(f.tree.root.findByType('QR').props.value, setup.uri); assert.match(f.text(), /Step 2 of 2/);
+  assert.equal(f.tree.root.findAllByProps({ accessibilityLabel: 'Current password for authenticator' }).length, 0);
+  assert.equal(f.tree.root.findByType('Switch').props.value, false);
+  await f.type('Authenticator verification code', '012345'); await f.tap('Verify');
+  assert.equal(f.calls.find(call => call[0] === 'enable')[3], '012345');
+  assert.equal(f.tree.root.findByType('Switch').props.value, true); await f.close();
+});
+
+test('stale Google login shows the server requirement without opening Google or inventing a QR', async () => {
+  const f = await fixture({ session: { authProviderId: 'google.com' }, api: { async startPatientAuthenticatorSetup() { throw new Error('Sign in to Alphastar again, then open setup within 5 minutes.'); } } });
+  await f.toggle();
+  assert.match(f.text(), /Sign in to Alphastar again/); assert.equal(f.calls.length, 0);
+  assert.equal(f.tree.root.findAllByType('QR').length, 0); assert.equal(f.tree.root.findByType('Switch').props.value, false);
+  assert.ok(f.button('Try again')); await f.tap('Cancel'); assert.equal(f.calls.length, 0); await f.close();
+});
+
+test('automatic QR loading cannot duplicate requests and a storage failure can be retried without Google', async () => {
+  let resolve, reject, attempts = 0;
+  const f = await fixture({ session: { authProviderId: 'google.com' }, api: { startPatientAuthenticatorSetup() {
+    attempts++; return new Promise((done, failed) => { resolve = done; reject = failed; });
+  } } });
+  await act(() => { void f.tree.root.findByType('Switch').props.onValueChange(); });
+  assert.equal(attempts, 1); assert.match(f.text(), /Preparing your personal QR code/);
+  await act(() => { void f.tree.root.findByType('Switch').props.onValueChange(); }); assert.equal(attempts, 1);
+  await act(() => reject(new Error('Unable to generate your QR code because security storage is unavailable.')));
+  assert.match(f.text(), /security storage is unavailable/); assert.ok(f.button('Try again'));
+  await act(() => { void f.button('Try again').props.onPress(); }); assert.equal(attempts, 2);
+  await act(() => resolve(setup)); assert.equal(f.tree.root.findByType('QR').props.value, setup.uri);
+  assert.equal(f.calls.some(call => call[0] === 'google-confirm'), false); await f.close();
+});
+
+test('turning Google-account protection OFF still requires explicit current-account confirmation and a second factor', async () => {
+  const f = await fixture({ session: { authProviderId: 'google.com' }, api: { async loadPatientAuthenticatorStatus() { return { available: true, enabled: true, recoveryCodesRemaining: 8 }; } } });
+  await f.toggle(); assert.equal(f.calls.length, 0); assert.match(f.text(), /Turn off authenticator/);
+  await f.type('Authenticator verification code', '012345'); await f.tap('Turn off');
+  assert.equal(f.calls[0][0], 'google-confirm'); assert.equal(f.calls.find(call => call[0] === 'disable')[2].googleIdToken, 'fresh-google'); await f.close();
+});
+
+test('failed account confirmation cannot expose a setup key or pretend the QR step succeeded', async () => {
+  const f = await fixture({ api: { async startPatientAuthenticatorSetup() { throw new Error('Confirm your original patient account.'); } } });
+  await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue to QR code');
+  assert.match(f.text(), /Confirm your original patient account/); assert.match(f.text(), /Step 1 of 2/);
+  assert.equal(f.tree.root.findAllByType('QR').length, 0); assert.doesNotMatch(f.text(), /Step 2 of 2/); await f.close();
+});
+
+test('QR and manual-key layouts fit a narrow phone without changing the setup or treating an app PIN as a code', async () => {
+  const f = await fixture({ width: 280 }); await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue to QR code');
+  const qr = f.tree.root.findByType('QR'); assert.ok(qr.props.size + 48 <= 280 - 76);
+  assert.equal(qr.props.quietZone, 12); assert.match(f.text(), /not your app PIN or an email code/);
+  assert.equal(f.button('Verify').props.disabled, true);
+  await f.type('Authenticator verification code', '01a2345x'); assert.equal(f.tree.root.findByType('Input').props.value, '012345');
+  assert.equal(f.button('Verify').props.disabled, false);
+  await f.tap("Can't scan? Enter the setup key manually");
+  assert.equal(f.tree.root.findAllByType('QR').length, 0); assert.match(f.text(), /Time based/);
+  await f.tap('Copy setup key'); assert.equal(f.calls.at(-1)[1], secret, 'The copied key has no display-only spaces');
+  await f.tap('Show QR code'); assert.equal(f.tree.root.findByType('QR').props.value, setup.uri);
+  assert.equal(f.tree.root.findByType('Input').props.value, '012345'); assert.equal(f.calls.filter(call => call[0] === 'setup').length, 1);
+  assert.equal(f.tree.root.findByType('Switch').props.value, false); await f.close();
 });
 test('login accepts leading-zero authenticator codes or recovery codes and hands only verified session to the PIN flow', async () => {
   const f = await fixture({ login: true }); await f.type('6-digit authenticator sign-in code', '012345'); await f.tap('Verify and continue');

@@ -117,6 +117,15 @@ function createPatientAuthenticator({ getDatabase, writePolicy, encryptionKey, e
   }
   // Cross-database writes intentionally block access until BOTH rule policies
   // agree. Retrying the same opaque operation completes an interrupted update.
+  async function writePolicySafely(uid, policy) {
+    try { await writePolicy(uid, policy); }
+    catch (cause) {
+      const error = fail("The clinic's security database could not finish this update. Keep this screen open and retry the same verification after the connection or database permissions are restored.",
+        503, "PATIENT_AUTHENTICATOR_POLICY_UNAVAILABLE");
+      Object.defineProperty(error, "cause", { value: cause });
+      throw error;
+    }
+  }
   async function finishTransition(uid, operationHash) {
     let row = await read(uid);
     if (!row.transition) {
@@ -125,7 +134,7 @@ function createPatientAuthenticator({ getDatabase, writePolicy, encryptionKey, e
     }
     const operation = row.transition;
     if (operation.hash !== operationHash) throw fail("Another security update is still finishing. Retry that update first.", 409);
-    await writePolicy(uid, { enabled: operation.next.enabled, revision: operation.next.revision, generation: operation.next.generation, provider: operation.next.provider || null, blocked: true });
+    await writePolicySafely(uid, { enabled: operation.next.enabled, revision: operation.next.revision, generation: operation.next.generation, provider: operation.next.provider || null, blocked: true });
     const applied = await transact(ref(uid), current => {
       current = checked(current);
       if (current.transition?.hash !== operationHash) return;
@@ -136,7 +145,7 @@ function createPatientAuthenticator({ getDatabase, writePolicy, encryptionKey, e
       if (!current.transition && current.receipt?.hash === operationHash && current.revision === operation.next.revision) return open(uid, current.receipt.result);
       throw fail("Your security update is still finishing. Please retry it.", 503);
     }
-    await writePolicy(uid, { enabled: operation.next.enabled, revision: operation.next.revision, generation: operation.next.generation, provider: operation.next.provider || null, blocked: false });
+    await writePolicySafely(uid, { enabled: operation.next.enabled, revision: operation.next.revision, generation: operation.next.generation, provider: operation.next.provider || null, blocked: false });
     const committed = await transact(ref(uid), current => {
       current = checked(current);
       if (current.transition?.hash !== operationHash) return;

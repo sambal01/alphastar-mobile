@@ -37,6 +37,18 @@ test('settings requests use a bearer token and original provider, never a select
   assert.equal(f.calls[0].headers.Authorization, 'Bearer signed'); assert.deepEqual(f.calls[0].body, { authProviderId: 'password' });
   await assert.rejects(f.api.loadPatientAuthenticatorStatus(session), /Unable to check/);
 });
+
+test('automatic Google QR setup sends only its verified bearer session and recent-sign-in intent', async () => {
+  const setup = { secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', setupToken: 'a'.repeat(64), uri: 'otpauth://totp/Alphastar:test', expiresIn: 300 };
+  const f = fixture([setup]); const owner = { ...session, authProviderId: 'google.com' };
+  const result = await f.api.startPatientAuthenticatorSetup(owner, { useRecentSignIn: true });
+  assert.equal(result.uri, setup.uri); assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].headers.Authorization, 'Bearer signed');
+  assert.deepEqual(f.calls[0].body, { useRecentSignIn: true, authProviderId: 'google.com' });
+  const older = fixture([{ status: 400, body: { error: 'Confirm your Google account to continue.' } }]);
+  await assert.rejects(older.api.startPatientAuthenticatorSetup(owner, { useRecentSignIn: true }), /backend update/);
+  assert.equal(older.calls.length, 1, 'An older backend must not cause a silent Google sign-in or auth bypass');
+});
 test('another UID/provider cannot replace the account after enabling or disabling MFA', async () => {
   for (const replacement of [{ ...session, uid: 'other' }, { ...session, authProviderId: 'google.com' }]) {
     const f = fixture([{ enabled: false, session: replacement }]);

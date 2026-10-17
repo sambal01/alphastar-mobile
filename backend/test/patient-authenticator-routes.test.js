@@ -7,10 +7,11 @@ const { registerPatientAuthenticatorRoutes } = require("../src/patient-authentic
 const { writePatientAuthenticatorPolicy } = require("../src/patient-authenticator");
 
 async function fixture(t, overrides = {}) {
-  const calls = [];
+  const calls = [], diagnostics = [];
   const account = { uid: "patient", email: "patient@example.test", authProviderId: "password", user: { emailVerified: true } };
   const app = express(); app.use(express.json());
   registerPatientAuthenticatorRoutes(app, {
+    onError: details => diagnostics.push(details),
     authenticate: async req => { calls.push("authenticate"); assert.equal(req.headers.authorization, "Bearer signed-patient"); return account; },
     reauthenticate: async owner => { assert.equal(owner, account); calls.push("reauthenticate"); return { idToken: "fresh", refreshToken: "fresh-refresh" }; },
     service: {
@@ -25,7 +26,7 @@ async function fixture(t, overrides = {}) {
   });
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => new Promise(resolve => server.close(resolve)));
-  return { calls, account, async post(action, input = {}) {
+  return { calls, account, diagnostics, async post(action, input = {}) {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/patient-auth/authenticator/${action}`, { method: "POST", headers: { Authorization: "Bearer signed-patient", "Content-Type": "application/json" }, body: JSON.stringify(input) });
     return { status: response.status, body: await response.json(), cache: response.headers.get("cache-control") };
   } };
@@ -34,6 +35,54 @@ test("setup verifies current account and fresh primary credential, but does not 
   const f = await fixture(t); const result = await f.post("setup", { uid: "attacker-selected", currentPassword: "synthetic" });
   assert.equal(result.status, 200); assert.equal(result.cache, "no-store"); assert.equal(result.body.session, undefined);
   assert.deepEqual(f.calls, ["authenticate", "reauthenticate", "setup"]);
+});
+
+test("a recent server-verified Google session can generate a QR without another Google credential", async t => {
+  const f = await fixture(t, { now: () => 1_000_000 });
+  Object.assign(f.account, { authProviderId: "google.com", decoded: { uid: "patient", auth_time: 700, firebase: { sign_in_provider: "google.com" } } });
+  const result = await f.post("setup", { useRecentSignIn: true, auth_time: 0, uid: "attacker" });
+  assert.equal(result.status, 200); assert.equal(result.cache, "no-store"); assert.equal(result.body.session, undefined);
+  assert.deepEqual(f.calls, ["authenticate", "setup"]);
+});
+
+test("recent setup cannot trust client times, refreshed iat, custom/password tokens, wrong UIDs or old/future auth_time", async t => {
+  const f = await fixture(t, { now: () => 1_000_000 });
+  f.account.authProviderId = "google.com";
+  for (const decoded of [
+    {}, { uid: "patient", auth_time: 699, iat: 1000, firebase: { sign_in_provider: "google.com" } },
+    { uid: "patient", auth_time: 1001, firebase: { sign_in_provider: "google.com" } },
+    { uid: "patient", auth_time: "1000", firebase: { sign_in_provider: "google.com" } },
+    { uid: "patient", auth_time: 1000, firebase: { sign_in_provider: "custom" } },
+    { uid: "patient", auth_time: 1000, firebase: { sign_in_provider: "password" } },
+    { uid: "other", auth_time: 1000, firebase: { sign_in_provider: "google.com" } },
+  ]) {
+    f.account.decoded = decoded;
+    const result = await f.post("setup", { useRecentSignIn: true, auth_time: 1000, authTime: 1000, iat: 1000 });
+    assert.equal(result.status, 428); assert.equal(result.body.code, "PATIENT_AUTHENTICATOR_RECENT_LOGIN_REQUIRED");
+  }
+  assert.equal(f.calls.includes("setup"), false); assert.equal(f.calls.includes("reauthenticate"), false);
+});
+
+test("setup freshness does not waive authentication failures or existing disable confirmation", async t => {
+  const denied = await fixture(t, { authenticate: async () => { throw Object.assign(new Error("Sign-in revoked"), { status: 401 }); } });
+  assert.equal((await denied.post("setup", { useRecentSignIn: true })).status, 401); assert.equal(denied.calls.length, 0);
+  const f = await fixture(t, { now: () => 1_000_000 });
+  Object.assign(f.account, { authProviderId: "google.com", decoded: { uid: "patient", auth_time: 1000, firebase: { sign_in_provider: "google.com" } } });
+  await f.post("disable", { useRecentSignIn: true, operationToken: "operation", code: "012345" });
+  assert.ok(f.calls.includes("reauthenticate"));
+});
+
+test("storage and token-issuance failures have safe retry instructions and bounded secret-free diagnostics", async t => {
+  const privateMessage = "Do not expose patient@example.test, token-private or setup-key-private";
+  const f = await fixture(t, { service: { async setup() { throw Object.assign(new Error(privateMessage), { code: 7 }); } } });
+  const result = await f.post("setup", { currentPassword: "password-private" });
+  assert.equal(result.status, 503); assert.match(result.body.error, /generate your QR code/);
+  assert.deepEqual(f.diagnostics, [{ action: "setup", stage: "setup-storage", reason: "permission-denied", errorClass: "Error" }]);
+  assert.doesNotMatch(JSON.stringify({ result, diagnostics: f.diagnostics }), /patient@example|token-private|setup-key-private|password-private/);
+  const issued = await fixture(t, { issueSession: async () => { throw new Error(privateMessage); } });
+  const failed = await issued.post("enable", { setupToken: "setup", code: "012345" });
+  assert.equal(failed.status, 503); assert.match(failed.body.error, /tap Verify again/);
+  assert.equal(issued.diagnostics[0].stage, "session-issue");
 });
 test("wrong primary credentials and unverified email cannot enroll", async t => {
   const f = await fixture(t, { reauthenticate: async () => { throw Object.assign(new Error("Incorrect password"), { status: 400 }); } });

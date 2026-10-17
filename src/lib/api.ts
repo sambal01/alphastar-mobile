@@ -48,8 +48,15 @@ export async function loadPatientAuthenticatorStatus(session: Session) {
   if (typeof result.available !== "boolean" || typeof result.enabled !== "boolean" || !Number.isInteger(result.recoveryCodesRemaining) || result.recoveryCodesRemaining < 0 || result.recoveryCodesRemaining > 8) throw new Error("Unable to check authenticator settings. Please try again.");
   return result;
 }
-export async function startPatientAuthenticatorSetup(session: Session, credential: AuthenticatorCredential) {
-  const result = await authenticatorRequest<AuthenticatorSetup>(session, "setup", credential);
+export async function startPatientAuthenticatorSetup(session: Session, credential: AuthenticatorCredential & { useRecentSignIn?: boolean }) {
+  let result: AuthenticatorSetup;
+  try { result = await authenticatorRequest<AuthenticatorSetup>(session, "setup", credential); }
+  catch (cause) {
+    if (credential.useRecentSignIn && (cause as RequestError)?.status === 400 && cause instanceof Error && /confirm your Google account/i.test(cause.message)) {
+      throw new Error("Automatic QR setup needs the clinic's backend update. Your authenticator settings have not changed.");
+    }
+    throw cause;
+  }
   if (!/^[a-f0-9]{64}$/.test(result.setupToken || "") || !/^[A-Z2-7]{32}$/.test(result.secret || "") || !result.uri?.startsWith("otpauth://totp/") || result.expiresIn <= 0) throw new Error("Unable to start authenticator setup. Please try again.");
   return result;
 }

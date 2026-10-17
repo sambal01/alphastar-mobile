@@ -1,0 +1,160 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "patientAccountPins": {
+      ".read": false,
+      ".write": false
+    },
+    "users": {
+      "$uid": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || (auth.uid === $uid && newData.exists() && ((!data.exists() && newData.child('role').val() === 'patient' && !newData.child('accountRole').exists() && !newData.child('userRole').exists() && !newData.child('admin').exists() && !newData.child('staff').exists()) || (data.exists() && newData.child('role').val() === data.child('role').val() && newData.child('accountRole').val() === data.child('accountRole').val() && newData.child('userRole').val() === data.child('userRole').val() && newData.child('admin').val() === data.child('admin').val() && newData.child('staff').val() === data.child('staff').val())))))"
+      },
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+      ".indexOn": [
+        "email"
+      ]
+    },
+    "patientProfiles": {
+      "$uid": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+      },
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+    },
+    "appointments": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "userId",
+        "status",
+        "scheduledAt"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        "requestedScheduledAt": {
+          ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && data.parent().child('userId').val() === auth.uid && newData.isString() && (data.parent().child('status').val() === 'pending' || data.parent().child('status').val() === 'scheduled' || data.parent().child('status').val() === 'approved' || data.parent().child('status').val() === 'confirmed' || data.parent().child('status').val() === 'reschedule_requested'))"
+        },
+        "status": {
+          ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && data.parent().child('userId').val() === auth.uid && newData.val() === 'reschedule_requested' && (data.val() === 'pending' || data.val() === 'scheduled' || data.val() === 'approved' || data.val() === 'confirmed' || data.val() === 'reschedule_requested'))"
+        },
+        "updatedAt": {
+          ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && data.parent().child('userId').val() === auth.uid && newData.isString())"
+        },
+        "updatedBy": {
+          ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && data.parent().child('userId').val() === auth.uid && newData.val() === auth.uid)"
+        }
+      }
+    },
+    "queueEntries": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "userId",
+        "appointmentId",
+        "status",
+        "queueNumber"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+      }
+    },
+    "medicalRecords": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "userId",
+        "recordedAt"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+      }
+    },
+    "notifications": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "userId",
+        "createdAt"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff' || (!data.exists() && newData.child('userId').val() === auth.uid) || (data.child('userId').val() === auth.uid && (!newData.exists() || newData.child('userId').val() === auth.uid))))"
+      }
+    },
+    "payments": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && query.orderByChild === 'userId' && query.equalTo === auth.uid))",
+      ".indexOn": [
+        "userId",
+        "appointmentId",
+        "status"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (data.child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+        ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+      }
+    },
+    "staff": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null)",
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin')"
+    },
+    "services": {
+      ".read": true,
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin')"
+    },
+    "schedules": {
+      ".read": true,
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+    },
+    "clinicSettings": {
+      ".read": true,
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin')"
+    },
+    "emailRegistry": {
+      ".read": false,
+      ".write": false
+    },
+    "inventory": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')))",
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+    },
+    "stockTransactions": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && ((auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')) || (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')))",
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+    },
+    "auditLogs": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin')",
+      ".write": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null)"
+    },
+    "serviceSlotSchedules": {
+      ".read": false,
+      ".write": false
+    },
+    "appointmentServices": {
+      ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (auth.token.admin === true || auth.token.role === 'admin' || auth.token.role === 'staff' || auth.token.role === 'doctor' || auth.token.role === 'nurse' || auth.token.role === 'receptionist' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))",
+      ".write": false,
+      ".indexOn": [
+        "appointment_id",
+        "service_id"
+      ],
+      "$id": {
+        ".read": "(auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))) && (auth != null && (root.child('appointments').child(data.child('appointment_id').val()).child('userId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+      }
+    },
+    "patientProviderIdentities": {
+      ".read": false,
+      ".write": false
+    },
+    "socialAccounts": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": [
+        "providerLookup"
+      ]
+    },
+    "patientAuthenticator": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}
