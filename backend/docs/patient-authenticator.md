@@ -1,6 +1,6 @@
 # Patient authenticator (custom backend)
 
-Status: authenticator-only release preparation. The owner approved using the existing Realtime Database and default Firestore database, leaving Cloud Storage unprovisioned and billing unchanged. Rules and a compatible testing APK must be verified before patient enrollment. No Identity Platform upgrade is required. This is a custom TOTP service, not Firebase native MFA.
+Status: the authenticator-only backend and active-database rules are published, and local testing APK 1.0.52/build 53 is built and verified. The owner approved using the existing Realtime Database and default Firestore database, leaving Cloud Storage unprovisioned and billing unchanged. Real-device setup/login/recovery/disable still need a designated test account before wider enrollment. No Identity Platform upgrade is required. This is a custom TOTP service, not Firebase native MFA.
 
 ## Contract and access model
 
@@ -46,6 +46,8 @@ A read-only Firebase CLI database-metadata check for `alpha-star-clinic-mobile` 
 The owner explicitly approved enabling the Firestore API only. Verified the target project, observed `firestore.googleapis.com` as `DISABLED`, enabled only that service through Google Service Usage, waited for the operation to complete, and re-read its live state as `ENABLED`. A subsequent metadata-only Firestore database listing succeeded and returned zero databases with no unreachable locations; `(default)` does not exist yet. No database, IAM grant, security rule, billing configuration, encryption key, patient record, GitHub release, backend deployment or APK was created or changed by this API activation. Authenticator activation still requires the default database and appropriate permissions/rules. Database creation needs separate approval and a location decision; do not treat API enablement as a complete authenticator rollout.
 
 ### Deployment order (requires explicit approval)
+
+Completion recorded on 18 October 2026: `(default)` now exists in `us-west1`, Standard/Firestore Native. GitHub commit `9504ad1ae3e77570f1bd3de53a72d76b4f4b48ab` is live on Render deploy `dep-db9qm2m1egvs73d2eb4g`. The exact isolated RTDB and default Firestore rules were published and re-read successfully. Cloud Storage, billing, IAM, keys and environment settings were not changed. Full mobile/backend tests, typecheck and the two-store emulator security tests passed. The signed testing APK is 1.0.52/build 53 and retains the existing build-52 SMPE viewer fixes. No real patient was enrolled and no phone was available; actual hosted setup/enable/login and backend service-account write access remain device-test checks, not claims proved by health or owner-credential rule deployment. See `docs/APK_1.0.52_BUILD_RESULT.md` and `docs/APK_1.0.52_TESTING.md` from the repository root.
 
 1. Review the custom authentication design and existing dependency security advisories before production activation. Keep enrollment OFF while preparing the release.
 2. Deploy the mobile backend and the desktop backend's `patient-authenticator-access.js`, `server.js` and `sync-routes.js` changes. The desktop does not need the OTP library or secret key; it only enforces the shared policy. Any other Admin-SDK API hosts must implement the same check.
