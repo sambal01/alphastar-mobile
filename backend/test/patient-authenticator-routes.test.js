@@ -102,6 +102,27 @@ test("disable requires fresh primary confirmation and second factor, never retur
   assert.equal(result.body.enabled, false); assert.equal(result.body.session.uid, "patient"); assert.equal(result.body.session.idToken, "fresh");
   assert.deepEqual(f.calls, ["authenticate", "reauthenticate", ["disable", "operation", "012345"]]);
 });
+test("Google current-session disable delegates both proofs to the atomic service and never signs in to Google or issues tokens", async t => {
+  const f = await fixture(t, { service: { async disable(account, token, code, options) {
+    assert.equal(account.authProviderId, "google.com"); assert.deepEqual(options, { useCurrentSession: true });
+    f.calls.push(["disable", token, code]); return { enabled: false, revision: "disabled-revision" };
+  } } });
+  f.account.authProviderId = "google.com";
+  const result = await f.post("disable", { useCurrentSession: true, operationToken: "operation", code: "012345", uid: "other" });
+  assert.equal(result.status, 200); assert.equal(result.cache, "no-store");
+  assert.equal(result.body.enabled, false); assert.equal(result.body.reuseSession, true); assert.equal(result.body.session, undefined);
+  assert.deepEqual(f.calls, ["authenticate", ["disable", "operation", "012345"]]);
+});
+test("Google session disable does not waive authentication or failed code/policy checks", async t => {
+  const revoked = await fixture(t, { authenticate: async () => { throw Object.assign(new Error("Sign-in revoked"), { status: 401 }); } });
+  assert.equal((await revoked.post("disable", { useCurrentSession: true, code: "012345" })).status, 401);
+  for (const status of [400, 401, 429, 503]) {
+    const f = await fixture(t, { service: { async disable() { throw Object.assign(new Error("Verification unavailable"), { status, code: "PATIENT_AUTHENTICATOR_REQUIRED" }); } } });
+    const result = await f.post("disable", { useCurrentSession: true, code: "012345" });
+    assert.equal(result.status, status); assert.equal(result.body.reuseSession, undefined); assert.equal(result.body.session, undefined);
+    assert.deepEqual(f.calls, ["authenticate"]);
+  }
+});
 test("unexpected backend exceptions are sanitized", async t => {
   const f = await fixture(t, { reauthenticate: async () => { throw new Error("Do not expose secret path or key"); } });
   const result = await f.post("setup"); assert.equal(result.status, 503); assert.doesNotMatch(JSON.stringify(result), /secret path/);

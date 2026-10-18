@@ -133,6 +133,58 @@ test("disable needs current second factor, changes revision, clears active secre
   assert.equal((await f.service.disable(account, "d".repeat(64), result.recoveryCodes[0])).enabled, false, "same operation is idempotent, not another disable");
 });
 
+test("Google current-session disable rejects raw, missing, wrong-UID/provider and stale MFA proofs even with a correct code", async () => {
+  const f = fixture(); const google = { ...account, authProviderId: "google.com" }; await f.enroll(google); f.advance();
+  const valid = { uid: google.uid, firebase: { sign_in_provider: "custom" }, alphastarMfaProvider: "google.com", alphastarMfaRevision: f.row().revision };
+  const before = JSON.stringify(f.row());
+  for (const decoded of [undefined, {}, { ...valid, uid: "other" }, { ...valid, firebase: { sign_in_provider: "google.com" } },
+    { ...valid, alphastarMfaProvider: "password" }, { ...valid, alphastarMfaRevision: "0".repeat(64) }]) {
+    await assert.rejects(f.service.disable({ ...google, decoded }, "d".repeat(64), f.code(), { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+    assert.equal(JSON.stringify(f.row()), before);
+  }
+  await assert.rejects(f.service.disable({ ...account, decoded: valid }, "d".repeat(64), f.code(), { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+});
+
+test("a Google MFA-approved session plus a fresh factor turns protection OFF without issuing or storing primary credentials", async () => {
+  const f = fixture(); const google = { ...account, authProviderId: "google.com" }; await f.enroll(google); f.advance();
+  const decoded = { uid: google.uid, firebase: { sign_in_provider: "custom" }, alphastarMfaProvider: "google.com", alphastarMfaRevision: f.row().revision };
+  const owner = { ...google, decoded, idToken: "synthetic-private-session" };
+  await assert.rejects(f.service.disable(owner, "d".repeat(64), "wrong", { useCurrentSession: true }), /Incorrect/);
+  assert.equal(f.row().enabled, true); assert.equal(f.row().failures, 1);
+  const result = await f.service.disable(owner, "d".repeat(64), f.code(), { useCurrentSession: true });
+  assert.equal(result.enabled, false); assert.equal(f.row().enabled, false); assert.equal(f.policies[google.uid].enabled, false);
+  assert.equal(f.row().secret == null, true); assert.equal(f.row().recoveryHashes == null, true);
+  assert.ok(f.row().receipt.sessionProofHash); assert.doesNotMatch(JSON.stringify(f.row()), /synthetic-private-session/);
+  assert.equal((await f.service.disable(owner, "d".repeat(64), f.code(), { useCurrentSession: true })).enabled, false);
+  await f.service.assertAccess(decoded);
+  f.advance(30001); await f.enroll(google);
+  await assert.rejects(f.service.assertAccess(decoded), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+  await assert.rejects(f.service.disable(owner, "e".repeat(64), f.code(), { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+});
+
+test("interrupted Google disable remains blocked and only the same approved policy proof/operation can finish it", async () => {
+  const f = fixture(); const google = { ...account, authProviderId: "google.com" }; await f.enroll(google); f.advance();
+  const decoded = { uid: google.uid, firebase: { sign_in_provider: "custom" }, alphastarMfaProvider: "google.com", alphastarMfaRevision: f.row().revision };
+  const owner = { ...google, decoded }, token = "d".repeat(64), acceptedCode = f.code();
+  f.failPolicy();
+  await assert.rejects(f.service.disable(owner, token, acceptedCode, { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_POLICY_UNAVAILABLE");
+  assert.ok(f.row().transition); await assert.rejects(f.service.assertAccess(decoded));
+  await assert.rejects(f.service.disable({ ...owner, decoded: { ...decoded, alphastarMfaRevision: "0".repeat(64) } }, token, acceptedCode, { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+  await assert.rejects(f.service.disable(owner, "e".repeat(64), acceptedCode, { useCurrentSession: true }), error => error.status === 409);
+  f.advance(60000);
+  assert.equal((await f.service.disable(owner, token, acceptedCode, { useCurrentSession: true })).enabled, false);
+  assert.equal(f.row().transition, undefined); assert.equal(f.policies[google.uid].blocked, false);
+  await assert.rejects(f.service.disable({ ...owner, decoded: { ...decoded, alphastarMfaRevision: "0".repeat(64) } }, token, acceptedCode, { useCurrentSession: true }), error => error.code === "PATIENT_AUTHENTICATOR_REQUIRED");
+});
+
+test("Google recovery-code turn-off and concurrent retries keep single-use proof and generation semantics", async () => {
+  const f = fixture(); const google = { ...account, authProviderId: "google.com" }; const enrolled = await f.enroll(google);
+  const owner = { ...google, decoded: { uid: google.uid, firebase: { sign_in_provider: "custom" }, alphastarMfaProvider: "google.com", alphastarMfaRevision: f.row().revision } };
+  const requests = await Promise.all([1, 2].map(() => f.service.disable(owner, "d".repeat(64), enrolled.recoveryCodes[0], { useCurrentSession: true })));
+  assert.equal(requests.every(result => result.enabled === false), true); assert.equal(f.row().generation, 2);
+  assert.equal(f.row().recoveryHashes == null, true); assert.equal(f.policies[google.uid].generation, 2);
+});
+
 test("an aborted transaction cannot authenticate a user or consume a proof only in memory", async () => {
   const f = fixture(); await f.enroll(); f.advance(); const challenge = await f.challenge();
   f.abortNext(); await assert.rejects(f.service.verify(challenge.challengeToken, f.code()), error => error.status === 503);

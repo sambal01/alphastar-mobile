@@ -71,6 +71,13 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
   });
   route("disable", async (req, stage) => {
     const account = await authenticate(req);
+    if (req.body?.useCurrentSession === true) {
+      stage("policy-update");
+      // The service atomically binds the existing verified MFA session and a
+      // fresh enrolled factor to this operation. Never accept a session alone.
+      const result = await service.disable(account, req.body?.operationToken, req.body?.code, { useCurrentSession: true });
+      return { ...result, reuseSession: true };
+    }
     stage("account-confirmation");
     const fresh = await reauthenticate(account, req.body || {});
     stage("policy-update");

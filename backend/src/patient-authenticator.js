@@ -150,7 +150,8 @@ function createPatientAuthenticator({ getDatabase, writePolicy, encryptionKey, e
       current = checked(current);
       if (current.transition?.hash !== operationHash) return;
       const { transition, pending, logins, ...next } = current;
-      return { ...next, receipt: { hash: operationHash, expiresAt: now() + 300000, result: operation.result } };
+      return { ...next, receipt: { hash: operationHash, expiresAt: now() + 300000, result: operation.result,
+        ...(operation.sessionProofHash ? { sessionProofHash: operation.sessionProofHash } : {}) } };
     });
     if (!committed.committed) {
       row = await read(uid);
@@ -202,20 +203,32 @@ function createPatientAuthenticator({ getDatabase, writePolicy, encryptionKey, e
       if (invalid) throw fail("Incorrect or already-used code. Try the next code from your authenticator app.");
       return finishTransition(account.uid, operationHash);
     },
-    async disable(account, operationToken, code) {
+    async disable(account, operationToken, code, { useCurrentSession = false } = {}) {
       ready();
+      const decoded = account.decoded;
+      const sessionRequired = () => fail("Sign in to Alphastar and complete authenticator verification before changing this setting.", 401, "PATIENT_AUTHENTICATOR_REQUIRED");
+      if (useCurrentSession && (account.authProviderId !== "google.com" || decoded?.uid !== account.uid ||
+          decoded?.firebase?.sign_in_provider !== "custom" || decoded?.alphastarMfaProvider !== "google.com" ||
+          !/^[a-f0-9]{64}$/.test(decoded?.alphastarMfaRevision || ""))) throw sessionRequired();
+      const sessionProofHash = useCurrentSession ? hash(`${account.uid}:${account.authProviderId}:${decoded.alphastarMfaRevision}`) : "";
       if (typeof operationToken !== "string" || !/^[a-f0-9]{64}$/.test(operationToken)) throw fail("Start a new security update.");
       const operationHash = hash(operationToken);
       let invalid = false;
       const prepared = await transact(ref(account.uid), previous => {
         const row = checked(previous); invalid = false;
-        if (row.transition?.hash === operationHash || (row.receipt?.hash === operationHash && row.receipt.expiresAt > now())) return row;
+        const priorOperation = row.transition?.hash === operationHash ? row.transition
+          : row.receipt?.hash === operationHash && row.receipt.expiresAt > now() ? row.receipt : null;
+        if (priorOperation) {
+          if (useCurrentSession && priorOperation.sessionProofHash !== sessionProofHash) throw sessionRequired();
+          return row;
+        }
         unlocked(row);
         if (!row.enabled || row.transition || row.provider !== account.authProviderId) throw fail("This authenticator cannot be changed with that sign-in method.", 409);
+        if (useCurrentSession && decoded.alphastarMfaRevision !== row.revision) throw sessionRequired();
         const verified = proof(row, account.uid, code);
         if (!verified) { invalid = true; return incorrect(row); }
         const revision = random();
-        return { ...row, transition: { hash: operationHash, next: { enabled: false, revision, generation: (row.generation || 0) + 1, secret: null, provider: null,
+        return { ...row, transition: { hash: operationHash, ...(sessionProofHash ? { sessionProofHash } : {}), next: { enabled: false, revision, generation: (row.generation || 0) + 1, secret: null, provider: null,
           recoveryHashes: null, lastCounter: -1, failures: 0, blockedUntil: 0, updatedAt: now() },
           result: seal(account.uid, { enabled: false, revision }) } };
       });
