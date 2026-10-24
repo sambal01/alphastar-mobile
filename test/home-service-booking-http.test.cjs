@@ -12,12 +12,22 @@ function mobileClient(fixture) {
 test("mobile HTTP client and real booking routes agree on a shared daily cap, full dates, cancellation and own-record rescheduling", async t => {
   const fixture = await startBookingHttpFixture(); t.after(() => fixture.close());
   const client = mobileClient(fixture), session = uid => ({ uid, idToken: uid });
-  const service = "Anti-Rabies Vaccine", request = (id, serviceName) => ({ id, serviceName, scheduledAt: DAY + "T07:00:00+08:00" });
+  const service = "Anti-Rabies Vaccine", request = (id, serviceName, hour = 7) => ({ id, serviceName, scheduledAt: DAY + "T" + String(hour).padStart(2, "0") + ":00:00+08:00" });
   const initial = await client.loadBookingSlots(session("p0"), service, DAY);
-  assert.equal(initial.dailyCapacity, 3); assert.equal(initial.slots.length, 1);
-  assert.equal(client.slotTimeLabel(initial.slots[0].startTime) + " to " + client.slotTimeLabel(initial.slots[0].endTime), "7:00 AM to 10:00 AM");
+  assert.equal(initial.dailyCapacity, 3); assert.equal(initial.slotCapacity, 1); assert.equal(initial.slots.length, 3);
+  assert.equal(client.slotTimeLabel(initial.slots[0].startTime) + " to " + client.slotTimeLabel(initial.slots[0].endTime), "7:00 AM to 8:00 AM");
   for (const [index, name] of [service, "Vaccination Services", "Check-Up Bata-Matanda"].entries()) {
-    await client.bookingRequest(session("p" + index), "/booking/appointments", request("a" + index, name));
+    await client.bookingRequest(session("p" + index), "/booking/appointments", request("a" + index, name, 7 + index));
+    if (index === 0) {
+      const otherService = await client.loadBookingSlots(session("p4"), "ECG", DAY);
+      assert.equal(otherService.slots[0].status, "full");
+      assert.equal(otherService.slots[1].status, "available");
+      assert.equal(client.slotState(otherService.slots[0], DAY, Date.parse(DAY + "T06:00:00+08:00")), "full");
+      await assert.rejects(client.bookingRequest(session("p4"), "/booking/appointments", request("blocked-hour", "ECG")), { code: "SLOT_FULL", status: 409 });
+      const partlyBooked = await client.loadBookingCalendar(session("p4"), "ECG", DAY.slice(0, 7));
+      assert.equal(partlyBooked.days.find(day => day.date === DAY).status, "available");
+      assert.equal(partlyBooked.days.find(day => day.date === DAY).remaining, 2);
+    }
   }
   const full = await client.loadBookingCalendar(session("p3"), service, DAY.slice(0, 7));
   assert.equal(full.days.find(day => day.date === DAY).status, "full");

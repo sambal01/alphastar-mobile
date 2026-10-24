@@ -82,10 +82,11 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
     if (selected && !selectionValid && !loading) callbacks.current.onSelect("");
   }, [selected, selectionValid, loading]);
 
-  const columns = slots.length <= 1 || fontScale > 1.2 || (width > 0 && width < 320) ? 1 : width >= 720 ? 3 : 2;
+  const columns = slots.length <= 3 || fontScale > 1.2 || (width > 0 && width < 320) ? 1 : width >= 720 ? 3 : 2;
   const buttonWidth = width > 0 ? (width - 8 * (columns - 1)) / columns : columns === 1 ? "100%" : "48%";
   return (
     <View>
+      <Text style={styles.availabilityHint}>One patient per time slot. Booked times are gray.</Text>
       {!readable && <View style={styles.legend}>
         {([["available", "Available"], ["selected", "Selected"], ["full", "Full"], ["unavailable", "Unavailable/Expired"]] as const).map(([key, label]) => (
           <View key={key} style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors[key] }]} /><Text style={styles.legendText}>{label}</Text></View>
@@ -103,13 +104,13 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
             accessibilityRole="button" accessibilityLabel={`${label}, ${active ? "selected" : status}`}
             accessibilityState={{ disabled: status !== "available", selected: active }}
             onPress={() => { if (status === "available") callbacks.current.onSelect(slot.startTime); }}
-            style={[styles.button, readable && styles.readableButton, { width: buttonWidth, backgroundColor: readable && !active ? status === "available" ? "#f4fbf8" : "#f1f3f3" : colors[active ? "selected" : status] }, readable && active && styles.readableSelected]}>
+            style={[styles.button, readable && styles.readableButton, { width: buttonWidth, backgroundColor: readable && !active && status === "available" ? "#f4fbf8" : colors[active ? "selected" : status] }, readable && active && styles.readableSelected]}>
             <Text
               style={[styles.time, active && styles.whiteText]}
             >
               {label}
             </Text>
-            <Text style={[styles.slotStatus, active && styles.whiteText]}>{active ? "Selected" : status === "available" ? `${slot.remaining} remaining` : status === "full" ? "Fully booked" : "Unavailable"}</Text>
+            <Text style={[styles.slotStatus, active && styles.whiteText]}>{active ? "Selected" : status === "available" ? "Available" : status === "full" ? slot.bookedCount > 0 ? "Already booked" : "Daily limit reached" : "Unavailable"}</Text>
           </Pressable>;
         })}
       </View>
@@ -117,6 +118,7 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
   );
 }
 const styles = StyleSheet.create({
+  availabilityHint: { ...typography.bodySmall, color: "#526964", marginBottom: 12 },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendText: {

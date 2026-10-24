@@ -68,11 +68,11 @@ test("month/service/session changes discard stale availability and pass canonica
   await act(() => next.props.onPress()); assert.equal(f.requests.at(-1).args[2], "2027-03");
   await f.close();
 });
-test("mobile time window reads 7:00 AM to 10:00 AM and full windows are gray, disabled, and not selected", async () => {
+test("mobile booked hourly windows are gray, disabled, and not selected", async () => {
   const f = await fixture("components/ServiceTimeSlots.tsx");
-  const slots = [{ id: "0700-1000", startTime: "07:00", endTime: "10:00", capacity: 3, bookedCount: 3, remaining: 0, closed: false, isBreak: false, status: "full" }];
+  const slots = [{ id: "0700-0800", startTime: "07:00", endTime: "08:00", capacity: 1, bookedCount: 1, remaining: 0, closed: false, isBreak: false, status: "full" }];
   await f.resolve(0, { serviceName: "ECG", date: "2027-02-10", serverNow: "2027-02-01T00:00:00+08:00", slots });
-  const button = f.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel?.startsWith("7:00 AM to 10:00 AM"));
+  const button = f.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel?.startsWith("7:00 AM to 8:00 AM"));
   assert.ok(button); assert.equal(button.props.disabled, true); assert.equal(flat(button.props.style).backgroundColor, "#d9dfe0"); assert.equal(f.validities.at(-1), false);
   assert.equal(flat(button.props.style).width, "100%", "The single morning window uses a readable full-width box");
   await act(() => button.props.onPress()); assert.deepEqual(f.selections, [], "A disabled time cannot submit even through a direct callback");
@@ -88,4 +88,40 @@ test("time availability is scoped to the current patient and rescheduled record"
   await f.resolve(1, result); assert.equal(f.validities.at(-1), true);
   await f.update({ excludedId: "different-record" }); assert.equal(f.validities.at(-1), false);
   await f.close();
+});
+
+test("both booking and reschedule show three organized hours and immediately clear a selected hour when a refresh finds it booked", async () => {
+  for (const variant of ["default", "reschedule"]) {
+    const f = await fixture("components/ServiceTimeSlots.tsx", { selected: "07:00", variant });
+    const result = { serviceName: "ECG", date: "2027-02-10", serverNow: "2027-02-01T00:00:00+08:00", slots: [7, 8, 9].map(hour => ({
+      id: String(hour), startTime: "0" + hour + ":00", endTime: String(hour + 1).padStart(2, "0") + ":00",
+      capacity: 1, bookedCount: 0, remaining: 1, closed: false, isBreak: false, status: "available",
+    })) };
+    await f.resolve(0, result);
+    let times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    assert.equal(times.length, 3);
+    assert.ok(times.every(node => flat(node.props.style).width === "100%"), "Hourly rows remain readable on a phone");
+    assert.equal(f.validities.at(-1), true);
+    await f.poll();
+    await f.resolve(1, { ...result, slots: result.slots.map((slot, index) => index ? slot : { ...slot, bookedCount: 1, remaining: 0, status: "full" }) });
+    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    assert.equal(times[0].props.disabled, true); assert.equal(times[0].props.accessibilityState.selected, false);
+    assert.equal(flat(times[0].props.style).backgroundColor, "#d9dfe0", variant + " uses a clear booked gray");
+    assert.equal(times[1].props.disabled, false); assert.equal(times[2].props.disabled, false);
+    assert.equal(f.validities.at(-1), false); assert.equal(f.selections.at(-1), "");
+    const count = f.selections.length; await act(() => times[0].props.onPress()); assert.equal(f.selections.length, count);
+    assert.ok(f.tree.root.findAllByType("Text").some(node => node.props.children === "Already booked"));
+    await f.update({ selected: "" }); await f.poll(); await f.resolve(2, result);
+    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    assert.equal(times[0].props.disabled, false, "Cancellation makes the hour available again after refresh");
+    await f.close();
+  }
+});
+
+test("the mobile slot state fails closed for zero remaining places or invalid capacity data", () => {
+  const base = { startTime: "07:00", endTime: "08:00", capacity: 1, bookedCount: 0, remaining: 1, status: "available" };
+  const now = Date.parse("2027-02-01T00:00:00+08:00");
+  assert.equal(booking.slotState({ ...base, remaining: 0 }, "2027-02-10", now), "full");
+  assert.equal(booking.slotState({ ...base, capacity: NaN }, "2027-02-10", now), "unavailable");
+  assert.equal(booking.slotState({ ...base, remaining: undefined }, "2027-02-10", now), "unavailable");
 });

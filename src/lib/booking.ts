@@ -20,11 +20,12 @@ export type BookingSchedule = {
   serverNow: string;
   slots: BookingSlot[];
   dailyCapacity?: number;
+  slotCapacity?: number;
   dailyBookedCount?: number;
   dailyRemaining?: number;
 };
 export type BookingCalendar = {
-  serviceName: string; month: string; serverNow: string; dailyCapacity: number;
+  serviceName: string; month: string; serverNow: string; dailyCapacity: number; slotCapacity?: number;
   days: Array<{ date: string; status: "available" | "full" | "unavailable"; bookedCount: number; remaining: number; capacity: number }>;
 };
 
@@ -77,14 +78,14 @@ export async function bookingRequest<T>(session: Session, path: string, body?: u
 
 export async function loadBookingSlots(session: Session, service: string, date: string, excludedId = "") {
   const result = await bookingRequest<BookingSchedule>(session, `/booking/slots?mode=home_service&service=${encodeURIComponent(service)}&date=${encodeURIComponent(date)}${excludedId ? "&exclude=" + encodeURIComponent(excludedId) : ""}`);
-  if (result.mode !== "home_service" || result.dailyCapacity !== 3 || result.serviceName !== service || result.date !== date || !Array.isArray(result.slots)) {
+  if (result.mode !== "home_service" || result.dailyCapacity !== 3 || result.slotCapacity !== 1 || result.serviceName !== service || result.date !== date || !Array.isArray(result.slots)) {
     throw Object.assign(new Error("Home-service availability needs a clinic server update. Please contact the clinic."), { code: "BOOKING_BACKEND_OUTDATED" });
   }
   return result;
 }
 export async function loadBookingCalendar(session: Session, service: string, month: string, excludedId = "") {
   const result = await bookingRequest<BookingCalendar>(session, `/booking/calendar?service=${encodeURIComponent(service)}&month=${encodeURIComponent(month)}${excludedId ? "&exclude=" + encodeURIComponent(excludedId) : ""}`);
-  if (result.dailyCapacity !== 3 || result.serviceName !== service || result.month !== month || !Array.isArray(result.days)) {
+  if (result.dailyCapacity !== 3 || result.slotCapacity !== 1 || result.serviceName !== service || result.month !== month || !Array.isArray(result.days)) {
     throw Object.assign(new Error("Home-service availability needs a clinic server update. Please contact the clinic."), { code: "BOOKING_BACKEND_OUTDATED" });
   }
   return result;
@@ -96,8 +97,10 @@ export function clinicDate(now = new Date()) {
 
 export function slotState(slot: BookingSlot, date: string, now: number): BookingSlot["status"] {
   const start = Date.parse(`${date}T${slot.startTime}:00+08:00`);
-  if (slot.isBreak || slot.closed || !Number.isFinite(start) || start <= now || slot.status === "unavailable") return "unavailable";
-  if (slot.bookedCount >= slot.capacity || slot.status === "full") return "full";
+  if (slot.isBreak || slot.closed || !Number.isFinite(start) || start <= now || slot.status === "unavailable" ||
+    !Number.isFinite(slot.capacity) || slot.capacity < 1 || !Number.isFinite(slot.bookedCount) || slot.bookedCount < 0 ||
+    !Number.isFinite(slot.remaining) || slot.remaining < 0) return "unavailable";
+  if (slot.remaining === 0 || slot.bookedCount >= slot.capacity || slot.status === "full") return "full";
   return "available";
 }
 
