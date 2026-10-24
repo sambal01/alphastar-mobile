@@ -2,15 +2,13 @@
 
 Status: the authenticator-only backend and active-database rules are published, and local testing APK 1.0.52/build 53 is built and verified. The owner approved using the existing Realtime Database and default Firestore database, leaving Cloud Storage unprovisioned and billing unchanged. Real-device setup/login/recovery/disable still need a designated test account before wider enrollment. No Identity Platform upgrade is required. This is a custom TOTP service, not Firebase native MFA.
 
-The popup-free Google turn-off flow documented below is a newer local source update, not part of that published APK/backend release yet.
-
 ## Contract and access model
 
 The existing email/password or Google sign-in is the first factor. An enabled account receives an opaque, five-minute challenge instead of a usable app session. A correct six-digit authenticator code (or an unused recovery code) completes that challenge. The existing app PIN remains a separate lock after login.
 
 Secrets and temporary Firebase token pairs are AES-256-GCM encrypted with a dedicated, stable `PATIENT_AUTHENTICATOR_KEY` (64 hex characters, server only). TOTP uses SHA-1, six digits, 30 seconds and at most one adjacent interval. Accepted counters are atomically recorded to reject replay. Recovery codes are random, hashed, single-use and shown only on generation. Neither codes nor setup URIs may appear in logs, analytics, form drafts or persistent mobile storage.
 
-Canonical state is backend-only RTDB `patientAuthenticator/{uid}`. UID and original provider are taken from verified Firebase credentials, never from a client-selected patient ID. Backend transactions bound attempts, serialize enrollment changes and consume challenges. Enrollment requires a fresh first-factor credential or the recent Google sign-in described below. Password-account disable requires a fresh password and the existing second factor. Google-account disable can instead use an existing MFA-approved signed-in session and a freshly verified enrolled factor as described below. A client toggle is not authority.
+Canonical state is backend-only RTDB `patientAuthenticator/{uid}`. UID and original provider are taken from verified Firebase credentials, never from a client-selected patient ID. Backend transactions bound attempts, serialize enrollment changes and consume challenges. Enrollment requires a fresh first-factor credential or the recent Google sign-in described below. Disable still requires a fresh first-factor credential and the existing second factor. A client toggle is not authority.
 
 RTDB rules consult the canonical account policy. Firestore and Storage rules consult the backend-only Firestore `patientSecurity/{uid}` policy mirror. Enabled accounts require a server-issued **custom-token** session with the matching `alphastarMfaRevision` and `alphastarMfaProvider` claims. Raw Firebase password/Google tokens cannot access enabled patients' protected data. Never put those proof claims in permanent user custom claims: doing so would grant them to first-factor-only logins.
 
@@ -23,7 +21,7 @@ All endpoints return JSON and `Cache-Control: no-store`. Failures have `{ok:fals
 | POST `/api/patient-auth/authenticator/status` | Bearer session, original provider | `{available,enabled,recoveryCodesRemaining}` |
 | POST `/api/patient-auth/authenticator/setup` | Bearer session, current password/fresh Google credential, or `useRecentSignIn:true` for a recent verified Google session | `{setupToken,secret,uri,expiresIn}`; still OFF |
 | POST `/api/patient-auth/authenticator/enable` | Bearer session, `setupToken`, six-digit `code` | replacement session and recovery codes, ON only after verified commit |
-| POST `/api/patient-auth/authenticator/disable` | Bearer session, `operationToken`, current `code`; fresh first-factor credential for legacy/password clients, or `useCurrentSession:true` for a Google MFA-approved session | OFF only after verified commit; legacy clients receive a replacement session; the Google session flow returns `reuseSession:true` |
+| POST `/api/patient-auth/authenticator/disable` | Bearer session, fresh first-factor credential, current `code` | replacement first-factor session, OFF after verified commit |
 | POST `/api/patient-auth/authenticator/verify` | opaque `challengeToken`, `code` | replacement MFA-approved session |
 | Existing patient password/Google login | existing credentials | existing response when OFF; `{mfaRequired:true,challengeToken,expiresIn}` when ON |
 
@@ -32,16 +30,6 @@ All endpoints return JSON and `Cache-Control: no-store`. Failures have `{ok:fals
 When a Google-linked patient turns setup ON, the app requests the QR automatically using its current bearer session; it does not sign out of Google or open the Google account chooser. The backend first performs its existing revocation, UID, provider, patient-role and account-status checks. It accepts `useRecentSignIn:true` only when the verified Firebase token's original provider is `google.com` and its signed `auth_time` is at most five minutes old and not in the future. A refreshed token's `iat`, a client timestamp, a custom-token session, or a password session cannot satisfy this check. Stale/missing authentication returns HTTP 428 / `PATIENT_AUTHENTICATOR_RECENT_LOGIN_REQUIRED`; the user must sign in to Alphastar again. No silent fallback weakens this check. The flag is not accepted as authorization to disable an existing authenticator.
 
 Unexpected failures return a safe action/stage-specific message and a bounded error code. Server diagnostics include only the action, stage, error class and allowlisted upstream reason; never account identifiers, email, credentials, tokens, QR URIs, setup keys or recovery codes. An interrupted policy write stays blocked and retains its approved operation for retry; errors must not clear policies or report that protection is ON/OFF without confirmation.
-
-### Google-account turn-off without a Google popup
-
-The patient explicitly opens Turn off, then enters a fresh six-digit authenticator code. Completing the six digits submits that operation once automatically; an unused recovery code is a separate, manually submitted fallback. The app does not open Google sign-in, request Google permission, or send a Google ID token in this flow. It sends `useCurrentSession:true`, the existing bearer session, a stable random `operationToken`, the original provider and the entered code. Password-account confirmation is unchanged.
-
-The backend still validates bearer signature/revocation, UID, original provider, patient role and account status. The new Google-only path additionally requires a custom session with the correct signed MFA provider and policy revision; the atomic disable transaction verifies that proof against the current policy before accepting a new operation, then verifies and consumes the current TOTP or unused recovery code. Raw first-factor tokens, missing/wrong-provider/stale proofs, wrong/replayed codes and an active session alone cannot turn protection off. Retries may finish only the same already-approved operation, preserving existing fail-closed policy transitions and rate limits.
-
-After both policy stores confirm OFF, the response contains `reuseSession:true` instead of issuing another primary sign-in. The app retains the same UID, provider and existing token pair; no credentials are sent back to the server for this purpose, and no MFA proof is minted. The old proof cannot authorize access after a later enrollment changes its revision. Starting a new Google setup still requires the separately documented recent original Google sign-in.
-
-The user-approved backend-only turn-off fix was published on 18 October 2026 in commit `006b694142842ffb5b5d8ec5d4bd759b1381def2`. Render deploy `dep-dbac3ke7bikc73efmdog` reached `live` at 20:56 Manila time; readiness and unsigned-request rejection checks passed. No real patient authenticator was disabled by the release checks. Compatible current-session turn-off clients are included in the testing APKs from build 54 onward; the shorter dialog and legacy-error explanation are included in the verified local 1.0.55/build 56 testing APK. This deployment does not change new-setup freshness requirements, Firebase rules, secrets or patient-wide rollout approval.
 
 ## Activation prerequisites
 
@@ -70,7 +58,7 @@ Completion recorded on 18 October 2026: `(default)` now exists in `us-west1`, St
 
 If a policy update is interrupted, restore the backend's connectivity/permissions and retry the same operation, refresh authenticated security status, or sign in again to resume its already-approved intent. Never clear an enabled policy, change patient UID, mint proof manually, or disable MFA to hide an outage. Backups/restores must preserve both the RTDB state and Firestore mirror. Never delete a policy mirror for an enrolled account.
 
-Recovery codes are shown during successful setup and acknowledgement is required before dismissing that screen. Keep them outside the app. If the authenticator is still available but the saved codes are lost, the patient may turn protection off using the appropriate verified-session/primary-credential flow plus a current code and set it up again to generate a new set. Losing both the authenticator and recovery codes requires an identity-checked clinic recovery process; no email-only bypass has been added.
+Recovery codes are shown during successful setup and acknowledgement is required before dismissing that screen. Keep them outside the app. If the authenticator is still available but the saved codes are lost, the patient may turn protection off using fresh sign-in plus a current code and set it up again to generate a new set. Losing both the authenticator and recovery codes requires an identity-checked clinic recovery process; no email-only bypass has been added.
 
 ## Verification
 

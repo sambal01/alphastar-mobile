@@ -7,12 +7,10 @@ const dotenv = require("dotenv");
 const express = require("express");
 const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
-const { registerSmpeRoutes, submitSmpe, mutateSmpe } = require("./smpe-routes");
 const { registerSyncRoutes } = require("./sync-routes");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
 const { registerPatientPasswordChangeRoutes } = require("./patient-password-change");
-const { createPatientAuditWriter } = require("./patient-audit");
 const { createPatientAuthenticator, writePatientAuthenticatorPolicy } = require("./patient-authenticator");
 const { registerPatientAuthenticatorRoutes } = require("./patient-authenticator-routes");
 const { createPatientAuthenticatorAccess } = require("./patient-authenticator-access");
@@ -32,15 +30,6 @@ dotenv.config({ override: false, quiet: true });
 dotenv.config({ path: path.resolve(process.cwd(), "../.env"), override: false, quiet: true });
 
 const app = express();
-const auditPatientActivity = createPatientAuditWriter({
-  getDatabase: () => {
-    const instance = firebaseAdminApp();
-    if (!instance || !firebaseDatabaseUrl) throw new Error("Patient audit storage is unavailable.");
-    return getDatabase(instance);
-  },
-  cache: row => upsert("auditLogs", row, "audit"),
-  onError: details => console.warn("Patient activity audit could not be synchronized.", details),
-});
 // Staged rollout: enable only with the matching Firebase setting and new APK.
 const separatePatientProviders = process.env.PATIENT_SEPARATE_AUTH_PROVIDERS === "true";
 const accountPatientPinsEnabled = process.env.PATIENT_ACCOUNT_PIN_ENABLED === "true";
@@ -3115,7 +3104,6 @@ async function authenticatePatientAccount(req, firstFactorOnly = false) {
 }
 
 registerPatientAuthenticatorRoutes(app, {
-  audit: auditPatientActivity,
   service: patientAuthenticator,
   authenticate: req => authenticatePatientAccount(req, true),
   reauthenticate: async (account, body) => {
@@ -3160,21 +3148,9 @@ app.use("/api", patientAuthenticatorAccess.middleware);
 registerPatientAccountPinRoutes(app, {
   pins: accountPatientPins,
   authenticate: authenticatePatientAccount,
-  audit: auditPatientActivity,
-});
-
-app.post("/api/patient-auth/logout", async (req, res) => {
-  res.set("Cache-Control", "no-store");
-  try {
-    const account = await authenticatePatientAccount(req);
-    await auditPatientActivity(account, "patient_logout");
-    // Device-session clearing is done by the app, not global token revocation.
-    res.json({ ok: true });
-  } catch (error) { sendError(res, error); }
 });
 
 registerPatientPasswordChangeRoutes(app, {
-  audit: auditPatientActivity,
   authenticate: authenticatePatientAccount,
   reauthenticate: async (account, currentPassword) => {
     assertLoginAllowed(readStore(), account.email, "patient");
@@ -3505,10 +3481,7 @@ function patientMedicalRecordPayload(body = {}) {
   const historyFields = ["frequentSevereHeadache", "dizzinessFaintingSpell", "eyeVisionTrouble", "noseEarThroatProblem", "allergySkinDisease", "tuberculosis", "asthmaLungDisease", "heartDiseaseHeartAttack", "highLowBloodPressure", "stomachLiverIntestinalDisease", "kidneyBladderDisease", "hernia", "diabetesMellitus", "otherEndocrineDisease", "typhoidParatyphoidFever", "hepatitisInfectiousDisease", "sexuallyTransmittedDisease", "cancerTumor", "neurologicDisorders", "mentalDisorderDepressionAnxiety", "arthritisRheumatismFracture", "previousInjuries", "previousOperations", "previousHospitalization", "delayedMenstruation", "otherMedicalCondition"];
   const physicalFields = ["height", "weight", "bloodPressure", "pulseRate", "respiratoryRate", "temperature", "remarks"];
   const cleanedPersonal = Object.fromEntries(personalFields.map((field) => [field, sanitizePlainText(personal[field] || "", 300)]));
-  const cleanedHistory = Object.fromEntries(historyFields.map((field) => {
-    const answer = String(history[field] || "").toLowerCase();
-    return [field, ["yes", "no"].includes(answer) ? answer : ""];
-  }));
+  const cleanedHistory = Object.fromEntries(historyFields.map((field) => [field, String(history[field] || "").toLowerCase() === "yes" ? "yes" : "no"]));
   const cleanedPhysical = Object.fromEntries(physicalFields.map((field) => [field, sanitizePlainText(physical[field] || "", 120)]));
   const cleanedDetails = Object.fromEntries(historyFields.map((field) => [field, sanitizePlainText(details[field] || "", 500)]));
   return {
@@ -3740,7 +3713,6 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
       ]);
     }
 
-    await auditPatientActivity({ uid, email, fullName, authProviderId: "google.com" }, "patient_login", { verification: "primary" });
     res.json({
       email,
       fullName,
@@ -3849,7 +3821,6 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
         console.warn("Unable to send Google patient welcome email.", mailError.message);
       }
     }
-    await auditPatientActivity({ uid, email, fullName, authProviderId: "google.com" }, "patient_account_created");
     res.json({ email, fullName, ok: true, phone });
   } catch (error) {
     sendError(res, googleAuthError(error));
@@ -3906,10 +3877,6 @@ app.post("/api/auth/login", async (req, res) => {
     }
 
     clearLoginFailures(email, audience);
-
-    if (audience === "patient") {
-      await auditPatientActivity({ uid: result.localId, email: result.email || email, authProviderId: "password" }, "patient_login", { verification: "primary" });
-    }
 
     res.json({
       email: result.email,
@@ -4073,7 +4040,6 @@ app.post("/api/patient-auth/password-reset/otp/confirm", async (req, res) => {
     }
     await auth.updateUser(user.uid, { password });
     clearLoginFailures(email, "patient");
-    await auditPatientActivity({ uid: user.uid, email, authProviderId: "password", user }, "patient_password_reset");
     res.json({ message: "Password reset successfully. You can sign in with your new password.", ok: true });
   } catch (error) {
     sendError(res, error);
@@ -4521,7 +4487,6 @@ app.post("/api/patient-auth/signup", async (req, res) => {
     });
 
     removeConfirmedOrphanLocalPatients(email, confirmedOrphanUids);
-    await auditPatientActivity({ uid: result.localId, email: result.email || email, fullName, authProviderId: "password" }, "patient_account_created");
     res.status(201).json({
       email: result.email,
       emailVerified: true,
@@ -4743,7 +4708,6 @@ void bookingRoutes.processDueAppointments().catch((error) => {
   console.error("Initial appointment reminder/expiry check failed:", error.message || error);
 });
 registerQueueRoutes(app, { getFirebaseApp: firebaseAdminApp });
-registerSmpeRoutes(app);
 registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });
 
 app.post("/api/staff/appointments", async (req, res) => {
@@ -4848,24 +4812,86 @@ app.post("/api/patient/medical-records", async (req, res) => {
       throw error;
     }
     const database = getDatabase(firebaseAdminApp());
-    const payload = patientMedicalRecordPayload(body);
-    const ids = {
-      recordKey: requestedRecordId || id("record"), editing: Boolean(requestedRecordId),
-      medicalRecordId: "SMPE-" + Date.now().toString(36).toUpperCase() + "-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+    const existing = requestedRecordId
+      ? (await database.ref(`medicalRecords/${requestedRecordId}`).get()).val()
+      : null;
+    if (requestedRecordId && (!existing || existing.userId !== actor.uid || existing.recordType !== "patient_medical_record" || existing.patientSubmitted !== true)) {
+      const error = new Error("This medical record is not available for editing.");
+      error.status = 403;
+      error.code = "MEDICAL_RECORD_FORBIDDEN";
+      throw error;
+    }
+    const medicalRecordId = existing?.medicalRecordId || `SMPE-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const previousRevision = Number(existing?.revision);
+    const revision = existing ? (Number.isSafeInteger(previousRevision) && previousRevision > 0 ? previousRevision + 1 : 2) : 1;
+    const revisionHistory = Array.isArray(existing?.revisionHistory) ? [...existing.revisionHistory] : [];
+    if (existing) {
+      revisionHistory.push({
+        medicalHistory: existing.medicalHistory || {},
+        medicalHistoryDetails: existing.medicalHistoryDetails || {},
+        personalBackground: existing.personalBackground || {},
+        physicalAssessment: existing.physicalAssessment || {},
+        revision: revision - 1,
+        staffRemarks: existing.staffRemarks || "",
+        status: existing.status || "Pending Review",
+        submittedAt: existing.submittedAt || existing.recordedAt || existing.createdAt || "",
+      });
+    }
+    const record = {
+      ...(existing || {}),
+      ...patientMedicalRecordPayload(body),
+      id: requestedRecordId || id("record"),
+      createdAt: existing?.createdAt || submittedAt,
+      updatedAt: submittedAt,
+      medicalRecordId,
+      patientSubmitted: true,
+      recordedAt: submittedAt,
+      recordType: "patient_medical_record",
+      revision,
+      ...(existing ? { revisionHistory } : {}),
+      source: "mobile",
+      status: "Pending Review",
+      submittedAt,
+      title: "Student Medical & Physical Examination",
+      userId: actor.uid,
     };
-    const { record, notification, staffNotification, audit, updated } = await mutateSmpe(database, root =>
-      submitSmpe(root, payload, actor, ids, Date.parse(submittedAt)));
+    delete record.staffRemarks;
+    delete record.reviewedAt;
+    delete record.reviewedBy;
+    const notification = {
+      id: id("notice"),
+      createdAt: submittedAt,
+      updatedAt: submittedAt,
+      timestamp: submittedAt,
+      isRead: false,
+      read: false,
+      title: existing ? "Medical record updated" : "Medical record submitted",
+      message: existing
+        ? "Your updated Student Medical & Physical Examination was submitted for review."
+        : "Your Student Medical & Physical Examination was submitted for review.",
+      referenceId: record.id,
+      referenceType: "medicalRecords",
+      type: existing ? "medical_record_updated" : "medical_record_submitted",
+      userId: actor.uid,
+    };
+    // Save both rows together so desktop sync and the patient notification agree.
+    await database.ref().update({
+      [`medicalRecords/${record.id}`]: record,
+      [`notifications/${notification.id}`]: notification,
+    });
     try {
       upsert("medicalRecords", record, "record");
       upsert("notifications", notification, "notice");
-      upsert("notifications", staffNotification, "notice");
-      // The canonical audit was committed atomically with this revision.
-      upsert("auditLogs", audit, "audit");
+      const audit = addAudit(actor, existing ? "patient_medical_record_updated" : "patient_medical_record_submitted", "medicalRecords", record.id, {
+        source: "mobile",
+        revision,
+      });
+      await mirrorRealtimeRow("auditLogs", audit, actor.token);
     } catch (error) {
       // Firebase is canonical; a local cache/audit failure must not invite a duplicate submission.
       console.warn("Medical record saved to Firebase, but the local mirror was not updated.", error.message);
     }
-    res.status(updated ? 200 : 201).json({ ok: true, record, notification });
+    res.status(existing ? 200 : 201).json({ ok: true, record, notification });
   } catch (error) {
     sendError(res, error);
   }

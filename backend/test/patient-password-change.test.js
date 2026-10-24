@@ -63,20 +63,6 @@ test("password change checks current password twice, sends to the verified patie
   assert.equal(f.store.authChallenges[f.emails[0].challengeToken], undefined);
 });
 
-test("only a confirmed password change writes a safe event for the authenticated UID", async () => {
-  const events = [];
-  const f = fixture({ audit: async (account, action, options) => events.push({ uid: account.uid, action, options }) });
-  await f.request("send");
-  assert.equal(events.length, 0);
-  assert.equal((await f.request("confirm", { ...f.confirmBody(), code: "000000" })).status, 400);
-  assert.equal(events.length, 0);
-  assert.equal((await f.request("confirm", f.confirmBody())).status, 200);
-  assert.deepEqual(events, [{ uid: patient.uid, action: "patient_password_changed", options: undefined }]);
-  assert.doesNotMatch(JSON.stringify(events), /OldPassword|NewPassword|challengeToken|code/);
-  await f.request("confirm", f.confirmBody());
-  assert.equal(events.length, 1);
-});
-
 test("Google, unauthenticated or non-patient requests fail before email or mutation", async () => {
   const google = fixture(); google.account({ ...patient, authProviderId: "google.com" });
   for (const action of ["send", "confirm"]) assert.equal((await google.request(action, input)).status, 403);

@@ -1,5 +1,4 @@
 "use strict";
-const { recordPatientAudit } = require("./patient-audit");
 
 const fail = (message, status = 400, code = "PATIENT_PASSWORD_CHANGE_INVALID") => Object.assign(new Error(message), { status, code });
 
@@ -8,7 +7,7 @@ const fail = (message, status = 400, code = "PATIENT_PASSWORD_CHANGE_INVALID") =
 function registerPatientPasswordChangeRoutes(app, {
   authenticate, reauthenticate, updatePassword, createChallenge, verifyChallenge,
   forgetChallenge, sendEmail, isStrongPassword, passwordRulesMessage,
-  maskEmail, resendDelaySeconds, now = Date.now, audit = async () => {},
+  maskEmail, resendDelaySeconds, now = Date.now,
 }) {
   const purpose = account => `patient_password_change_otp:${account.uid}`;
   const passwordInput = (body, account) => {
@@ -77,7 +76,6 @@ function registerPatientPasswordChangeRoutes(app, {
         throw fail("Unable to confirm the change. Please sign in using your new password.", 503, "PATIENT_PASSWORD_CHANGE_UNCONFIRMED");
       }
       if (updated.localId !== account.uid || !updated.idToken || !updated.refreshToken) throw fail("Your password may have changed. Please sign in again using your new password.", 503, "PATIENT_PASSWORD_CHANGE_UNCONFIRMED");
-      await recordPatientAudit(audit, account, "patient_password_changed");
       res.json({ ok: true, localId: account.uid, idToken: updated.idToken, refreshToken: updated.refreshToken });
     } catch (cause) { sendFailure(res, cause); }
   });

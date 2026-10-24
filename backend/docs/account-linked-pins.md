@@ -34,18 +34,12 @@ the backend is updated. Source changes do not change Render or Firebase.
   verifier protected by HMAC-SHA256 with the server-only pepper. The raw PIN is
   sent only in an HTTPS request, never saved or logged. API responses do not
   expose the salt/verifier. TLS must terminate at a trusted Render proxy.
-- Root client reads and writes are denied. Staff reads are granted on the
-  clinic-data collections rather than at the root, so `patientAccountPins`,
-  `patientProviderIdentities`, `emailRegistry` and `socialAccounts` stay
-  backend-only. Firebase Admin bypasses these rules; ordinary patient and
-  staff/admin-token clients cannot read or write these internal records.
-  The server-only pepper remains essential protection against offline
-  enumeration of the one-million-value PIN space if an Admin export is exposed.
-- Live legacy rules that grant root access to every signed-in user must not
-  remain in place during PIN rollout. A child deny cannot override them.
-  Test the staff website against the replacement rules before rollout. It
-  must read allowed collections, not the entire root database or internal
-  identity registries. Rules do not delete existing database data.
+- `patientAccountPins` is denied to ordinary patient database clients and cannot
+  be written by client accounts. Existing root-level staff/admin read grants
+  still inherit into this node (a child deny cannot revoke an ancestor grant),
+  so database administrators may see **peppered** verifier metadata, not the
+  unpeppered derivation or PIN. The server-only pepper is essential protection
+  against offline enumeration of the one-million-value PIN space.
 - Ten failed attempts require email recovery. From five attempts there is an
   increasing delay. Attempts are durable RTDB transactions with a per-account
   in-flight reservation; restarting the backend/reinstalling cannot clear them.
@@ -65,26 +59,3 @@ the backend is updated. Source changes do not change Render or Firebase.
 
 The implementation and tests are local until deployed. Do not publish this APK
 as ready for patients while account PIN configuration is still disabled.
-
-## Security Settings update (v1.0.14 / build 15)
-
-- Profile > Account > Security Settings contains Change PIN and Change password.
-- Deploy the updated `src/patient-account-pin.js` before distributing this APK.
-  No additional secret or Firebase rules change is needed if account-linked
-  PINs are already enabled. Preserve the existing pepper.
-- `POST /api/patient-auth/pin/beginChange` checks the current PIN using the same
-  durable attempt limits as login. Only a successful check creates a five-minute
-  change approval. Its hashed value is bound to the UID/provider and PIN revision.
-- `POST /api/patient-auth/pin/change` consumes that approval and replaces the PIN
-  atomically. Recovery, a competing change, or a new approval invalidates the
-  earlier approval. Ordinary PIN verification never creates change permission.
-- Change-password reauthentication must return the signed-in patient UID before
-  calling Firebase's password-update endpoint. Replacement tokens are saved
-  before success is shown. Background refresh is suspended during that operation
-  so an old refresh cannot overwrite the replacement session.
-- Google passwords remain managed by Google Account settings. This feature does
-  not link or merge separate Google and password patient accounts.
-- PINs, passwords and change approvals are held in memory only and are not part
-  of saved form drafts. Test both providers, confirmation mismatches, wrong
-  credentials, expiry, loss of network, and background/lock behavior before
-  distributing the APK to patients.

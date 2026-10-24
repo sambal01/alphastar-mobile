@@ -300,7 +300,6 @@ async function requestRoute(route, config = {}) {
   assert.ok(start >= 0 && end > start);
   const context = {
     app: { post: (_, value) => { handler = value; } },
-    auditPatientActivity: async (account, action, options) => { effects.push({ audit: action, account, options }); },
     separatePatientProviders: false,
     requestBody: (req) => req.body,
     patientAuthenticator: { challenge: async () => config.mfaRequired ? { mfaRequired: true, challengeToken: "synthetic-challenge", expiresIn: 300 } : null },
@@ -386,31 +385,8 @@ async function requestRoute(route, config = {}) {
     fullName: patient.fullName, phone: patient.phone,
     ...config.body,
   } }, response);
-  return { response, writes, effects, audits: effects.filter(value => value?.audit) };
+  return { response, writes, effects };
 }
-
-test("patient email/Google registration and sign-in log the correct verified account without credentials", async () => {
-  const email = await requestRoute("/api/patient-auth/signup", { collections: {} });
-  assert.equal(email.response.statusCode, 201);
-  assert.deepEqual(email.audits.map(row => row.audit), ["patient_account_created"]);
-  assert.equal(email.audits[0].account.authProviderId, "password");
-  const google = await requestRoute("/api/patient-auth/google/complete");
-  assert.deepEqual(google.audits.map(row => row.audit), ["patient_account_created"]);
-  assert.equal(google.audits[0].account.authProviderId, "google.com");
-  for (const route of ["/api/auth/login", "/api/patient-auth/google/sign-in"]) {
-    const signedIn = await requestRoute(route);
-    assert.deepEqual(signedIn.audits.map(row => row.audit), ["patient_login"]);
-    assert.equal(signedIn.audits[0].account.uid, identity.uid);
-    assert.equal(signedIn.audits[0].options.verification, "primary");
-    const pending = await requestRoute(route, { mfaRequired: true });
-    assert.equal(pending.response.body.mfaRequired, true); assert.equal(pending.audits.length, 0);
-  }
-  const incomplete = await requestRoute("/api/patient-auth/google/sign-in", { collections: {} });
-  assert.equal(incomplete.response.body.requiresProfile, true); assert.equal(incomplete.audits.length, 0);
-  const failed = await requestRoute("/api/auth/login", { realtimeSetFailure: "users/patient-uid" });
-  assert.equal(failed.audits.length, 0);
-  assert.doesNotMatch(JSON.stringify([...email.audits, ...google.audits]), /idToken|refreshToken|test-password|test-google-token|registrationToken/);
-});
 
 test('Google completion sends a welcome email once and does not fail an account on mail failure', async () => {
   const first = await requestRoute('/api/patient-auth/google/complete');

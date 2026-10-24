@@ -3,7 +3,6 @@
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
 const { transactionWithLiveSnapshot } = require("./realtime-transaction");
-const { recordPatientAudit } = require("./patient-audit");
 const pbkdf2 = promisify(crypto.pbkdf2);
 const ITERATIONS = 600_000;
 const error = (message, status, code) => Object.assign(new Error(message), { status, code });
@@ -173,26 +172,20 @@ function createPatientAccountPin({ getDatabase, enabled, pepper, now = Date.now,
   };
 }
 
-function registerPatientAccountPinRoutes(app, { pins, authenticate, audit = async () => {} }) {
+function registerPatientAccountPinRoutes(app, { pins, authenticate }) {
   for (const action of ["status", "create", "verify", "reset", "beginChange", "change"]) {
     app.post(`/api/patient-auth/pin/${action}`, async (req, res) => {
       res.set("Cache-Control", "no-store");
-      let account;
       try {
         pins.ready();
-        account = await authenticate(req);
+        const account = await authenticate(req);
         if (action === "create" && (!Number.isFinite(account.authTime) || Date.now() / 1000 - account.authTime > 300 || account.authTime > Date.now() / 1000 + 30)) {
           throw error("Please sign in again before linking your PIN.", 401, "PATIENT_PIN_FRESH_LOGIN_REQUIRED");
         }
         const body = req.body || {};
         const result = await pins[action](account, body.pin, action === "change" ? body.changeToken : body.resetToken);
-        const events = { create: "patient_pin_created", verify: "patient_pin_verified", reset: "patient_pin_reset", change: "patient_pin_changed" };
-        if (events[action]) await recordPatientAudit(audit, account, events[action]);
         res.json({ ok: true, ...result });
       } catch (cause) {
-        if (account && ["PATIENT_PIN_INCORRECT", "PATIENT_PIN_LOCKED"].includes(cause.code)) {
-          await recordPatientAudit(audit, account, "patient_pin_failed", { reason: cause.code });
-        }
         const status = cause.status || 503;
         res.status(status).json({ ok: false, code: cause.code || "PATIENT_PIN_UNAVAILABLE",
           error: cause.status ? cause.message : "Account PIN access is temporarily unavailable. Please try again shortly." });
