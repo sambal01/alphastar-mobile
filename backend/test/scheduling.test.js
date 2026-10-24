@@ -29,6 +29,7 @@ test("successful booking creates one private unread notification; retries preser
 
 test("an in-progress appointment does not block a patient from booking another visit", () => {
   const root = seed();
+  save(root, booking.defaultSlots(DAY));
   const inProgress = booking.createBooking(root, input(), patient, NOW);
   inProgress.status = "in_progress";
   inProgress.appointmentStatus = "in_progress";
@@ -71,6 +72,7 @@ test("a staff-created appointment notifies the selected patient, not the staff m
 test("staff approval saves an editable destination and notifies the patient", () => {
   const root = seed();
   const appointment = booking.createBooking(root, input(), patient, NOW);
+  Object.assign(appointment, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   booking.updateBooking(root, appointment.id, {
     status: "approved", destinationFloor: "3rd Floor", destinationRoom: "X-Ray Room",
   }, admin, NOW + 1000, "decision");
@@ -86,9 +88,28 @@ test("staff approval saves an editable destination and notifies the patient", ()
 test("staff cannot approve a pending appointment without an allowed floor and room", () => {
   const root = seed();
   const appointment = booking.createBooking(root, input(), patient, NOW);
+  Object.assign(appointment, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   assert.throws(() => booking.updateBooking(root, appointment.id, { status: "approved" }, admin, NOW + 1000, "decision"), /destination floor and enter the destination room/);
   assert.throws(() => booking.destinationForAppointment(root, appointment, { destinationFloor: "4th Floor", destinationRoom: "Room 401" }), /1st Floor, 2nd Floor, or 3rd Floor/);
   assert.equal(appointment.destinationFloor, undefined);
+});
+
+test("home-service approval needs no clinic destination and never creates a queue", () => {
+  const root = seed();
+  const appointment = booking.createBooking(root, input(), patient, NOW);
+  assert.equal(appointment.visitType, "home_service");
+  booking.updateBooking(root, appointment.id, { status: "approved" }, admin, NOW + 1000, "decision");
+  assert.equal(appointment.status, "approved");
+  assert.equal(appointment.destinationFloor, "");
+  assert.equal(appointment.destinationRoom, "");
+  assert.equal(Object.keys(root.queueEntries || {}).length, 0);
+  const notice = root.notifications[`appointment_destination_${appointment.id}`];
+  assert.match(notice.message, /home-service.*approved/);
+  assert.doesNotMatch(notice.message, /when your queue number is called|Destination:/);
+  booking.updateBooking(root, appointment.id, { status: "in_progress" }, admin, NOW + 2000, "decision");
+  booking.updateBooking(root, appointment.id, { status: "completed" }, admin, NOW + 3000, "decision");
+  assert.equal(Object.keys(root.queueEntries || {}).length, 0);
+  assert.equal(appointment.completedAt, new Date(NOW + 3000).toISOString());
 });
 
 function seed() {
@@ -216,6 +237,8 @@ test("removing booked intervals preserves them as closed; removing empty ones wo
 
 test("admin rescheduling enforces target capacity and atomically moves availability", () => {
   const root = seed();
+  // This test exercises an explicitly configured older hourly schedule.
+  save(root, booking.defaultSlots(DAY));
   booking.createBooking(root, input(), patient, NOW);
   booking.createBooking(root, input("appointment_2", "08:00"), {...patient,uid:"patient_b"}, NOW);
   booking.createBooking(root, input("appointment_3", "08:00"), {...patient,uid:"patient_c"}, NOW);
@@ -387,7 +410,7 @@ test("legacy Firestore-only bookings count and import on a confirmed write witho
   const root = seed();
   save(root, oneSlot(2));
   const legacy = {
-    legacy_only: { id: "legacy_only", userId: "legacy_patient", patientName: "Legacy Patient", serviceName: SERVICE, scheduledAt: `${DAY}T07:00:00+08:00`, status: "confirmed" },
+    legacy_only: { id: "legacy_only", source: "mobile", userId: "legacy_patient", patientName: "Legacy Patient", serviceName: SERVICE, scheduledAt: `${DAY}T07:00:00+08:00`, status: "confirmed" },
     stale_copy: { id: "stale_copy", userId: patient.uid, serviceName: SERVICE, scheduledAt: `${DAY}T07:00:00+08:00`, status: "confirmed" },
   };
   root.appointments.stale_copy = { ...legacy.stale_copy, status: "cancelled" };
@@ -442,6 +465,7 @@ test("an active catalog service stored with service_name can be booked", () => {
 
 test("patient reschedule requests use the booking API and retain the current reservation", async () => {
   const root = seed();
+  save(root, booking.defaultSlots(DAY));
   booking.createBooking(root, input(), patient, NOW);
   const fixture = requestFixture(root);
 
@@ -478,6 +502,7 @@ test("patient reschedule requests use the booking API and retain the current res
 
 test("patient appointment aliases resolve to the canonical RTDB record for reschedule and cancellation", async () => {
   const root = seed();
+  save(root, booking.defaultSlots(DAY));
   const created = booking.createBooking(root, input("embedded_client_id"), patient, NOW);
   const recordKey = "rtdb_push_record_42";
   const embeddedId = "embedded_client_id";
@@ -526,6 +551,7 @@ test("patient appointment aliases resolve to the canonical RTDB record for resch
 
 test("an unanswered reschedule request is automatically approved after 15 minutes", () => {
   const root = seed();
+  save(root, booking.defaultSlots(DAY));
   const appointment = booking.createBooking(root, input(), patient, NOW);
   booking.requestBookingReschedule(root, appointment.id, { requestedScheduledAt: `${DAY}T08:00:00+08:00` }, patient, NOW);
 
@@ -615,6 +641,7 @@ test("a missed approved appointment expires at the next Manila midnight and rele
   const root = seed();
   save(root, oneSlot(1));
   const appointment = booking.createBooking(root, input(), patient, NOW);
+  Object.assign(appointment, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   booking.updateBooking(root, appointment.id, {
     status: "approved", destinationFloor: "2nd Floor", destinationRoom: "Lab",
   }, admin, NOW, "decision");
@@ -642,13 +669,16 @@ test("a missed approved appointment expires at the next Manila midnight and rele
 
 test("checked-in appointments and appointments already in service never expire", () => {
   const root = seed();
+  save(root, booking.defaultSlots(DAY));
   const checkedIn = booking.createBooking(root, input(), patient, NOW);
+  Object.assign(checkedIn, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   booking.updateBooking(root, checkedIn.id, {
     status: "approved", destinationFloor: "2nd Floor", destinationRoom: "Lab",
   }, admin, NOW, "decision");
   booking.updateBooking(root, checkedIn.id, { status: "checked_in" }, admin, NOW + 1, "decision");
 
   const serving = booking.createBooking(root, input("appointment_2", "08:00"), { ...patient, uid: "patient_b" }, NOW);
+  Object.assign(serving, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   booking.updateBooking(root, serving.id, {
     status: "approved", destinationFloor: "2nd Floor", destinationRoom: "Lab",
   }, admin, NOW, "decision");
@@ -666,7 +696,7 @@ test("a future reschedule request is not expired when the original visit day end
   const root = seed();
   const appointment = booking.createBooking(root, input(), patient, NOW);
   booking.requestBookingReschedule(root, appointment.id, {
-    requestedScheduledAt: "2026-09-10T08:00:00+08:00",
+    requestedScheduledAt: "2026-09-10T07:00:00+08:00",
   }, patient, NOW);
 
   assert.deepEqual(booking.processDueAppointmentEvents(root, Date.parse("2026-09-10T00:00:00+08:00")), { reminded: [], expired: [] });

@@ -1,4 +1,5 @@
 "use strict";
+const { isHomeServiceAppointment } = require("./appointment-mode");
 
 const crypto = require("node:crypto");
 const journey = require("./service-journey");
@@ -158,11 +159,12 @@ function assertDestinationAvailable(root, entry, requestedStatus) {
 }
 
 function addQueueEntry(root, input, actor, now, id) {
-  root.queueEntries ||= {};
   const reference = clean(input.appointmentRecordId || input.appointmentId || input.appointmentInternalId);
   const appointment = reference ? appointmentFor(root, { appointmentId: reference }) : null;
   const appointmentRecordId = appointment ? journey.appointmentRecordId(root, appointment) : "";
   if (reference && !appointment) throw new QueueError("Appointment not found. Refresh the appointment list.", 404, "QUEUE_APPOINTMENT_NOT_FOUND");
+  if (isHomeServiceAppointment(appointment || input)) throw new QueueError("Home-service appointments do not use the clinic queue.", 409, "HOME_SERVICE_NO_QUEUE");
+  root.queueEntries ||= {};
   if (appointment && ["cancelled", "canceled", "rejected", "declined", "completed", "deleted", "expired"].includes(clean(appointment.status).toLowerCase())) throw new QueueError("This appointment cannot be added to the active queue.", 409);
   const timestamp = new Date(now).toISOString();
   const date = clinicDate(now);
@@ -240,6 +242,14 @@ function changeQueueEntry(root, id, input, actor, now, remove = false) {
 
 // Called inside the appointment transaction: approval and the queue become visible together.
 function syncAppointmentQueue(root, appointment, actor, now) {
+  if (isHomeServiceAppointment(appointment)) {
+    if (String(appointment.status || appointment.appointmentStatus).toLowerCase() === "completed") {
+      const completedAt = new Date(now).toISOString();
+      appointment.completedAt ||= completedAt;
+      for (const step of journey.steps(root, appointment.id)) step.completed_at ||= completedAt;
+    }
+    return;
+  }
   const appointmentRecordId = journey.appointmentRecordId(root, appointment) || appointment.id;
   const appointmentReference = appointment.id || appointmentRecordId;
   const status = clean(appointment.status || appointment.appointmentStatus).toLowerCase();
