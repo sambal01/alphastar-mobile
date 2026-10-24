@@ -100,7 +100,6 @@ export default function RescheduleAppointment({ session, appointment, appointmen
   return (
     <View style={styles.panel}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} bounces={false}>
-        <Text style={styles.intro}>Find a date and time that works better for you.</Text>
         <View style={styles.summary}>
           <View style={styles.summaryHeading}>
             <View style={styles.summaryIcon}><AppIcon name="calendar" size={23} color={colors.accent} /></View>
@@ -172,20 +171,19 @@ const styles = StyleSheet.create({
   panel: { alignSelf: "center", flex: 1, minHeight: 0, width: "100%", maxWidth: 600 },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 2, paddingBottom: 12 },
-  intro: { ...typography.bodySmall, color: "#42685f", marginBottom: 14, marginHorizontal: 2 },
   summary: { ...cardSurface, borderRadius: 18, padding: 16, marginBottom: 14 },
   summaryHeading: { flexDirection: "row", gap: 12, alignItems: "center" },
-  summaryIcon: { backgroundColor: colors.accentSoft, width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  summaryIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   flexCopy: { flex: 1, minWidth: 0 },
   label: { ...typography.bodySmall, fontSize: 12, lineHeight: 18, color: colors.muted },
   service: { ...typography.section, color: colors.text, marginTop: 2 },
   currentSchedule: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginTop: 12, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   schedule: { ...typography.body, color: colors.text, flexShrink: 1 },
-  timeBadge: { backgroundColor: colors.accentSoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, flexDirection: "row", gap: 6, alignItems: "center" },
+  timeBadge: { paddingVertical: 4, flexDirection: "row", gap: 6, alignItems: "center" },
   timeBadgeText: { ...typography.buttonSmall, color: colors.accent },
   section: { ...cardSurface, padding: 14, borderRadius: 18, marginBottom: 14 },
   sectionHeading: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 },
-  step: { minWidth: 28, minHeight: 28, paddingHorizontal: 7, paddingVertical: 3, backgroundColor: colors.accentSoft, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  step: { minWidth: 28, minHeight: 28, paddingHorizontal: 7, paddingVertical: 3, alignItems: "center", justifyContent: "center" },
   stepText: { ...typography.buttonSmall, color: colors.accent },
   sectionTitle: { ...typography.section, color: colors.text, flex: 1 },
   datePicker: { marginBottom: 0 },

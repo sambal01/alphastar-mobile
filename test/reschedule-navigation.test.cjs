@@ -318,6 +318,7 @@ function componentRuntime(dimensions = { height: 800, fontScale: 1 }) {
       const tree = nodes(componentExports.default(props));
       const scroll = tree.find(node => node.type === 'ScrollView');
       return {
+        nodes: tree,
         text: tree.filter(node => node.type === 'Text').map(node => React.Children.toArray(node.props.children)
           .filter(child => typeof child === 'string' || typeof child === 'number').join('')).join('\n'),
         actionsScroll: nodes(scroll).some(node => node.type === 'Pressable' && node.props.onPress === props.onCancel),
@@ -368,6 +369,28 @@ test('the reschedule form requires a valid slot and resets its selection when th
   assert.equal(tree.submit.props.disabled, true);
   assert.equal(tree.cancel.props.disabled, true);
   assert.match(tree.text, /Sending request/);
+});
+
+test('reschedule step numbers, calendar and current time have no badge backgrounds and the intro is removed', () => {
+  const tree = componentRuntime().render();
+  assert.doesNotMatch(tree.text, /Find a date and time that works better for you/);
+  assert.match(tree.text, /Choose a date/);
+  assert.match(tree.text, /Choose a time/);
+  for (const label of ['1', '2']) {
+    const number = tree.nodes.find(node => node.type === 'Text' && node.props.children === label);
+    assert.ok(number, 'Step number remains readable');
+    const parent = tree.nodes.find(node => React.Children.toArray(node.props.children).some(child => child.type === 'Text' && child.props.children === label));
+    assert.ok(parent);
+    assert.equal(Object.hasOwn(parent.props.style, 'backgroundColor'), false);
+    assert.ok(parent.props.style.minHeight >= 28);
+  }
+  for (const name of ['calendar', 'clock']) {
+    const icon = tree.nodes.find(node => node.type === 'AppIcon' && node.props.name === name && (name !== 'clock' || node.props.size === 14));
+    const parent = tree.nodes.find(node => React.Children.toArray(node.props.children).some(child => child.type === 'AppIcon' && child.props.name === name && child.props.size === icon.props.size));
+    assert.ok(parent, name + ' icon remains visible');
+    assert.equal(Object.hasOwn(parent.props.style, 'backgroundColor'), false);
+  }
+  assert.equal(tree.submit.props.disabled, true, 'Appearance changes do not bypass slot validation');
 });
 
 test('reschedule actions scroll with content on short screens or with larger text', () => {
