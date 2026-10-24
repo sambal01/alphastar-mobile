@@ -15,13 +15,15 @@ type Props = {
   onSelect: (time: string) => void;
   onValidity: (valid: boolean) => void;
   variant?: "default" | "reschedule";
+  excludedId?: string;
 };
-const colors = { available: "#effbf5", selected: "#0f8f82", full: "#d64545", unavailable: "#d9dfe0" };
+const colors = { available: "#effbf5", selected: "#0f8f82", full: "#d9dfe0", unavailable: "#d9dfe0" };
 
-export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity, variant = "default" }: Props) {
+export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity, variant = "default", excludedId = "" }: Props) {
   const { fontScale } = useWindowDimensions();
   const readable = variant === "reschedule";
-  const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
+  const [loadedSchedule, setLoadedSchedule] = useState<{ owner: string; excludedId: string; value: BookingSchedule } | null>(null);
+  const schedule = loadedSchedule?.owner === session.uid && loadedSchedule?.excludedId === excludedId ? loadedSchedule.value : null;
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -34,7 +36,7 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
   useEffect(() => {
     let disposed = false;
     let fetching = false;
-    setSchedule(null);
+    setLoadedSchedule(null);
     setLoading(true);
     setError("");
     callbacks.current.onValidity(false);
@@ -43,12 +45,12 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
       if (disposed || fetching || !validDate || !service) return;
       fetching = true;
       try {
-        const result = await loadBookingSlots(session, service, date);
+        const result = await loadBookingSlots(session, service, date, excludedId);
         if (disposed) return;
         const serverTime = Date.parse(result.serverNow);
         offset.current = Number.isFinite(serverTime) ? serverTime - Date.now() : 0;
         setNow(Date.now() + offset.current);
-        setSchedule(result);
+        setLoadedSchedule({ owner: session.uid, excludedId, value: result });
         setError("");
       } catch (e) {
         if (!disposed) setError(isBookingBackendUnavailable(e)
@@ -70,7 +72,7 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
     }, 10000);
     const resumed = AppState.addEventListener("change", state => { if (state === "active") void refresh(); });
     return () => { disposed = true; clearInterval(clockTimer); clearInterval(timer); resumed.remove(); };
-  }, [session.uid, session.idToken, service, date, refreshKey, retry]);
+  }, [session.uid, session.idToken, service, date, refreshKey, retry, excludedId]);
 
   const current = schedule?.date === date && schedule?.serviceName.toLowerCase() === service.toLowerCase();
   const slots = current ? schedule.slots.filter(slot => !slot.isBreak) : [];
@@ -80,8 +82,8 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
     if (selected && !selectionValid && !loading) callbacks.current.onSelect("");
   }, [selected, selectionValid, loading]);
 
-  const columns = readable && (fontScale > 1.2 || (width > 0 && width < 290)) ? 1 : width >= 520 ? 3 : 2;
-  const buttonWidth = width > 0 ? (width - 8 * (columns - 1)) / columns : "48%";
+  const columns = slots.length <= 1 || fontScale > 1.2 || (width > 0 && width < 320) ? 1 : width >= 720 ? 3 : 2;
+  const buttonWidth = width > 0 ? (width - 8 * (columns - 1)) / columns : columns === 1 ? "100%" : "48%";
   return (
     <View>
       {!readable && <View style={styles.legend}>
@@ -96,21 +98,18 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
         {slots.map(slot => {
           const status = loading || error ? "unavailable" : slotState(slot, date, now);
           const active = status === "available" && selected === slot.startTime;
-          const label = `${slotTimeLabel(slot.startTime)} – ${slotTimeLabel(slot.endTime)}`;
+          const label = `${slotTimeLabel(slot.startTime)} to ${slotTimeLabel(slot.endTime)}`;
           return <Pressable key={slot.id} disabled={status !== "available"}
             accessibilityRole="button" accessibilityLabel={`${label}, ${active ? "selected" : status}`}
             accessibilityState={{ disabled: status !== "available", selected: active }}
-            onPress={() => callbacks.current.onSelect(slot.startTime)}
+            onPress={() => { if (status === "available") callbacks.current.onSelect(slot.startTime); }}
             style={[styles.button, readable && styles.readableButton, { width: buttonWidth, backgroundColor: readable && !active ? status === "available" ? "#f4fbf8" : "#f1f3f3" : colors[active ? "selected" : status] }, readable && active && styles.readableSelected]}>
             <Text
-              adjustsFontSizeToFit={!readable}
-              minimumFontScale={0.8}
-              numberOfLines={readable ? undefined : 1}
-              style={[styles.time, (active || (!readable && status === "full")) && styles.whiteText]}
+              style={[styles.time, active && styles.whiteText]}
             >
               {label}
             </Text>
-            {readable && <Text style={[styles.slotStatus, active && styles.whiteText]}>{active ? "Selected" : status === "available" ? "Available" : status === "full" ? "Fully booked" : "Unavailable"}</Text>}
+            <Text style={[styles.slotStatus, active && styles.whiteText]}>{active ? "Selected" : status === "available" ? `${slot.remaining} remaining` : status === "full" ? "Fully booked" : "Unavailable"}</Text>
           </Pressable>;
         })}
       </View>
@@ -126,7 +125,7 @@ const styles = StyleSheet.create({
   },
   dot: { width: 12, height: 12, borderRadius: 3, borderWidth: 1, borderColor: "#b7c9c3" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
-  button: { height: layout.buttonHeight, borderRadius: layout.buttonRadius, borderWidth: 1, borderColor: "#e5e7eb", justifyContent: "center", alignItems: "center", paddingHorizontal: 4 },
+  button: { minHeight: 68, paddingVertical: 10, borderRadius: layout.buttonRadius, borderWidth: 1, borderColor: "#b7c9c3", justifyContent: "center", alignItems: "center", paddingHorizontal: 8 },
   time: {
     ...typography.buttonSmall,
     color: "#24473f",

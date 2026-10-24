@@ -116,6 +116,31 @@ test('email PIN recovery keypad uses the matching create and confirm progress st
   await f.close();
 });
 
+test('recovery create and confirm keep the same top-aligned tracker on short and regular phones', async () => {
+  const flatten = value => Object.assign({}, ...[value].flat(Infinity).filter(Boolean));
+  for (const dimensions of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+    const f = await fixture({ recoveryFlow: true }, dimensions);
+    try {
+      const assertLayout = activeStep => {
+        assert.equal(f.tree.root.findByType('Progress').props.activeStep, activeStep);
+        const content = flatten(f.tree.root.findByType('Scroll').props.contentContainerStyle);
+        assert.equal(content.justifyContent, 'flex-start');
+        assert.equal(content.paddingTop, 68, 'Matches OTP content and Back row');
+        assert.equal(content.paddingBottom, 24);
+        assert.equal(content.paddingVertical, undefined, 'Explicit edges prevent compact padding from overriding recovery on web');
+        const body = f.tree.root.findAllByType('View').map(node => flatten(node.props.style))
+          .find(style => style.width === '100%' && style.maxWidth === 420);
+        assert.equal(body.justifyContent, 'flex-start');
+        assert.equal(body.paddingBottom, 28);
+        assert.equal(body.position, undefined, 'Recovery remains scrollable, not fixed');
+      };
+      assertLayout(2);
+      await f.enter('123456');
+      assertLayout(3);
+    } finally { await f.close(); }
+  }
+});
+
 test('PIN boxes expose a full-size native input without a keyboard-dismiss touch handler', async () => {
   const f = await fixture({ mode: 'unlock' });
   try {

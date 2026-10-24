@@ -43,6 +43,7 @@ function fixture(saved = {}, options = {}) {
     patientNavigationRef: { current: patientNavigation(saved) }, restoredPatientUidRef: { current: null },
     sessionRef: { current: null }, pinGateRef: { current: null }, logoutPendingRef: { current: false },
     appStateRef: { current: 'active' }, googlePickerOpenRef: { current: false },
+    recordRemotePatientActivity() { events.push(['remote-activity']); },
     lastPatientActivityRef: { current: now }, lastPatientActivityPersistedRef: { current: 0 },
     previousScreenRef: { current: 'dashboard' }, medicalHistoryReturnRef: { current: null },
     medicalHistoryNotificationsReturnRef: { current: 'dashboard' }, medicalHistoryRecordIdRef: { current: null },
@@ -109,6 +110,8 @@ test('a cold restart within ten minutes restores the exact page, editor and form
     { screen: 'reschedule', rescheduleAppointmentId: 'a', scheduleNotificationReturn: 'dashboard' },
     { screen: 'securitySettings' }, { screen: 'termsAndConditions', previousScreen: 'profile' }, { screen: 'notifications', previousScreen: 'profile' },
     { screen: 'records', recordsFormOpen: true, medicalHistoryReturn: 'notifications', medicalHistoryRecordId: 'saved' },
+    { screen: 'records', recordsFormOpen: true, smpeStep: 6, medicalHistoryReturn: 'profile', medicalHistoryRecordId: 'older-smpe' },
+    { screen: 'records', recordsFormOpen: true, smpeStep: 6, medicalHistoryReturn: 'notifications', medicalHistoryRecordId: 'notified-smpe' },
   ]) {
     const f = fixture(saved); await f.drafts.flush();
     // A new store represents a genuinely new JS process, not a memory peek.
@@ -133,6 +136,35 @@ test('expired, missing, future and locked cold-start timestamps never read or re
     assert.equal(f.state.gate.kind, 'unlock'); assert.equal(f.state.session, null);
     assert.equal(f.events.some(event => event[0] === 'screen'), false);
   }
+});
+
+test('opening an older SMPE saves its exact record ID and detail step; detail Back keeps the History destination', async () => {
+  const f = fixture({ screen: 'records', recordsFormOpen: true, smpeStep: 0,
+    medicalHistoryReturn: 'notifications', medicalHistoryNotificationsReturn: 'profile' });
+  f.ctx.sessionRef.current = patient;
+  f.ctx.persistPatientNavigation = f.persistPatientNavigation;
+  let records;
+  const findRecords = node => {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'Records') records = node;
+    ts.forEachChild(node, findRecords);
+  };
+  findRecords(ast); assert.ok(records);
+  const callback = name => {
+    const attribute = records.attributes.properties.find(item => item.name?.getText(ast) === name);
+    assert.ok(attribute?.initializer?.expression, name);
+    return vm.runInNewContext(compile(`(${attribute.initializer.expression.getText(ast)})`), f.ctx);
+  };
+  const select = callback('onHistoryRecordChange'), stepChanged = callback('onStepChange');
+  select('older-smpe'); stepChanged(6); await f.drafts.flush();
+  let saved = await f.drafts.read(patient.uid, 'navigation');
+  assert.equal(saved.medicalHistoryRecordId, 'older-smpe'); assert.equal(saved.smpeStep, 6);
+  assert.equal(f.state.smpeStep, 6); assert.equal(saved.medicalHistoryReturn, 'notifications');
+  select(null); stepChanged(0); await f.drafts.flush();
+  saved = await f.drafts.read(patient.uid, 'navigation');
+  assert.equal(saved.medicalHistoryRecordId, null); assert.equal(saved.smpeStep, 0);
+  assert.equal(saved.screen, 'records'); assert.equal(saved.recordsFormOpen, true);
+  assert.equal(saved.medicalHistoryReturn, 'notifications');
+  assert.equal(saved.medicalHistoryNotificationsReturn, 'profile');
 });
 
 test('the PIN is rechecked if the ten-minute deadline expires during asynchronous storage hydration', async () => {

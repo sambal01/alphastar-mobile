@@ -55,6 +55,49 @@ test('another UID/provider cannot replace the account after enabling or disablin
     await assert.rejects(f.api.disablePatientAuthenticator(session, { currentPassword: 'synthetic' }, 'a'.repeat(64), '012345'), /original patient account/);
   }
 });
+test('Google session turn-off sends no Google credential and retains only the existing signed-in session after server success', async () => {
+  const owner = { ...session, authProviderId: 'google.com' };
+  const f = fixture([{ enabled: false, reuseSession: true }]);
+  const result = await f.api.disablePatientAuthenticator(owner, { useCurrentSession: true }, 'a'.repeat(64), '012345');
+  assert.deepEqual(JSON.parse(JSON.stringify(result.session)), owner);
+  assert.equal(f.calls[0].headers.Authorization, 'Bearer signed');
+  assert.deepEqual(f.calls[0].body, { useCurrentSession: true, operationToken: 'a'.repeat(64), code: '012345', authProviderId: 'google.com' });
+  assert.doesNotMatch(JSON.stringify(f.calls[0].body), /refreshToken|googleIdToken|currentPassword|uid/);
+  const older = fixture([{ status: 400, body: { error: 'Confirm your Google account to continue.' } }]);
+  await assert.rejects(older.api.disablePatientAuthenticator(owner, { useCurrentSession: true }, 'a'.repeat(64), '012345'), /backend update/);
+  assert.equal(older.calls.length, 1);
+});
+test('session reuse is rejected for password/legacy requests, contradictory replacement accounts and unconfirmed OFF', async () => {
+  for (const [owner, credential, response] of [
+    [session, { useCurrentSession: true }, { enabled: false, reuseSession: true }],
+    [{ ...session, authProviderId: 'google.com' }, {}, { enabled: false, reuseSession: true }],
+    [{ ...session, authProviderId: 'google.com' }, { useCurrentSession: true }, { enabled: false, reuseSession: true, session: { ...session, uid: 'other' } }],
+    [{ ...session, authProviderId: 'google.com' }, { useCurrentSession: true }, { enabled: true, reuseSession: true }],
+  ]) {
+    const f = fixture([response]); await assert.rejects(f.api.disablePatientAuthenticator(owner, credential, 'a'.repeat(64), '012345'));
+  }
+});
+
+test('sanitized older-backend confirmation errors explain the required update without weakening or retrying verification', async () => {
+  const owner = { ...session, authProviderId: 'google.com' };
+  const response = { status: 400, body: { ok: false, code: 'PATIENT_AUTHENTICATOR_UNAVAILABLE', error: 'Confirm your current account details and try again.' } };
+  for (const action of ['setup', 'disable']) {
+    const f = fixture([response]);
+    const work = action === 'setup' ? f.api.startPatientAuthenticatorSetup(owner, { useRecentSignIn: true }) : f.api.disablePatientAuthenticator(owner, { useCurrentSession: true }, 'a'.repeat(64), '012345');
+    await assert.rejects(work, /backend update/);
+    assert.equal(f.calls.length, 1, 'No Google popup, weak fallback, credential retry or second code consumption');
+  }
+  for (const response of [
+    { status: 400, body: { code: 'PATIENT_AUTHENTICATOR_INVALID', error: 'Incorrect or already-used code.' } },
+    { status: 401, body: { code: 'PATIENT_AUTHENTICATOR_REQUIRED', error: 'Sign in to Alphastar and complete authenticator verification before changing this setting.' } },
+    { status: 429, body: { error: 'Please wait before trying another code.' } },
+    { status: 503, body: { error: 'The security service is unavailable.' } },
+  ]) {
+    const f = fixture([response]);
+    await assert.rejects(f.api.disablePatientAuthenticator(owner, { useCurrentSession: true }, 'a'.repeat(64), '012345'), error => error.message === response.body.error && !/backend update/.test(error.message));
+    assert.equal(f.calls.length, 1);
+  }
+});
 test('PIN recovery reuses an already MFA-approved session only for the same UID and sends its bearer token', async () => {
   const f = fixture([{ reuseSession: true, email: session.email, localId: session.uid, idToken: 'approved', pinResetToken: 'reset-grant' }]);
   const result = await f.api.verifyPatientPinRecoveryCode({ session, patientUid: session.uid, email: session.email, authProviderId: 'password', challengeToken: 'email-challenge', code: '012345' });

@@ -124,9 +124,9 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
   return (
     <SafeAreaView style={s.page}>
       <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={[s.content, compact && { paddingVertical: 8 }]} bounces={false}
+      <ScrollView contentContainerStyle={[s.content, compact && { paddingTop: 8, paddingBottom: 8 }, recoveryFlow && s.recoveryContent]} bounces={false}
         keyboardShouldPersistTaps="handled">
-        <View style={[s.body, mode === "unlock" && s.loginBody]}>
+        <View style={[s.body, mode === "unlock" && s.loginBody, recoveryFlow && s.recoveryBody]}>
           {recoveryFlow && <PinRecoveryProgress activeStep={confirm ? 3 : 2} />}
           {mode === "unlock" && <Image source={require("../../assets/alphastarlogo.png")} resizeMode="contain" accessibilityLabel="Alphastar logo"
             style={[s.loginLogo, { width: loginLogoSize, height: loginLogoSize }, compact && { marginBottom: 12 }]} />}
@@ -186,8 +186,12 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#c2ece3" },
-  content: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 16 },
+  content: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingTop: 16, paddingBottom: 16 },
   body: { width: "100%", maxWidth: 400, alignItems: "center", flexGrow: 1, justifyContent: "center" },
+  // Match recovery OTP's top inset: content 8 + Back 48 + row margin 12.
+  // Only recovery is top-aligned; ordinary PIN login/setup stay unchanged.
+  recoveryContent: { justifyContent: "flex-start", paddingTop: 68, paddingBottom: 24 },
+  recoveryBody: { justifyContent: "flex-start", maxWidth: 420, paddingBottom: 28 },
   // Lift the centered login group slightly without absolute positioning, so
   // short screens and the native keyboard can still scroll every action.
   loginBody: { paddingBottom: 16 },

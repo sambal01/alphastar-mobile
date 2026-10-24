@@ -15,7 +15,7 @@ test('authenticator release excludes Storage and points at the isolated RTDB rul
   assert.deepEqual(local.firestore, release.firestore);
 });
 
-test('isolated rules only add MFA checks to the backed-up live RTDB permissions', () => {
+test('isolated rules add MFA checks and prohibit patient audit forgery; other backed-up permissions stay unchanged', () => {
   const source = JSON.parse(fs.readFileSync('security/authenticator/database.rules.json', 'utf8'));
   assert.deepEqual(source.rules.patientAuthenticator, { '.read': false, '.write': false });
   delete source.rules.patientAuthenticator;
@@ -36,6 +36,10 @@ test('isolated rules only add MFA checks to the backed-up live RTDB permissions'
   restore(source.rules);
   assert.ok(guarded > 30);
   assert.deepEqual(publicReads.sort(), ['/clinicSettings/.read', '/schedules/.read', '/services/.read']);
+  // Explicit, reviewed permission delta beyond the original MFA-only rollout.
+  assert.equal(source.rules.auditLogs['.write'],
+    "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'staff')");
+  source.rules.auditLogs['.write'] = 'auth != null';
   assert.equal(crypto.createHash('sha256').update(JSON.stringify(source)).digest('hex'),
     'dfc3fd235665e0f18cc84bc876aef1440b8001c06de79bd1bc0a06d50297102b');
 });

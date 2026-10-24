@@ -95,6 +95,25 @@ test('Account contains Security Settings; menu has two rows, chevrons and divide
   await f.back(); assert.deepEqual(f.calls, [['back']]); await f.close();
 });
 
+test('authenticator menu is clean and its notice is acknowledged only when that option opens', async () => {
+  let opened = 0;
+  const f = await fixture({ props: { authenticatorNoticeUnread: true, onOpenAuthenticator() { opened++; }, async onAuthenticatorChange() {} } });
+  assert.doesNotMatch(f.text(), /Recommended/);
+  const dot = f.tree.root.findByProps({ testID: 'authenticator-notice-dot' });
+  assert.equal(dot.props.style.width, 10); assert.equal(dot.props.style.height, 10);
+  assert.equal(dot.props.style.backgroundColor, '#d92d20'); assert.equal(dot.props.pointerEvents, 'none');
+  await f.tap('Change PIN'); assert.equal(opened, 0); await f.tap('Back to Security Settings');
+  await f.tap('Authenticator app'); assert.equal(opened, 1);
+  assert.equal(f.tree.root.findByType('AuthenticatorSettings').props.session.uid, session.uid);
+  await f.tap('Back to Security Settings'); assert.equal(opened, 1); await f.close();
+});
+
+test('acknowledged authenticator option has no red dot and no recommendation text', async () => {
+  const f = await fixture({ props: { authenticatorNoticeUnread: false, async onAuthenticatorChange() {} } });
+  assert.equal(f.tree.root.findAllByProps({ testID: 'authenticator-notice-dot' }).length, 0);
+  assert.ok(f.button('Authenticator app')); assert.doesNotMatch(f.text(), /Recommended|new option/); await f.close();
+});
+
 test('Security Settings uses the other pages left-aligned app heading and back arrow on every security form', async () => {
   for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 800 }, { width: 768, height: 1024 }]) {
     const f = await fixture({ viewport });

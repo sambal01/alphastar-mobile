@@ -1,4 +1,5 @@
 "use strict";
+const { isHomeServiceAppointment } = require("./appointment-mode");
 
 const crypto = require("node:crypto");
 const journey = require("./service-journey");
@@ -158,18 +159,26 @@ function assertDestinationAvailable(root, entry, requestedStatus) {
 }
 
 function addQueueEntry(root, input, actor, now, id) {
-  root.queueEntries ||= {};
   const reference = clean(input.appointmentRecordId || input.appointmentId || input.appointmentInternalId);
   const appointment = reference ? appointmentFor(root, { appointmentId: reference }) : null;
   const appointmentRecordId = appointment ? journey.appointmentRecordId(root, appointment) : "";
   if (reference && !appointment) throw new QueueError("Appointment not found. Refresh the appointment list.", 404, "QUEUE_APPOINTMENT_NOT_FOUND");
+  if (isHomeServiceAppointment(appointment || input)) throw new QueueError("Home-service appointments do not use the clinic queue.", 409, "HOME_SERVICE_NO_QUEUE");
+  root.queueEntries ||= {};
   if (appointment && ["cancelled", "canceled", "rejected", "declined", "completed", "deleted", "expired"].includes(clean(appointment.status).toLowerCase())) throw new QueueError("This appointment cannot be added to the active queue.", 409);
   const timestamp = new Date(now).toISOString();
   const date = clinicDate(now);
   const uid = owner(input, appointment);
-  const existing = Object.values(root.queueEntries).find((entry) => entry && !entry.deletedAt && entryDate(entry, appointmentFor(root, entry)) === date && ACTIVE.has(normalizeStatus(entry.status)) && (
+  const clinicRecordId = input.clinicRecordId == null || input.clinicRecordId === "" ? "" : input.clinicRecordId;
+  const clinicProfile = clinicRecordId ? root.patientProfiles?.[clinicRecordId] : null;
+  if (clinicRecordId !== "" && (typeof clinicRecordId !== "string" || !/^clinic_[a-f0-9]{32}$/.test(clinicRecordId) || uid || appointment ||
+    !clinicProfile || clinicProfile.recordKind !== "clinic_only" || clinicProfile.recordId !== clinicRecordId || clinicProfile.userId || clinicProfile.deleted || clinicProfile.deletedAt || root.users?.[clinicRecordId])) {
+    throw new QueueError("Choose an existing clinic patient record without a mobile account.", 400, "QUEUE_PATIENT_RECORD_INVALID");
+  }
+  const existing = Object.values(root.queueEntries).find((entry) => entry && !entry.deleted && !entry.deletedAt && entryDate(entry, appointmentFor(root, entry)) === date && ACTIVE.has(normalizeStatus(entry.status)) && (
     (appointment && appointmentFor(root, entry)?.id === appointment.id) ||
-    (!entry.appointmentId && uid && owner(entry, null) === uid && clean(entry.serviceName).toLowerCase() === clean(appointment?.serviceName || input.serviceName).toLowerCase())
+    (!entry.appointmentId && uid && owner(entry, null) === uid && clean(entry.serviceName).toLowerCase() === clean(appointment?.serviceName || input.serviceName).toLowerCase()) ||
+    (clinicRecordId && !entry.userId && entry.clinicRecordId === clinicRecordId && clean(entry.serviceName).toLowerCase() === clean(input.serviceName).toLowerCase())
   ));
   if (existing) {
     if (appointment && !existing.appointmentId) {
@@ -184,8 +193,26 @@ function addQueueEntry(root, input, actor, now, id) {
   const entryId = safeId(id);
   if (root.queueEntries[entryId]) {
     const previous = root.queueEntries[entryId];
-    if (String(previous.appointmentId || "") === String(appointment?.id || "") && String(previous.userId || "") === uid) return { entry: previous, duplicate: true };
+    if (String(previous.appointmentId || "") === String(appointment?.id || "") && String(previous.userId || "") === uid && String(previous.clinicRecordId || "") === clinicRecordId) return { entry: previous, duplicate: true };
     throw new QueueError("This queue reference is already in use.", 409);
+  }
+  // A patient must finish/cancel an active visit before receiving another
+  // ticket, even for another service or when an older active ticket remains.
+  // Saved identities distinguish namesakes; free-text walk-ins use an exact
+  // normalized name check only, never automatic patient-record linking.
+  const requestedName = clean(input.patientName).toLowerCase();
+  const activePatient = Object.values(root.queueEntries).find(entry => {
+    if (!entry || entry.deleted || entry.deletedAt || !ACTIVE.has(normalizeStatus(entry.status))) return false;
+    if (uid) return !entry.clinicRecordId && owner(entry, appointmentFor(root, entry)) === uid;
+    if (clinicRecordId) return !entry.userId && entry.clinicRecordId === clinicRecordId;
+    return requestedName && clean(entry.patientName).toLowerCase() === requestedName;
+  });
+  if (activePatient) {
+    const reference = activePatient.queueNo ? ` (${activePatient.queueNo})` : "";
+    throw new QueueError(uid || clinicRecordId
+      ? `This patient already has an ongoing queue entry${reference}. Complete or cancel it before adding another.`
+      : `A patient with this name already has an ongoing queue entry${reference}. If this is a different patient, select their saved patient record.`,
+      409, "QUEUE_PATIENT_ALREADY_QUEUED");
   }
   const today = Object.values(root.queueEntries).filter((entry) => entryDate(entry, appointmentFor(root, entry)) === date);
   const used = new Set(today.map((entry) => String(entry.queueNo || "")));
@@ -197,7 +224,7 @@ function addQueueEntry(root, input, actor, now, id) {
     while (used.has(`A-${String(number).padStart(3, "0")}`)) number += 1;
     queueNo = `A-${String(number).padStart(3, "0")}`;
   }
-  const profile = root.patientProfiles?.[uid] || root.users?.[uid] || {};
+  const profile = clinicProfile || root.patientProfiles?.[uid] || root.users?.[uid] || {};
   const estimate = Number(input.estimatedWaitMinutes || 0);
   if (!Number.isFinite(estimate) || estimate < 0 || estimate > 1440) throw new QueueError("Estimated waiting time must be between 0 and 1440 minutes.");
   const entry = {
@@ -205,6 +232,7 @@ function addQueueEntry(root, input, actor, now, id) {
     sequence: Math.max(0, ...today.map((item) => Number(item.sequence || 0))) + 1,
     appointmentId: appointment?.id || appointmentRecordId || "", appointmentRecordId, appointmentNumber: appointment?.appointmentNumber || appointment?.ref || "",
     userId: uid, patientName: clean(appointment?.patientName || appointment?.guestName || profile.fullName || profile.name || input.patientName || "Patient"),
+    ...(clinicRecordId ? { clinicRecordId, patientNumber: clean(clinicProfile.patientNumber) } : {}),
     serviceName: clean(appointment?.serviceName || appointment?.reason || input.serviceName || "Clinic visit"),
     doctor: clean(appointment?.doctor || input.doctor || "Clinic team"),
     status: input.status ? storedStatus(input.status) : "waiting", estimatedWaitMinutes: estimate,
@@ -240,6 +268,14 @@ function changeQueueEntry(root, id, input, actor, now, remove = false) {
 
 // Called inside the appointment transaction: approval and the queue become visible together.
 function syncAppointmentQueue(root, appointment, actor, now) {
+  if (isHomeServiceAppointment(appointment)) {
+    if (String(appointment.status || appointment.appointmentStatus).toLowerCase() === "completed") {
+      const completedAt = new Date(now).toISOString();
+      appointment.completedAt ||= completedAt;
+      for (const step of journey.steps(root, appointment.id)) step.completed_at ||= completedAt;
+    }
+    return;
+  }
   const appointmentRecordId = journey.appointmentRecordId(root, appointment) || appointment.id;
   const appointmentReference = appointment.id || appointmentRecordId;
   const status = clean(appointment.status || appointment.appointmentStatus).toLowerCase();

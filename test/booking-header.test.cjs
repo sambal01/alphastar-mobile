@@ -241,6 +241,10 @@ async function progressFixture({ initialStep = 0, validDate = true, validSlot = 
     },
   };
   for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'KeyboardAvoidingView', 'ProfileDetailsForm', 'BookingDatePicker', 'ActivityIndicator']) context[name] = name;
+  context.BookingDatePicker = props => {
+    React.useEffect(() => { props.onValidity(validDate); }, []);
+    return React.createElement('DatePicker', props);
+  };
   const Appointments = evaluate(`${declaration.getText(ast)}; Appointments`, context);
   let tree;
   await act(() => { tree = create(React.createElement(Appointments, {

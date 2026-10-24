@@ -30,7 +30,13 @@ function checkAuthenticatorChallenge(result: { mfaRequired?: boolean; challengeT
 export type AuthenticatorSetup = { setupToken: string; secret: string; uri: string; expiresIn: number };
 export type AuthenticatorChange = { enabled: boolean; session: Session; recoveryCodes?: string[]; warning?: string };
 export type AuthenticatorCredential = { currentPassword?: string; googleIdToken?: string };
+export type AuthenticatorDisableCredential = AuthenticatorCredential & { useCurrentSession?: boolean };
 export type AuthenticatorStatus = { available: boolean; enabled: boolean; recoveryCodesRemaining: number; updating?: boolean };
+function isLegacyGoogleAuthenticatorConfirmation(cause: unknown): boolean {
+  if (!(cause instanceof Error) || (cause as RequestError)?.status !== 400) return false;
+  return /^Confirm your Google account to continue\.?$/i.test(cause.message) ||
+    ((cause as RequestError).code === "PATIENT_AUTHENTICATOR_UNAVAILABLE" && /^Confirm your current account details and try again\.?$/i.test(cause.message));
+}
 async function authenticatorRequest<T>(session: Session, action: string, input: Record<string, unknown> = {}): Promise<T> {
   try { return await authenticatedApiRequest<T>(`/patient-auth/authenticator/${action}`, session, { ...input, authProviderId: session.authProviderId || "password" }); }
   catch (cause) {
@@ -52,7 +58,7 @@ export async function startPatientAuthenticatorSetup(session: Session, credentia
   let result: AuthenticatorSetup;
   try { result = await authenticatorRequest<AuthenticatorSetup>(session, "setup", credential); }
   catch (cause) {
-    if (credential.useRecentSignIn && (cause as RequestError)?.status === 400 && cause instanceof Error && /confirm your Google account/i.test(cause.message)) {
+    if (credential.useRecentSignIn && isLegacyGoogleAuthenticatorConfirmation(cause)) {
       throw new Error("Automatic QR setup needs the clinic's backend update. Your authenticator settings have not changed.");
     }
     throw cause;
@@ -66,11 +72,21 @@ export async function enablePatientAuthenticator(session: Session, setupToken: s
   if (result.enabled !== true || !Array.isArray(result.recoveryCodes) || result.recoveryCodes.length !== 8 || result.recoveryCodes.some(value => !/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/.test(value))) throw new Error("Authenticator settings may have changed. Sign in again to confirm them.");
   return result;
 }
-export async function disablePatientAuthenticator(session: Session, credential: AuthenticatorCredential, operationToken: string, code: string) {
-  const result = await authenticatorRequest<AuthenticatorChange>(session, "disable", { ...credential, operationToken, code });
-  checkedAuthenticatorSession(result.session, session);
+export async function disablePatientAuthenticator(session: Session, credential: AuthenticatorDisableCredential, operationToken: string, code: string) {
+  let result: Omit<AuthenticatorChange, "session"> & { session?: Session; reuseSession?: boolean };
+  try { result = await authenticatorRequest(session, "disable", { ...credential, operationToken, code }); }
+  catch (cause) {
+    if (credential.useCurrentSession && isLegacyGoogleAuthenticatorConfirmation(cause)) {
+      throw new Error("Authenticator turn-off needs the clinic's backend update. Please try again after it is deployed.");
+    }
+    throw cause;
+  }
   if (result.enabled !== false) throw new Error("Unable to confirm the authenticator was turned off. Sign in again to check.");
-  return result;
+  if (result.reuseSession === true) {
+    if (credential.useCurrentSession !== true || session.authProviderId !== "google.com" || result.session !== undefined) throw new Error("Unable to confirm this security update. Sign in again with your original patient account.");
+    return { ...result, session: checkedAuthenticatorSession(session) };
+  }
+  return { ...result, session: checkedAuthenticatorSession(result.session, session) };
 }
 export async function verifyPatientAuthenticatorLogin(challenge: AuthenticatorChallenge, code: string) {
   const result = await publicApiRequest<{ session: Session }>("/patient-auth/authenticator/verify", { challengeToken: challenge.challengeToken, code });
@@ -155,6 +171,8 @@ export type GooglePatientSignInResult = {
 
 export type PatientProfile = {
   address?: string;
+  // UI acknowledgment only; never use as proof that MFA is enabled.
+  authenticatorNoticeSeen?: boolean;
   allergies?: string;
   avatarUrl?: string;
   birthDate?: string;
@@ -1260,47 +1278,6 @@ async function loadOwnPatientProfile(session: Session) {
   return mergePatientProfiles(session, databaseProfile);
 }
 
-async function writeFirestoreAuditLog(
-  session: Session,
-  input: {
-    action: string;
-    actionLabel: string;
-    appointmentId?: string;
-    appointmentReference?: string;
-    details?: Record<string, unknown>;
-    patientName?: string;
-    summary: string;
-    targetCollection: string;
-    targetId: string;
-  },
-) {
-  const now = new Date().toISOString();
-  const logId = `mobile_log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-  await patchFirestoreDocument(`auditLogs/${logId}`, session.idToken, {
-    action: input.action,
-    actionLabel: input.actionLabel,
-    actorEmail: session.email,
-    actorId: session.uid,
-    actorName: input.patientName || session.email.split("@")[0] || "Patient",
-    actorRole: "patient",
-    appointmentId: input.appointmentId || "",
-    appointmentReference: input.appointmentReference || "",
-    createdAt: now,
-    details: input.details || {},
-    role: "patient",
-    source: "mobile",
-    status: "success",
-    summary: input.summary,
-    targetCollection: input.targetCollection,
-    targetId: input.targetId,
-    type: input.action,
-    userEmail: session.email,
-    userId: session.uid,
-    userName: input.patientName || session.email.split("@")[0] || "Patient",
-  });
-}
-
 async function saveFirestoreAppointment(
   session: Session,
   appointmentId: string,
@@ -1396,45 +1373,33 @@ async function finishPatientSignIn(session: Session): Promise<Session> {
       status: 403, code: "SESSION_INACTIVE",
     });
   }
-  const displayName =
-    typeof user?.fullName === "string" && user.fullName.trim()
-      ? user.fullName.trim()
-      : session.email.split("@")[0] || "Patient";
   const now = new Date().toISOString();
 
+  // Trusted backend routes record successful authentication once. Do not
+  // duplicate the event in Realtime Database and Firestore from the client.
   await Promise.allSettled([
     patch(`users/${session.uid}`, session.idToken, {
+      lastActivityAt: now,
       lastLoginAt: now,
       normalizedEmail: normalizeEmail(session.email),
       // Roles belong to the backend. Logging in must never overwrite staff access.
       updatedAt: now,
     }),
-    post("auditLogs", session.idToken, {
-      action: "patient_login",
-      actorEmail: session.email,
-      actorId: session.uid,
-      actorName: displayName,
-      actorRole: "patient",
-      createdAt: now,
-      source: "mobile",
-      status: "success",
-      summary: `${displayName} logged in from the mobile app.`,
-      targetId: session.uid,
-      targetType: "users",
-      type: "patient_login",
-    }),
-    writeFirestoreAuditLog(session, {
-      action: "patient_login",
-      actionLabel: "Patient Login",
-      details: { email: session.email },
-      patientName: displayName,
-      summary: `${displayName} logged in from the mobile app.`,
-      targetCollection: "users",
-      targetId: session.uid,
-    }),
   ]);
 
   return session;
+}
+
+export async function markPatientAppActivity(session: Session): Promise<string> {
+  const lastActivityAt = new Date().toISOString();
+  await patch(`users/${session.uid}`, session.idToken, { lastActivityAt }, 8_000);
+  return lastActivityAt;
+}
+
+export async function recordPatientSignOut(session: Session): Promise<void> {
+  await authenticatedApiRequest("/patient-auth/logout", session, {
+    ...(session.authProviderId ? { authProviderId: session.authProviderId } : {}),
+  });
 }
 
 export async function signIn(email: string, password: string): Promise<Session> {
@@ -1796,19 +1761,6 @@ export async function signUp(
     phoneDigits,
     updatedAt: now,
     userId: session.uid,
-  }, SIGNUP_MIRROR_TIMEOUT_MS), post("auditLogs", session.idToken, {
-    action: "patient_account_created",
-    actorEmail: session.email,
-    actorId: session.uid,
-    actorName: fullName,
-    actorRole: "patient",
-    createdAt: now,
-    details: { contactNumber, phone: contactNumber },
-    source: "mobile",
-    summary: `${fullName} created a mobile account.`,
-    targetId: session.uid,
-    targetType: "users",
-    type: "patient_account_created",
   }, SIGNUP_MIRROR_TIMEOUT_MS)]);
 
   return session;

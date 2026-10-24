@@ -63,7 +63,7 @@ function conversation() {
 }
 
 // Run the real Chat component with deterministic hooks and timers, without a native renderer.
-function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
+function chatHarness(initialConversation, { today = '2026-09-25', appointments = [], hasSubmittedSmpe = false } = {}) {
   const slots = [];
   const timers = new Map();
   const intervals = new Map();
@@ -79,11 +79,14 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   let dirty = false;
   let pendingEffects = [];
   let savedConversation;
+  let savedLegalPage;
   const context = {
     ...require('./helpers/chat-presentation.cjs'),
     ...require('./helpers/chat-feedback.cjs'),
     React,
-    resolveClinicAssistantTopic: assistantModule.exports.resolveClinicAssistantTopic,
+    ...assistantModule.exports,
+    formatDate: value => value,
+    labelStatus: value => value,
     useState(initial) {
       const index = cursor++;
       if (!slots[index]) slots[index] = { value: typeof initial === 'function' ? initial() : initial };
@@ -129,12 +132,12 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
     'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'summarizeAppointmentForAssistant', 'buildTawkHistorySummary', 'Chat',
   ].map(declaration).join('\n') + '\nglobalThis.Chat = Chat; globalThis.clinicServices = services;', context);
   const props = {
-    appointments: [], chatHeight: 500, hasSubmittedSmpe: false, initialConversation,
+    appointments, chatHeight: 500, hasSubmittedSmpe, initialConversation,
     patientName: 'Test Patient', patientEmail: 'patient@example.test', patientPhone: '09123456789',
     onBack() {}, onOpenHumanSupport() { supportOpens++; }, onRefreshAppointments: async () => {},
     onOpenAppPage(page) { openedAppPages.push(page); },
     onOpenBooking() { bookingOpens++; },
-    onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: value => { savedConversation = value; },
+    onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: (value, page) => { savedConversation = value; savedLegalPage = page; },
   };
   function render() {
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -151,6 +154,7 @@ function chatHarness(initialConversation, { today = '2026-09-25' } = {}) {
   return {
     render,
     savedConversation: () => savedConversation,
+    savedLegalPage: () => savedLegalPage,
     messages: () => render().filter(node => node.type === 'AssistantBubble').map(node => node.props.message),
     ensureReady() { render(); this.runReplies(2000); },
     setComposer(text) { this.ensureReady(); render().find(node => node.type === 'TextInput').props.onChangeText(text); },
@@ -205,6 +209,7 @@ function navigationHarness(screen = 'dashboard') {
     Animated: { spring: () => ({ start() {} }) },
     setRecordsFormOpen() {}, setSavedRecordOpenRequest() {}, setScheduleHistoryOpen() {},
     setProfileDetailsOpen() {}, setOpenLatestRecordForEdit() {},
+    openMedicalHistory() { pendingState.screen = 'medical-history'; },
     setRecordsResumeStep() {}, setBookingResumeStep() {},
     setTawkPromptVisible(value) { pendingState.tawkPromptVisible = value; },
     setTawkBubbleOpen(value) { pendingState.tawkBubbleOpen = value; },
@@ -422,6 +427,8 @@ test('the main menu appears after the matching two-second opening intro', () => 
     { id: 'app', label: 'About the App' },
     { id: 'status', label: 'My Schedule' },
     { id: 'privacy-policy', label: 'Privacy Policy' },
+    { id: 'terms-and-conditions', label: 'Terms and Conditions' },
+    { id: 'security-help', label: 'PIN and Authenticator Help' },
     { id: 'staff', label: 'Talk to Agent Support' },
   ]);
   assert.equal(menu.find(action => action.id === 'staff').kind, 'staff');
@@ -451,6 +458,7 @@ test('About the App offers home service and records guides and a return to the m
   assert.deepEqual(plain(reply.actions.map(({ id, label }) => ({ id, label }))), [
     { id: 'how-to-book', label: 'About Home Services' },
     { id: 'about-records', label: 'About Medical Records' },
+    { id: 'security-help', label: 'PIN and Authenticator Help' },
     { id: 'main-menu', label: 'Back to Main Menu' },
   ]);
   chat.unmount();
@@ -594,6 +602,80 @@ test('typed booking help answers with booking steps, not an automatic staff hand
   assert.equal(chat.bookingOpens(), 0);
   assert.equal(chat.bookingSubmissions(), 0);
   assert.equal(chat.snapshot().lastClinicTopic, 'booking-guide');
+  chat.unmount();
+});
+
+test('Terms overview and its legal page preserve the conversation and unsent draft', () => {
+  const original = { ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' };
+  const chat = chatHarness(original);
+  chat.action({ id: 'terms-and-conditions', kind: 'quick', label: 'Terms and Conditions' });
+  chat.runReplies();
+  const reply = chat.messages().at(-1);
+  assert.match(reply.text, /Terms and Conditions/);
+  assert.ok(reply.actions.some(action => action.id === 'open-privacy-policy'));
+  chat.setComposer('Keep this unsent question');
+  chat.action(reply.actions.find(action => action.id === 'open-terms-and-conditions'));
+  assert.equal(chat.savedLegalPage(), 'termsAndConditions');
+  assert.equal(chat.savedConversation().composerText, 'Keep this unsent question');
+  assert.deepEqual(plain(chat.savedConversation().bookingDraft), original.bookingDraft);
+  for (const screen of ['chat', 'dashboard']) {
+    const nav = navigationHarness(screen);
+    nav.call('openAssistantPrivacyPolicy', chat.savedConversation(), 'termsAndConditions');
+    assert.equal(nav.context.screen, 'termsAndConditions');
+    nav.call('returnFromPrivacyPolicy');
+    assert.equal(nav.context.screen, screen);
+    assert.equal(nav.context.tawkBubbleOpen, screen !== 'chat');
+    assert.deepEqual(plain(nav.chatInitialConversations()[0]), plain(chat.savedConversation()));
+  }
+  chat.unmount();
+});
+
+test('existing booking questions use loaded appointments without creating or opening a booking', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' }, {
+    appointments: [{ id: 'fictional-booking', serviceName: 'Home collection', status: 'pending', scheduledAt: '2099-10-21T01:00:00Z' }],
+  });
+  for (const question of ['I have book appointment', 'what time?']) {
+    chat.send(question); chat.runReplies();
+    assert.match(chat.messages().at(-1).text, /Home collection/);
+    assert.match(chat.messages().at(-1).text, /Requested schedule:.*9:00 AM/);
+    assert.match(chat.messages().at(-1).text, /not confirmed visits/);
+  }
+  assert.equal(chat.bookingOpens(), 0); assert.equal(chat.bookingSubmissions(), 0);
+  assert.deepEqual(chat.openedAppPages, []);
+  chat.action({ id: 'open-schedule', kind: 'quick', label: 'Open Appointment Schedule' });
+  assert.deepEqual(chat.openedAppPages, ['schedule']);
+  chat.unmount();
+});
+
+test('SMPE status only reports the known submitted-form presence and opens history on explicit tap', () => {
+  for (const hasSubmittedSmpe of [true, false]) {
+    const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' }, { hasSubmittedSmpe });
+    chat.send('Is my medical record approved?'); chat.runReplies();
+    assert.match(chat.messages().at(-1).text, hasSubmittedSmpe ? /submitted SMPE form is present/ : /No submitted SMPE form is currently loaded/);
+    assert.doesNotMatch(chat.messages().at(-1).text, /your form is approved|you are cleared/i);
+    assert.deepEqual(chat.openedAppPages, []);
+    chat.action({ id: 'open-medical-history', kind: 'quick', label: 'Open Medical History' });
+    assert.deepEqual(chat.openedAppPages, ['medical-history']);
+    chat.unmount();
+  }
+});
+
+test('authenticator follow-ups explain safe recovery, and pasted codes never enter chat or handoff text', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' });
+  chat.send('Connect Google Authenticator'); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /Scan the QR/);
+  chat.send('I did not save the codes'); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /identity-checked account recovery/);
+  assert.equal(chat.supportOpens(), 0); assert.deepEqual(chat.openedAppPages, []);
+  chat.send('My authenticator code is 123456'); chat.runReplies();
+  const messages = chat.messages();
+  assert.doesNotMatch(JSON.stringify(messages), /123456/);
+  assert.match(messages.at(-2).text, /Private security code removed/);
+  assert.match(messages.at(-1).text, /matching verification field/);
+  assert.doesNotMatch(evaluate(`${declaration('buildTawkHistorySummary')}\nbuildTawkHistorySummary(${JSON.stringify(messages)})`, { containsAssistantSecret: assistantModule.exports.containsAssistantSecret }), /123456/);
+  chat.send('I have chest pain and my code is 123456'); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /emergency/i);
+  assert.doesNotMatch(JSON.stringify(chat.messages()), /123456/);
   chat.unmount();
 });
 

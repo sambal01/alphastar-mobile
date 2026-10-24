@@ -1,7 +1,8 @@
 "use strict";
+const { recordPatientAudit } = require("./patient-audit");
 
 function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauthenticate, issueSession, verifyFirstFactor,
-  now = Date.now, onError = details => console.error("Patient authenticator request failed.", details) }) {
+  audit = async () => {}, now = Date.now, onError = details => console.error("Patient authenticator request failed.", details) }) {
   function recentGoogleSignIn(account) {
     // authenticate() has already checked the token signature, revocation, UID,
     // provider and account access. Never trust an unverified client timestamp
@@ -66,6 +67,7 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
     const account = await authenticate(req);
     stage("policy-update");
     const result = await service.enable(account, req.body?.setupToken, req.body?.code);
+    await recordPatientAudit(audit, account, "patient_authenticator_enabled", { eventKey: result.revision });
     stage("session-issue");
     return { ...result, session: await issueSession(account, result.revision) };
   });
@@ -76,12 +78,14 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
       // The service atomically binds the existing verified MFA session and a
       // fresh enrolled factor to this operation. Never accept a session alone.
       const result = await service.disable(account, req.body?.operationToken, req.body?.code, { useCurrentSession: true });
+      await recordPatientAudit(audit, account, "patient_authenticator_disabled", { eventKey: result.revision });
       return { ...result, reuseSession: true };
     }
     stage("account-confirmation");
     const fresh = await reauthenticate(account, req.body || {});
     stage("policy-update");
     const result = await service.disable(account, req.body?.operationToken, req.body?.code);
+    await recordPatientAudit(audit, account, "patient_authenticator_disabled", { eventKey: result.revision });
     return { ...result, session: { authProviderId: account.authProviderId, email: account.email, uid: account.uid,
       idToken: fresh.idToken, refreshToken: fresh.refreshToken } };
   });
@@ -93,7 +97,9 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
     stage("verify-account");
     const account = await verifyFirstFactor(verified);
     stage("session-issue");
-    return { session: await issueSession(account, verified.revision) };
+    const session = await issueSession(account, verified.revision);
+    await recordPatientAudit(audit, account, "patient_login", { verification: "two_factor" });
+    return { session };
   });
 }
 

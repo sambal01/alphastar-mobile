@@ -121,6 +121,10 @@ export default function RescheduleAppointment({ session, appointment, appointmen
               <Text accessibilityRole="header" style={styles.sectionTitle}>Choose a date</Text>
             </View>
             <BookingDatePicker
+              session={session}
+              service={serviceName}
+              excludedId={appointment.id}
+              refreshKey={appointments.map(item => `${item.id}:${item.status}:${item.updatedAt}`).join("|")}
               initiallyExpanded={false}
               style={styles.datePicker}
               value={date}
@@ -141,6 +145,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
               <ServiceTimeSlots
                 key={date}
                 variant="reschedule"
+                excludedId={appointment.id}
                 session={session}
                 service={serviceName}
                 date={date}

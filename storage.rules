@@ -3,7 +3,14 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null && (
+        !firestore.exists(/databases/(default)/documents/patientSecurity/$(request.auth.uid)) ||
+        (firestore.get(/databases/(default)/documents/patientSecurity/$(request.auth.uid)).data.blocked == false &&
+          (firestore.get(/databases/(default)/documents/patientSecurity/$(request.auth.uid)).data.enabled == false ||
+            (request.auth.token.firebase.sign_in_provider == 'custom' &&
+              request.auth.token.alphastarMfaRevision == firestore.get(/databases/(default)/documents/patientSecurity/$(request.auth.uid)).data.revision &&
+              request.auth.token.alphastarMfaProvider == firestore.get(/databases/(default)/documents/patientSecurity/$(request.auth.uid)).data.provider)))
+      );
     }
 
     function isAllowedProfileImage() {

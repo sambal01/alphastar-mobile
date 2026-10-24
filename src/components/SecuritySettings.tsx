@@ -15,6 +15,8 @@ type Page = "menu" | "pin" | "password" | "passwordOtp" | "authenticator";
 type PinStep = "current" | "new" | "confirm";
 type Props = {
   session: Session;
+  authenticatorNoticeUnread?: boolean;
+  onOpenAuthenticator?: () => void;
   onAuthenticatorChange?: AuthenticatorChangeHandler;
   onBack: () => void;
   onChangePassword: (current: string, next: string, confirm: string, verification: PatientPasswordChangeProof) => Promise<void>;
@@ -22,7 +24,7 @@ type Props = {
 
 const countdown = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
-export default function SecuritySettings({ session, onBack, onChangePassword, onAuthenticatorChange }: Props) {
+export default function SecuritySettings({ session, onBack, onChangePassword, onAuthenticatorChange, authenticatorNoticeUnread = false, onOpenAuthenticator }: Props) {
   const [page, setPage] = useState<Page>("menu");
   const [step, setStep] = useState<PinStep>("current");
   const [digits, setDigits] = useState("");
@@ -83,7 +85,11 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
     return () => { clearInterval(timer); listener.remove(); };
   }, [page, challenge, success]);
 
-  function open(nextPage: Page) { menu(); setPage(nextPage); }
+  function open(nextPage: Page) {
+    menu();
+    if (nextPage === "authenticator") onOpenAuthenticator?.();
+    setPage(nextPage);
+  }
   function setPasswordValue(field: keyof typeof passwords, value: string) {
     setError("");
     setPasswords(current => ({ ...current, [field]: value }));
@@ -196,8 +202,12 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
         onLayout={keyboard.keepFocusedVisible} onContentSizeChange={keyboard.keepFocusedVisible} keyboardShouldPersistTaps="handled"
         contentContainerStyle={[s.content, { paddingBottom: Math.max(24, insets.bottom) + keyboard.bottomInset }]}>
         {page === "menu" ? <View style={s.menuCard}>
-          {[{ label: "Change PIN", page: "pin" as Page }, ...(passwordAccount ? [{ label: "Change password", page: "password" as Page }] : []), ...(onAuthenticatorChange ? [{ label: "Authenticator app (Recommended)", page: "authenticator" as Page }] : [])].map((item, index, items) => <Pressable key={item.page} accessibilityRole="button" onPress={() => open(item.page)} style={({ pressed }) => [s.menuRow, index < items.length - 1 && s.divider, pressed && s.rowPressed]}>
-            <Text style={s.menuText}>{item.label}</Text><AppIcon name="chevron-right" size={25} color="#a4bdb5" />
+          {[{ label: "Change PIN", page: "pin" as Page }, ...(passwordAccount ? [{ label: "Change password", page: "password" as Page }] : []), ...(onAuthenticatorChange ? [{ label: "Authenticator app", page: "authenticator" as Page }] : [])].map((item, index, items) => <Pressable key={item.page} accessibilityRole="button" accessibilityLabel={item.page === "authenticator" && authenticatorNoticeUnread ? `${item.label}, new option` : item.label} onPress={() => open(item.page)} style={({ pressed }) => [s.menuRow, index < items.length - 1 && s.divider, pressed && s.rowPressed]}>
+            <Text style={s.menuText}>{item.label}</Text>
+            <View style={s.menuTrailing}>
+              {item.page === "authenticator" && authenticatorNoticeUnread && <View testID="authenticator-notice-dot" pointerEvents="none" accessible={false} style={s.noticeDot} />}
+              <AppIcon name="chevron-right" size={25} color="#a4bdb5" />
+            </View>
           </Pressable>)}
         </View> : page === "passwordOtp" ? <View style={s.otpBody}>
           <View style={s.otpHero}><AppIcon name="mail" size={36} color={colors.accent} /></View>
@@ -263,6 +273,7 @@ const s = StyleSheet.create({
   content: { padding: 18, alignItems: "center" }, menuCard: { ...cardSurface, width: "100%", maxWidth: 560, paddingHorizontal: 18 },
   menuRow: { minHeight: 72, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   menuText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 17, color: colors.text }, divider: { borderBottomWidth: 1, borderBottomColor: colors.border }, rowPressed: { backgroundColor: colors.accentSoft },
+  menuTrailing: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 9 }, noticeDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#d92d20" },
   pinContent: { flexGrow: 1, paddingHorizontal: 22, alignItems: "center" }, progress: { width: "100%", maxWidth: 500, height: 5, backgroundColor: "#8ed8c7", borderRadius: 4, overflow: "hidden", marginTop: 12 }, progressFill: { height: "100%", backgroundColor: colors.accent },
   pinBody: { width: "100%", maxWidth: 440, flexGrow: 1, alignItems: "center", justifyContent: "center", paddingTop: 24 },
   pinTitle: { color: "#123e36", fontFamily: "Inter_700Bold", fontSize: 25, lineHeight: 34, textAlign: "center" }, pinHint: { color: "#526e66", fontFamily: "Inter_500Medium", fontSize: 15, lineHeight: 23, textAlign: "center", marginTop: 12 },

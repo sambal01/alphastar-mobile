@@ -10,7 +10,7 @@
     "clear:patients": "node scripts/clear-patient-accounts.js",
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/server.js && node --check src/scheduling-routes.js && node --check src/queue-routes.js && node --check src/sync-routes.js && node --check src/patient-authenticator.js && node --check src/patient-authenticator-routes.js",
+    "check": "node --check src/server.js && node --check src/scheduling-routes.js && node --check src/queue-routes.js && node --check src/sync-routes.js && node --check src/smpe-routes.js && node --check src/patient-authenticator.js && node --check src/patient-authenticator-routes.js && node --check src/patient-audit.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

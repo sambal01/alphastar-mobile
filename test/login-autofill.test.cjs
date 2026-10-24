@@ -43,11 +43,13 @@ test('public login remains mounted during saved-password picker background and i
   let removed = false;
   const appStateRef = { current: 'active' };
   let cover = false;
+  let remoteActivityAttempts = 0;
   const effect = vm.runInNewContext(compile(`${appStateHandler.getText(ast)}; (${appStateEffect.getText(ast)})`), {
     AppState: { addEventListener: (event, callback) => { assert.equal(event, 'change'); handler = callback; return { remove: () => { removed = true; } }; } },
     appStateRef, Platform: { OS: 'android' }, googlePickerOpenRef: { current: false },
     lastPatientActivityRef: { current: 0 }, persistPatientActivity: () => {},
     persistPatientNavigation: () => {},
+    recordRemotePatientActivity: () => { remoteActivityAttempts++; },
     lockPatientIfIdle: () => {}, setGooglePickerSuppressed: () => {},
     patientDrafts: { flush: async () => {} },
     setPrivacyCovered: value => { cover = value; }, setResumeVersion: () => {},
@@ -59,6 +61,7 @@ test('public login remains mounted during saved-password picker background and i
     assert.equal(appStateRef.current, state);
   }
   cleanup(); assert.equal(removed, true);
+  assert.equal(remoteActivityAttempts, 2, 'Foreground activity checks do not remount the public login');
 });
 
 test('signed-in patient, PIN and recovery screens retain background privacy even during a picker', () => {

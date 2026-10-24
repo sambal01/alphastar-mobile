@@ -32,6 +32,20 @@ async function policy(enabled, revision, blocked = false) {
   const proof = token('patientA', { firebase: { sign_in_provider: 'custom' }, alphastarMfaRevision: 'revision-one', alphastarMfaProvider: 'password' });
   allowed(await database('', 'PUT', { users: { patientA: { role: 'patient' }, staffA: { role: 'staff' } }, patientProfiles: { patientA: { userId: 'patientA' } }, medicalRecords: { record: { userId: 'patientA' } } }), 'seed RTDB');
   allowed(await firestore('patientProfiles/patientA', 'PATCH', { fields: { userId: { stringValue: 'patientA' } } }), 'seed Firestore');
+  allowed(await database('users/adminA', 'PUT', { role: 'admin' }), 'seed audit administrator');
+  allowed(await database('auditLogs/server-audit', 'PUT', { action: 'patient_account_created', actorId: 'patientA', actorRole: 'patient' }), 'seed canonical audit');
+  const staffToken = token('staffA', { role: 'staff' }), adminToken = token('adminA', { role: 'admin', admin: true });
+  for (const auth of [raw, proof]) {
+    denied(await database('auditLogs/forged-audit', 'PUT', { action: 'patient_login', actorId: 'adminA', actorRole: 'admin' }, auth), 'patient cannot forge RTDB audit');
+    denied(await database('auditLogs/server-audit', 'DELETE', undefined, auth), 'patient cannot erase RTDB audit');
+    denied(await firestore('auditLogs/forged-audit', 'PATCH', { fields: { actorId: { stringValue: 'adminA' } } }, auth), 'patient cannot forge Firestore audit');
+  }
+  allowed(await database('auditLogs/staff-audit', 'PUT', { action: 'synthetic_staff_action', actorId: 'staffA' }, staffToken), 'clinic audit creation remains permitted');
+  denied(await database('auditLogs', 'GET', undefined, staffToken), 'Staff cannot read System Logs');
+  allowed(await database('auditLogs', 'GET', undefined, adminToken), 'Admin reads patient activity');
+  allowed(await firestore('auditLogs/server-audit', 'PATCH', { fields: { action: { stringValue: 'patient_account_created' } } }), 'seed Firestore audit');
+  denied(await firestore('auditLogs/server-audit', 'GET', undefined, staffToken), 'Staff cannot read Firestore audit');
+  allowed(await firestore('auditLogs/server-audit', 'GET', undefined, adminToken), 'Admin reads Firestore audit');
   const readAll = auth => Promise.all([database('patientProfiles/patientA', 'GET', undefined, auth), firestore('patientProfiles/patientA', 'GET', undefined, auth)]);
   for (const [index, result] of (await readAll(raw)).entries()) allowed(result, `legacy access ${index}`);
   await policy(true, 'revision-one');
@@ -71,6 +85,26 @@ async function policy(enabled, revision, blocked = false) {
   const service = createPatientAuthenticator({ enabled: true, encryptionKey: 'a'.repeat(64), now: () => now, getDatabase: () => db,
     writePolicy: (uid, value) => writePatientAuthenticatorPolicy(fsdb, uid, value) });
   try {
+    const { createPatientAuditWriter } = require('../backend/src/patient-audit');
+    const audit = createPatientAuditWriter({ getDatabase: () => db });
+    assert.equal(await audit(owner, 'patient_account_created'), true);
+    assert.equal(await audit(owner, 'patient_account_created'), true);
+    const audits = Object.values((await db.ref('auditLogs').get()).val()).filter(row => row.actorId === owner.uid);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].details.authProvider, 'Email and password');
+    const { mutateSmpe, submitSmpe } = require('../backend/src/smpe-routes');
+    await db.ref('users/' + owner.uid).set({ role: 'patient', fullName: 'Synthetic Service Patient', email: owner.email });
+    const form = { personalBackground: { firstName: 'NEVER-AUDIT-MEDICAL-ANSWERS' }, medicalHistory: {}, physicalAssessment: {} };
+    const ids = { recordKey: 'emulator-smpe-record', medicalRecordId: 'SMPE-EMULATOR-001' };
+    const submitted = await mutateSmpe(db, root => submitSmpe(root, form, owner, ids, Date.parse('2026-10-24T08:00:00Z')));
+    assert.equal((await db.ref('medicalRecords/' + ids.recordKey + '/revision').get()).val(), 1);
+    const savedAudit = (await db.ref('auditLogs/' + submitted.audit.id).get()).val();
+    assert.equal(savedAudit.details.revision, 1);
+    assert.equal(savedAudit.actorRole, 'patient');
+    assert.ok(!JSON.stringify(savedAudit).includes('NEVER-AUDIT-MEDICAL-ANSWERS'));
+    await assert.rejects(mutateSmpe(db, root => submitSmpe(root, form, { uid: 'patientA' }, { ...ids, editing: true }, Date.now())), cause => cause.status === 403);
+    assert.equal((await db.ref('medicalRecords/' + ids.recordKey + '/revision').get()).val(), 1);
+    assert.equal(Object.values((await db.ref('auditLogs').get()).val()).filter(row => row.targetId === ids.recordKey).length, 1);
     const setup = await service.setup(owner);
     const currentCode = () => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(setup.secret), digits: 6, period: 30 }).generate({ timestamp: now });
     const enabled = await service.enable(owner, setup.setupToken, currentCode());

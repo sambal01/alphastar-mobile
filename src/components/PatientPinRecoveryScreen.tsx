@@ -154,7 +154,7 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
             <Text style={s.footnote}>We’ll email a one-time verification code. Your PIN stays private and is linked to this patient account.</Text>
           </View>
         ) : (
-          <View style={s.body}>
+          <View style={[s.body, s.otpBody]}>
             <PinRecoveryProgress activeStep={1} />
             <View style={s.otpHero}><AppIcon name="mail" size={36} color="#0f8f82" /></View>
             <Text accessibilityRole="header" style={s.title}>Verify Your Email</Text>
@@ -208,6 +208,9 @@ const s = StyleSheet.create({
   compactContent: { paddingBottom: 16 },
   back: { width: 48, height: 48, alignItems: "center", justifyContent: "center", alignSelf: "flex-start", marginBottom: 12 },
   body: { flexGrow: 1, width: "100%", maxWidth: 420, alignSelf: "center", justifyContent: "center", alignItems: "center", paddingBottom: 28 },
+  // Anchor the tracker below the Back row rather than recentering the entire
+  // OTP stack as its error messages, timer, or keyboard change height.
+  otpBody: { justifyContent: "flex-start" },
   logo: { width: 112, height: 112, marginBottom: 22 },
   compactLogo: { width: 88, height: 88, marginBottom: 16 },
   title: { color: "#123e36", fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 34, textAlign: "center" },

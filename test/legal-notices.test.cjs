@@ -130,17 +130,17 @@ test('Profile Privacy group includes a separated Terms and Conditions row that o
   assert.ok(privacyRow.attributes.properties.some(attribute => attribute.name?.getText(ast) === 'divider'));
 });
 
-test('Terms uses the same fixed header and a correct Profile return path; privacy retains its chat return', () => {
+test('both legal pages use the fixed header and return to their originating chat or Profile', () => {
   const header = find(node => ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === 'View' && node.openingElement.getText(ast).includes('styles.privacyPolicyFixedHeader'));
   assert.ok(header);
-  for (const screen of ['termsAndConditions', 'privacyPolicy']) {
+  for (const screen of ['termsAndConditions', 'privacyPolicy']) for (const fromChat of [true, false]) {
     const calls = [], context = { React, exports: {}, screen, viewportWidth: 280, styles, View: 'View', Text: 'Text', Pressable: 'Pressable', AppIcon: 'AppIcon',
-      assistantPrivacyReturn: { patientId: 'test' }, previousScreenRef: { current: 'records' }, openScreen: page => calls.push(page), returnFromPrivacyPolicy: () => calls.push('privacy-return'),
+      assistantPrivacyReturn: fromChat ? { patientId: 'test' } : null, previousScreenRef: { current: 'records' }, openScreen: page => calls.push(page), returnFromPrivacyPolicy: () => calls.push('privacy-return'),
     };
     const tree = vm.runInNewContext(compile(`(${header.getText(ast)})`), context), button = nodes(tree).find(node => node.type === 'Pressable');
     button.props.onPress();
-    assert.deepEqual(calls, [screen === 'termsAndConditions' ? 'profile' : 'privacy-return']);
-    assert.equal(button.props.accessibilityLabel, screen === 'termsAndConditions' ? 'Back to Profile' : 'Back to Chat With Us');
+    assert.deepEqual(calls, [screen === 'termsAndConditions' && !fromChat ? 'profile' : 'privacy-return']);
+    assert.equal(button.props.accessibilityLabel, fromChat ? 'Back to Chat With Us' : screen === 'termsAndConditions' ? 'Back to Profile' : 'Back to Medical Records');
     assert.ok(text(tree).includes(screen === 'termsAndConditions' ? 'Terms and Conditions' : 'Privacy Policy'));
     assert.ok(flattened(tree.props.style).height >= 54);
   }
@@ -154,6 +154,7 @@ test('Android Back handles both legal pages and removes its listener when leavin
     const calls = []; let callback, removed = false;
     const cleanup = vm.runInNewContext(compile(`(${effect.arguments[0].getText(ast)})();`), {
       screen, BackHandler: { addEventListener(event, cb) { assert.equal(event, 'hardwareBackPress'); callback = cb; return { remove: () => { removed = true; } }; } },
+      assistantPrivacyReturnRef: { current: null }, session: { uid: 'test' },
       openScreen: page => calls.push(page), returnFromPrivacyPolicy: () => calls.push('privacy-return'),
     });
     if (screen === 'dashboard') { assert.equal(callback, undefined); continue; }
@@ -173,4 +174,15 @@ test('legal navigation restores both pages without storing notice acceptance or 
   assert.match(source, /screen === "termsAndConditions" && <TermsAndConditions \/>/);
   assert.match(source, /screen !== "privacyPolicy" && screen !== "termsAndConditions" && screen !== "chat"/);
   assert.match(source, /screen === "termsAndConditions" \? "terms-and-conditions"/);
+});
+
+test('Android Back from Terms opened in chat restores the matching patient conversation', () => {
+  const effect = all(node => ts.isCallExpression(node) && node.expression.getText(ast) === 'useEffect').find(node => node.arguments[0].getText(ast).includes('screen !== "privacyPolicy" && screen !== "termsAndConditions"'));
+  let callback; const calls = [];
+  vm.runInNewContext(compile(`(${effect.arguments[0].getText(ast)})();`), {
+    screen: 'termsAndConditions', session: { uid: 'test' }, assistantPrivacyReturnRef: { current: { patientId: 'test' } },
+    BackHandler: { addEventListener(_event, cb) { callback = cb; return { remove() {} }; } },
+    openScreen: page => calls.push(page), returnFromPrivacyPolicy: () => calls.push('chat-return'),
+  });
+  assert.equal(callback(), true); assert.deepEqual(calls, ['chat-return']);
 });

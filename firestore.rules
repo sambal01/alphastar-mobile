@@ -78,8 +78,10 @@ service cloud.firestore {
     }
 
     match /auditLogs/{logId} {
-      allow create: if signedIn();
-      allow get, list: if isStaff();
+      // Patient activity is written by verified backend routes (Admin SDK).
+      // Keep existing clinic-client audit creation, but never patient forgery.
+      allow create: if isStaff();
+      allow get, list: if signedIn() && (request.auth.token.admin == true || request.auth.token.role == 'admin');
       allow update, delete: if false;
     }
 

@@ -104,6 +104,13 @@ test('forgot PIN starts with an editable patient email and omits the old login-h
   assert.match(f.text(), /Verify Your Email/);
   assert.match(f.text(), /p\*\*\*@example.test/);
   assert.equal(f.tree.root.findByType('Progress').props.activeStep, 1);
+  const flatten = value => Object.assign({}, ...[value].flat(Infinity).filter(Boolean));
+  const body = f.tree.root.findAllByType('View').map(node => flatten(node.props.style))
+    .find(style => style.width === '100%' && style.maxWidth === 420);
+  assert.equal(body.justifyContent, 'flex-start', 'OTP progress stays anchored instead of centering a changing content stack');
+  const content = flatten(f.tree.root.findByType('Scroll').props.contentContainerStyle);
+  const back = f.tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Back').props.style;
+  assert.equal(content.paddingTop + back.height + back.marginBottom, 68, 'OTP and recovery PIN stages share their top position');
   await f.close();
 });
 

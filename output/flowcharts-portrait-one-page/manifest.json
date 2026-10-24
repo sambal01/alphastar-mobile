@@ -1,0 +1,1954 @@
+{
+  "width": 1000,
+  "height": 1500,
+  "scale": 3,
+  "orientation": "portrait",
+  "onePagePerPlatform": true,
+  "numberedConnectors": false,
+  "platforms": [
+    {
+      "platform": "website",
+      "pages": [
+        {
+          "platform": "website",
+          "slug": "alphastar-website-portrait",
+          "title": "Alpha Star Website Flowchart",
+          "subtitle": "Public information, help and app download",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Start",
+              "cx": 500,
+              "cy": 140,
+              "type": "terminal",
+              "width": 240,
+              "height": 70,
+              "x": 380,
+              "y": 105
+            },
+            {
+              "id": "open",
+              "text": "Open website",
+              "cx": 500,
+              "cy": 280,
+              "type": "process",
+              "width": 330,
+              "height": 80,
+              "x": 335,
+              "y": 240
+            },
+            {
+              "id": "choose",
+              "text": "Choose feature",
+              "cx": 500,
+              "cy": 440,
+              "type": "input",
+              "width": 360,
+              "height": 80,
+              "x": 320,
+              "y": 400
+            },
+            {
+              "id": "info",
+              "text": "Clinic information\nServices / hours\nFAQs / contacts",
+              "cx": 200,
+              "cy": 700,
+              "type": "subprocess",
+              "width": 250,
+              "height": 150,
+              "x": 75,
+              "y": 625
+            },
+            {
+              "id": "help",
+              "text": "Help Bot\nRule-based replies\nor fallback",
+              "cx": 500,
+              "cy": 700,
+              "type": "subprocess",
+              "width": 250,
+              "height": 150,
+              "x": 375,
+              "y": 625
+            },
+            {
+              "id": "download",
+              "text": "App download\nCheck official\nAndroid link",
+              "cx": 800,
+              "cy": 700,
+              "type": "subprocess",
+              "width": 250,
+              "height": 150,
+              "x": 675,
+              "y": 625
+            },
+            {
+              "id": "result",
+              "text": "Show information /\nactual outcome",
+              "cx": 500,
+              "cy": 940,
+              "type": "process",
+              "width": 360,
+              "height": 90,
+              "x": 320,
+              "y": 895
+            },
+            {
+              "id": "again",
+              "text": "Keep browsing?",
+              "cx": 500,
+              "cy": 1120,
+              "type": "decision",
+              "width": 320,
+              "height": 130,
+              "x": 340,
+              "y": 1055
+            },
+            {
+              "id": "end",
+              "text": "Leave website",
+              "cx": 500,
+              "cy": 1320,
+              "type": "terminal",
+              "width": 330,
+              "height": 90,
+              "x": 335,
+              "y": 1275
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "open",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  175
+                ],
+                [
+                  500,
+                  240
+                ]
+              ]
+            },
+            {
+              "from": "open",
+              "to": "choose",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  320
+                ],
+                [
+                  500,
+                  400
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "info",
+              "label": "",
+              "sourcePort": "b1",
+              "targetPort": "n",
+              "points": [
+                [
+                  392,
+                  480
+                ],
+                [
+                  392,
+                  550
+                ],
+                [
+                  200,
+                  550
+                ],
+                [
+                  200,
+                  625
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "help",
+              "label": "",
+              "sourcePort": "b2",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  480
+                ],
+                [
+                  500,
+                  625
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "download",
+              "label": "",
+              "sourcePort": "b3",
+              "targetPort": "n",
+              "points": [
+                [
+                  608,
+                  480
+                ],
+                [
+                  608,
+                  550
+                ],
+                [
+                  800,
+                  550
+                ],
+                [
+                  800,
+                  625
+                ]
+              ]
+            },
+            {
+              "from": "info",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  200,
+                  775
+                ],
+                [
+                  200,
+                  840
+                ],
+                [
+                  500,
+                  840
+                ],
+                [
+                  500,
+                  895
+                ]
+              ]
+            },
+            {
+              "from": "help",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  775
+                ],
+                [
+                  500,
+                  840
+                ],
+                [
+                  500,
+                  840
+                ],
+                [
+                  500,
+                  895
+                ]
+              ]
+            },
+            {
+              "from": "download",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  800,
+                  775
+                ],
+                [
+                  800,
+                  840
+                ],
+                [
+                  500,
+                  840
+                ],
+                [
+                  500,
+                  895
+                ]
+              ]
+            },
+            {
+              "from": "result",
+              "to": "again",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  985
+                ],
+                [
+                  500,
+                  1055
+                ]
+              ]
+            },
+            {
+              "from": "again",
+              "to": "choose",
+              "label": "Yes",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  340,
+                  1120
+                ],
+                [
+                  40,
+                  1120
+                ],
+                [
+                  40,
+                  440
+                ],
+                [
+                  330,
+                  440
+                ]
+              ],
+              "labelAt": [
+                285,
+                1090
+              ]
+            },
+            {
+              "from": "again",
+              "to": "end",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  1185
+                ],
+                [
+                  500,
+                  1275
+                ]
+              ],
+              "labelAt": [
+                530,
+                1230
+              ]
+            }
+          ],
+          "notes": [
+            "The website provides public clinic information, rule-based guidance/fallback and the configured official Android app link.",
+            "The download subprocess checks availability; it does not claim successful installation or account creation.",
+            "No patient login, private records, appointment booking or persistent chat store is invented."
+          ],
+          "svg": "output\\flowcharts-portrait-one-page\\website\\alphastar-website-portrait.svg",
+          "png": "output\\flowcharts-portrait-one-page\\website\\alphastar-website-portrait.png"
+        }
+      ]
+    },
+    {
+      "platform": "mobile",
+      "pages": [
+        {
+          "platform": "mobile",
+          "slug": "alphastar-mobile-portrait",
+          "title": "Alpha Star Mobile Flowchart",
+          "subtitle": "Patient access and clinic-service functions",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Open mobile app",
+              "cx": 500,
+              "cy": 125,
+              "type": "terminal",
+              "width": 340,
+              "height": 60,
+              "x": 330,
+              "y": 95
+            },
+            {
+              "id": "access",
+              "text": "Sign in / register\nEmail or Google",
+              "cx": 500,
+              "cy": 230,
+              "type": "subprocess",
+              "width": 360,
+              "height": 80,
+              "x": 320,
+              "y": 190
+            },
+            {
+              "id": "security",
+              "text": "Profile + PIN checks\n2FA if enabled",
+              "cx": 500,
+              "cy": 350,
+              "type": "subprocess",
+              "width": 360,
+              "height": 80,
+              "x": 320,
+              "y": 310
+            },
+            {
+              "id": "allowed",
+              "text": "Access allowed?",
+              "cx": 500,
+              "cy": 470,
+              "type": "decision",
+              "width": 300,
+              "height": 110,
+              "x": 350,
+              "y": 415
+            },
+            {
+              "id": "error",
+              "text": "Show error /\nverified recovery",
+              "cx": 810,
+              "cy": 470,
+              "type": "process",
+              "width": 250,
+              "height": 80,
+              "x": 685,
+              "y": 430
+            },
+            {
+              "id": "choose",
+              "text": "Patient dashboard\nChoose one function",
+              "cx": 500,
+              "cy": 610,
+              "type": "input",
+              "width": 360,
+              "height": 76,
+              "x": 320,
+              "y": 572
+            },
+            {
+              "id": "result",
+              "text": "Show actual result /\nupdated view",
+              "cx": 500,
+              "cy": 1240,
+              "type": "process",
+              "width": 360,
+              "height": 76,
+              "x": 320,
+              "y": 1202
+            },
+            {
+              "id": "logout",
+              "text": "Log out?",
+              "cx": 500,
+              "cy": 1370,
+              "type": "decision",
+              "width": 300,
+              "height": 100,
+              "x": 350,
+              "y": 1320
+            },
+            {
+              "id": "end",
+              "text": "End session",
+              "cx": 800,
+              "cy": 1370,
+              "type": "terminal",
+              "width": 250,
+              "height": 70,
+              "x": 675,
+              "y": 1335
+            },
+            {
+              "id": "appointments",
+              "text": "Home-service requests\nBook / manage\nPending confirmation",
+              "cx": 265,
+              "cy": 750,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 90,
+              "y": 690
+            },
+            {
+              "id": "smpe",
+              "text": "SMPE records\nSubmit / view\nPDF if approved",
+              "cx": 735,
+              "cy": 750,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 560,
+              "y": 690
+            },
+            {
+              "id": "profile",
+              "text": "Profile + security\nVerified changes",
+              "cx": 265,
+              "cy": 920,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 90,
+              "y": 860
+            },
+            {
+              "id": "notices",
+              "text": "Notifications\nRead / mark read",
+              "cx": 735,
+              "cy": 920,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 560,
+              "y": 860
+            },
+            {
+              "id": "help",
+              "text": "Rule-based Help Bot\nAsk / view guidance",
+              "cx": 265,
+              "cy": 1090,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 90,
+              "y": 1030
+            },
+            {
+              "id": "agent",
+              "text": "Agent Support\nOptional Tawk.to",
+              "cx": 735,
+              "cy": 1090,
+              "type": "subprocess",
+              "width": 350,
+              "height": 120,
+              "x": 560,
+              "y": 1030
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "access",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  155
+                ],
+                [
+                  500,
+                  190
+                ]
+              ]
+            },
+            {
+              "from": "access",
+              "to": "security",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  270
+                ],
+                [
+                  500,
+                  310
+                ]
+              ]
+            },
+            {
+              "from": "security",
+              "to": "allowed",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  390
+                ],
+                [
+                  500,
+                  415
+                ]
+              ]
+            },
+            {
+              "from": "allowed",
+              "to": "error",
+              "label": "No",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  650,
+                  470
+                ],
+                [
+                  685,
+                  470
+                ]
+              ],
+              "labelAt": [
+                668,
+                408
+              ]
+            },
+            {
+              "from": "error",
+              "to": "access",
+              "label": "",
+              "sourcePort": "n",
+              "targetPort": "e",
+              "points": [
+                [
+                  810,
+                  430
+                ],
+                [
+                  810,
+                  230
+                ],
+                [
+                  680,
+                  230
+                ]
+              ]
+            },
+            {
+              "from": "allowed",
+              "to": "choose",
+              "label": "Yes",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  525
+                ],
+                [
+                  500,
+                  572
+                ]
+              ],
+              "labelAt": [
+                535,
+                550
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "appointments",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  750
+                ],
+                [
+                  90,
+                  750
+                ]
+              ]
+            },
+            {
+              "from": "appointments",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  750
+                ],
+                [
+                  470,
+                  750
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "smpe",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  750
+                ],
+                [
+                  910,
+                  750
+                ]
+              ]
+            },
+            {
+              "from": "smpe",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  750
+                ],
+                [
+                  530,
+                  750
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "profile",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  920
+                ],
+                [
+                  90,
+                  920
+                ]
+              ]
+            },
+            {
+              "from": "profile",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  920
+                ],
+                [
+                  470,
+                  920
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "notices",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  920
+                ],
+                [
+                  910,
+                  920
+                ]
+              ]
+            },
+            {
+              "from": "notices",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  920
+                ],
+                [
+                  530,
+                  920
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "help",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  1090
+                ],
+                [
+                  90,
+                  1090
+                ]
+              ]
+            },
+            {
+              "from": "help",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  1090
+                ],
+                [
+                  470,
+                  1090
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "agent",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  1090
+                ],
+                [
+                  910,
+                  1090
+                ]
+              ]
+            },
+            {
+              "from": "agent",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  1090
+                ],
+                [
+                  530,
+                  1090
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "result",
+              "to": "logout",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  1278
+                ],
+                [
+                  500,
+                  1320
+                ]
+              ]
+            },
+            {
+              "from": "logout",
+              "to": "end",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  650,
+                  1370
+                ],
+                [
+                  675,
+                  1370
+                ]
+              ],
+              "labelAt": [
+                665,
+                1310
+              ]
+            },
+            {
+              "from": "logout",
+              "to": "choose",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  350,
+                  1370
+                ],
+                [
+                  20,
+                  1370
+                ],
+                [
+                  20,
+                  610
+                ],
+                [
+                  330,
+                  610
+                ]
+              ],
+              "labelAt": [
+                285,
+                1340
+              ]
+            }
+          ],
+          "notes": [
+            "Registration is summarized inside the access subprocess. Email signup validates details, verifies email OTP and enrolls the matched PIN; Google uses its own provider/profile route. Required access gates cannot be bypassed.",
+            "Profile completion and account PIN setup/unlock are required where applicable. Authenticator verification is required only when enabled. Recovery is a verified subprocess, not automatic access.",
+            "Home-service requests include service/slot, contact and visit-address validation, pending clinic confirmation, current status/history and permitted changes. Confirmed visits are rescheduled by clinic staff.",
+            "Patients submit/view their own SMPE forms; staff perform review/approval separately. PDF printing/saving is available after approval.",
+            "Profile/security saves require applicable verification and successful saving. Notifications support read state and supported linked items. Tawk.to staff support is optional; agent availability is not guaranteed.",
+            "All module arrows represent alternatives, not a sequence requiring every feature. Each subprocess handles its validation, cancellation, save failure and retry; the common result box shows the real outcome.",
+            "Mobile live queue tracking and clinic-visit booking are not added."
+          ],
+          "svg": "output\\flowcharts-portrait-one-page\\mobile\\alphastar-mobile-portrait.svg",
+          "png": "output\\flowcharts-portrait-one-page\\mobile\\alphastar-mobile-portrait.png"
+        }
+      ]
+    },
+    {
+      "platform": "desktop",
+      "pages": [
+        {
+          "platform": "desktop",
+          "slug": "alphastar-desktop-portrait",
+          "title": "Alpha Star Desktop Flowchart",
+          "subtitle": "Admin and Staff access and permitted clinic functions",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Open desktop app",
+              "cx": 500,
+              "cy": 125,
+              "type": "terminal",
+              "width": 340,
+              "height": 60,
+              "x": 330,
+              "y": 95
+            },
+            {
+              "id": "access",
+              "text": "Clinic sign-in\nAdmin / Staff",
+              "cx": 500,
+              "cy": 230,
+              "type": "subprocess",
+              "width": 360,
+              "height": 80,
+              "x": 320,
+              "y": 190
+            },
+            {
+              "id": "security",
+              "text": "Verify account + PIN\nApply assigned role",
+              "cx": 500,
+              "cy": 350,
+              "type": "subprocess",
+              "width": 360,
+              "height": 80,
+              "x": 320,
+              "y": 310
+            },
+            {
+              "id": "allowed",
+              "text": "Access allowed?",
+              "cx": 500,
+              "cy": 470,
+              "type": "decision",
+              "width": 300,
+              "height": 110,
+              "x": 350,
+              "y": 415
+            },
+            {
+              "id": "error",
+              "text": "Show error /\nverified recovery",
+              "cx": 810,
+              "cy": 470,
+              "type": "process",
+              "width": 250,
+              "height": 80,
+              "x": 685,
+              "y": 430
+            },
+            {
+              "id": "choose",
+              "text": "Clinic workspace\nChoose allowed function",
+              "cx": 500,
+              "cy": 610,
+              "type": "input",
+              "width": 360,
+              "height": 76,
+              "x": 320,
+              "y": 572
+            },
+            {
+              "id": "result",
+              "text": "Show actual result /\nupdated view",
+              "cx": 500,
+              "cy": 1240,
+              "type": "process",
+              "width": 360,
+              "height": 76,
+              "x": 320,
+              "y": 1202
+            },
+            {
+              "id": "logout",
+              "text": "Log out?",
+              "cx": 500,
+              "cy": 1370,
+              "type": "decision",
+              "width": 300,
+              "height": 100,
+              "x": 350,
+              "y": 1320
+            },
+            {
+              "id": "end",
+              "text": "End session",
+              "cx": 800,
+              "cy": 1370,
+              "type": "terminal",
+              "width": 250,
+              "height": 70,
+              "x": 675,
+              "y": 1335
+            },
+            {
+              "id": "appointments",
+              "text": "Home-service requests\nConfirm / update",
+              "cx": 265,
+              "cy": 740,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 90,
+              "y": 688
+            },
+            {
+              "id": "queue",
+              "text": "In-clinic queues\nRegister / serve",
+              "cx": 735,
+              "cy": 740,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 560,
+              "y": 688
+            },
+            {
+              "id": "smpe",
+              "text": "Patient + SMPE\nVitals / review /\napproval",
+              "cx": 265,
+              "cy": 870,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 90,
+              "y": 818
+            },
+            {
+              "id": "inventory",
+              "text": "Medicine inventory\nStock / alerts",
+              "cx": 735,
+              "cy": 870,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 560,
+              "y": 818
+            },
+            {
+              "id": "accounts",
+              "text": "Profile + accounts\nRole-limited edits",
+              "cx": 265,
+              "cy": 1000,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 90,
+              "y": 948
+            },
+            {
+              "id": "notices",
+              "text": "Notifications\nRead / mark read",
+              "cx": 735,
+              "cy": 1000,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 560,
+              "y": 948
+            },
+            {
+              "id": "admin",
+              "text": "Admin: setup\nAccounts / slots",
+              "cx": 265,
+              "cy": 1130,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 90,
+              "y": 1078
+            },
+            {
+              "id": "reports",
+              "text": "Admin: reports\nLogs + exports",
+              "cx": 735,
+              "cy": 1130,
+              "type": "subprocess",
+              "width": 350,
+              "height": 104,
+              "x": 560,
+              "y": 1078
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "access",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  155
+                ],
+                [
+                  500,
+                  190
+                ]
+              ]
+            },
+            {
+              "from": "access",
+              "to": "security",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  270
+                ],
+                [
+                  500,
+                  310
+                ]
+              ]
+            },
+            {
+              "from": "security",
+              "to": "allowed",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  390
+                ],
+                [
+                  500,
+                  415
+                ]
+              ]
+            },
+            {
+              "from": "allowed",
+              "to": "error",
+              "label": "No",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  650,
+                  470
+                ],
+                [
+                  685,
+                  470
+                ]
+              ],
+              "labelAt": [
+                668,
+                408
+              ]
+            },
+            {
+              "from": "error",
+              "to": "access",
+              "label": "",
+              "sourcePort": "n",
+              "targetPort": "e",
+              "points": [
+                [
+                  810,
+                  430
+                ],
+                [
+                  810,
+                  230
+                ],
+                [
+                  680,
+                  230
+                ]
+              ]
+            },
+            {
+              "from": "allowed",
+              "to": "choose",
+              "label": "Yes",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  525
+                ],
+                [
+                  500,
+                  572
+                ]
+              ],
+              "labelAt": [
+                535,
+                550
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "appointments",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  740
+                ],
+                [
+                  90,
+                  740
+                ]
+              ]
+            },
+            {
+              "from": "appointments",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  740
+                ],
+                [
+                  470,
+                  740
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "queue",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  740
+                ],
+                [
+                  910,
+                  740
+                ]
+              ]
+            },
+            {
+              "from": "queue",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  740
+                ],
+                [
+                  530,
+                  740
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "smpe",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  870
+                ],
+                [
+                  90,
+                  870
+                ]
+              ]
+            },
+            {
+              "from": "smpe",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  870
+                ],
+                [
+                  470,
+                  870
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "inventory",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  870
+                ],
+                [
+                  910,
+                  870
+                ]
+              ]
+            },
+            {
+              "from": "inventory",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  870
+                ],
+                [
+                  530,
+                  870
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "accounts",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  1000
+                ],
+                [
+                  90,
+                  1000
+                ]
+              ]
+            },
+            {
+              "from": "accounts",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  1000
+                ],
+                [
+                  470,
+                  1000
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "notices",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  1000
+                ],
+                [
+                  910,
+                  1000
+                ]
+              ]
+            },
+            {
+              "from": "notices",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  1000
+                ],
+                [
+                  530,
+                  1000
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "admin",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "w",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  50,
+                  670
+                ],
+                [
+                  50,
+                  1130
+                ],
+                [
+                  90,
+                  1130
+                ]
+              ]
+            },
+            {
+              "from": "admin",
+              "to": "result",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "n",
+              "points": [
+                [
+                  440,
+                  1130
+                ],
+                [
+                  470,
+                  1130
+                ],
+                [
+                  470,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "choose",
+              "to": "reports",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  500,
+                  648
+                ],
+                [
+                  500,
+                  670
+                ],
+                [
+                  950,
+                  670
+                ],
+                [
+                  950,
+                  1130
+                ],
+                [
+                  910,
+                  1130
+                ]
+              ]
+            },
+            {
+              "from": "reports",
+              "to": "result",
+              "label": "",
+              "sourcePort": "w",
+              "targetPort": "n",
+              "points": [
+                [
+                  560,
+                  1130
+                ],
+                [
+                  530,
+                  1130
+                ],
+                [
+                  530,
+                  1190
+                ],
+                [
+                  500,
+                  1190
+                ],
+                [
+                  500,
+                  1202
+                ]
+              ]
+            },
+            {
+              "from": "result",
+              "to": "logout",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  500,
+                  1278
+                ],
+                [
+                  500,
+                  1320
+                ]
+              ]
+            },
+            {
+              "from": "logout",
+              "to": "end",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  650,
+                  1370
+                ],
+                [
+                  675,
+                  1370
+                ]
+              ],
+              "labelAt": [
+                665,
+                1310
+              ]
+            },
+            {
+              "from": "logout",
+              "to": "choose",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  350,
+                  1370
+                ],
+                [
+                  20,
+                  1370
+                ],
+                [
+                  20,
+                  610
+                ],
+                [
+                  330,
+                  610
+                ]
+              ],
+              "labelAt": [
+                285,
+                1340
+              ]
+            }
+          ],
+          "notes": [
+            "Access requires an active permitted clinic account and required PIN setup/verification. A Doctor account type may use the Staff role; no patient desktop login is invented.",
+            "Only allowed modules/actions are available under the assigned role. Staff can edit their own profile; patient-account access is read-only. Admin handles clinic/patient account controls and booking-slot/capacity setup.",
+            "Home-service decisions are separate from clinic queue registration. Queue subprocesses validate patient/service data and support calling/starting, ordered service completion, confirmed cancellation, queue history and Now Serving updates.",
+            "The patient/SMPE subprocess retrieves the latest form, permits allowed contact/vital-sign changes, saves valid vital signs before acknowledged review/approval and preserves review history. Patient-entered answers remain read-only.",
+            "Inventory covers permitted stock movements, saved quantities/history and low-stock/expiry status. Medicine metadata is Admin-only.",
+            "Account creation includes required email verification. Staged password/PIN changes still require final Save Changes; cancel discards the unsaved draft.",
+            "Admin reports are derived daily/weekly/monthly summaries and optional PDF/Excel output; System Logs and exports are Admin-only. Canceling a save dialog creates no export file.",
+            "Modules are alternatives, not sequential mandatory tasks. Subprocesses handle their own permission, confirmation, validation, failure and retry paths; the common result reports the actual outcome."
+          ],
+          "svg": "output\\flowcharts-portrait-one-page\\desktop\\alphastar-desktop-portrait.svg",
+          "png": "output\\flowcharts-portrait-one-page\\desktop\\alphastar-desktop-portrait.png"
+        }
+      ]
+    }
+  ],
+  "geometryIssues": []
+}

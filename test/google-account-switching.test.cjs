@@ -53,6 +53,7 @@ function runtime(options = {}) {
     statusCodes: { SIGN_IN_CANCELLED: 'cancelled', PLAY_SERVICES_NOT_AVAILABLE: 'no-play-services' },
   };
   const context = {
+    recordPatientSignOut: async () => {},
     Error,
     PatientAuthenticatorRequired: class PatientAuthenticatorRequired extends Error {},
     setPendingAuthenticator(value) { state.authenticator = value; },

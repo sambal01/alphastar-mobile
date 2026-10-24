@@ -48,3 +48,12 @@ backend/data/
 # generated native folders
 /ios
 /android
+
+# Local rendering/browser caches and private signing/service credentials.
+/tmp/
+/test-results/
+/.kilo/
+*.keystore
+*.pfx
+*service-account*.json
+*-firebase-adminsdk-*.json

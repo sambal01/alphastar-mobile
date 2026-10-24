@@ -23,6 +23,10 @@ export const assistantWelcomeCopy: AssistantLocalizedCopy = {
 const TAGALOG_LABELS: Record<string, string> = {
   "About Alphastar": "Tungkol sa Alphastar", "About the App": "Tungkol sa App",
   "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Agent Support": "Kausapin ang Support",
+  "Terms and Conditions": "Mga Tuntunin at Kundisyon", "View Terms and Conditions": "Basahin ang Terms and Conditions",
+  "PIN and Authenticator Help": "Tulong sa PIN at Authenticator", "Forgot PIN": "Nakalimutang PIN",
+  "Authenticator Setup and Sign-in": "Pag-setup at Sign-in sa Authenticator", "Lost Authenticator or Recovery Codes": "Nawalang Authenticator o Recovery Codes",
+  "Open Security Settings": "Buksan ang Security Settings", "Open Medical History": "Buksan ang Medical History", "Open Appointment Schedule": "Buksan ang Appointment Schedule",
   "About Home Services": "Tungkol sa Home Service", "About Medical Records": "Tungkol sa Medical Records",
   "Back to Main Menu": "Balik sa Menu", "Clinic Schedule": "Oras ng Clinic", "All Services Offered": "Mga Serbisyo",
   "Vehicle Parking": "Paradahan", "Home Service": "Home Service", "Is Alphastar Licensed?": "Lisensyado ba ang Alphastar?",
@@ -127,5 +131,5 @@ export function assistantRequestedLanguage(input: string): ChatLanguage | undefi
 }
 
 export function assistantNavigates(actionId: string) {
-  return ["book", "open-records", "open-queue", "open-privacy-policy", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
+  return ["book", "open-records", "open-queue", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
 }

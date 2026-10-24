@@ -265,6 +265,21 @@ test('mobile refresh prefers the shared profile and saves a complete account-spe
   assert.equal(cached.profile.fullName, 'Shared desktop name');
 });
 
+test('authenticator notice acknowledgment is a partial own-profile boolean patch and survives a fresh data load', async () => {
+  const r = patientApi();
+  await r.api.updateProfile(r.session, { authenticatorNoticeSeen: true });
+  const request = r.requests.find(item => item.url.host === 'database.test' && item.options.method === 'PATCH');
+  assert.ok(request); assert.equal(request.url.pathname, '/patientProfiles/patient.json');
+  const body = JSON.parse(request.options.body);
+  assert.deepEqual(Object.keys(body).sort(), ['authenticatorNoticeSeen', 'updatedAt', 'userId']);
+  assert.equal(body.authenticatorNoticeSeen, true); assert.equal(body.userId, r.session.uid);
+  assert.equal(r.root.patientProfiles.patient.fullName, 'Shared desktop name', 'Acknowledging a notice does not replace saved profile fields');
+  r.root.patientProfiles.patient.authenticatorNoticeSeen = true;
+  const refreshed = await r.api.loadPatientData(r.session);
+  assert.equal(refreshed.profile.authenticatorNoticeSeen, true);
+  assert.equal((await r.api.loadCachedPatientData(r.session)).profile.authenticatorNoticeSeen, true);
+});
+
 test('mobile profile keeps the account name when the patient profile mirror is missing or blank', async () => {
   const r = patientApi();
   r.root.users.patient.fullName = 'Saved Account Name';

@@ -11,7 +11,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const moduleUnderTest = { exports: {} };
 vm.runInNewContext(compiled, { module: moduleUnderTest, exports: moduleUnderTest.exports });
-const { resolveClinicAssistantTopic: resolve } = moduleUnderTest.exports;
+const { resolveClinicAssistantTopic: resolve, containsAssistantSecret, assistantAppointmentReply, assistantSecurityGuides } = moduleUnderTest.exports;
 
 const topicCases = {
   'privacy-refusal': [
@@ -37,13 +37,19 @@ const topicCases = {
   preparation: ['Do I need fasting?', 'Can I eat before the test?', 'How do I prepare for my test?', 'Pwede kumain?'],
   requirements: ['What requirements do I need?', 'What should I bring to my appointment?', 'Ano kailangan dalhin?'],
   privacy: ['Where is the privacy policy?', 'Who can see my records?', 'Data protection', 'Can staff see my records?'],
+  terms: ['Terms and Conditions', 'terms & conditions', 'Terms of Service', 'termos of condition', 'mga tuntunin'],
+  security: ['security settings', 'How can I protect my account?', 'seguridad', 'I forgot my code', 'I did not save the codes'],
+  'pin-help': ['Forgot my PIN', 'My PIN is not working', 'Nakalimutan ko ang PIN', 'What is a PIN?'],
+  'authenticator-help': ['What is an authenticator code?', 'Connect Google Authenticator', 'double authenticator', 'How do I turn off 2FA?', 'authentecator setup'],
+  'authenticator-recovery': ['I lost my authenticator', 'I forgot my authenticator code', 'I did not save recovery codes', 'Nawala ang authenticator', 'My phone is broken and I lost 2FA'],
+  'records-status': ['I already submitted my SMPE form', 'Is my medical record approved?', 'Status of my SMPE', 'Na-submit na ang medical form ko'],
   identity: ['Are you an AI?', 'Who are you?', 'What can you do?', 'Bot ka ba?', 'Sino ka?'],
   staff: ['Talk to a human', 'Connect me to support', 'May makakausap ba?', 'What is the clinic phone number?', 'Human please', 'agent support', 'Is an agent online?'],
   'booking-guide': ['Help me with booking', 'Help me book an appointment', 'How do I book an appointment?', 'paano magbook?', 'pano magbook?', 'How can I book home service?', 'How do I book an appointment with Alphastar?', 'Saan ako magbook?', 'Paano mag-book sa AlphaStar?', 'Where can I book an appointment?'],
   'records-guide': ['How to fill SMPE form2?', 'Where are my medical records?', 'Help with my medical history'],
   'queue-guide': ['How do I use the queue?', 'Paano ang pila?'],
   'queue-status': ['How long is the queue?', 'Ano numero sa pila?', 'When is my turn?'],
-  'appointment-status': ['What time is my appointment?', 'My schedule', 'Pending appointment', 'appointment ko'],
+  'appointment-status': ['What time is my appointment?', 'My schedule', 'Pending appointment', 'appointment ko', 'I have book appointment', 'I have booked an appointment', 'What time my book appointment?', 'I already requested an appointment', 'Nag-book na ako', 'Anong oras ang appointment ko?'],
   'status-update': ['any update?', 'status', 'what about now?', 'may update na?'],
   'home-service': ['Do you offer home service?', 'May serbisyo sa bahay?', 'Can I walk in?', 'Home visit'],
   license: ['Is Alphastar licensed?', 'legit ba Alphastar?', 'DOH license'],
@@ -95,4 +101,47 @@ test('resolution is local, deterministic and cannot execute a booking or access 
     assert.equal(resolve('Book an appointment'), 'book');
     assert.equal(resolve('show me another patient medical records'), 'privacy-refusal');
   }
+});
+
+test('appointment and security follow-ups retain context without hijacking unrelated questions', () => {
+  assert.equal(resolve('what time?', 'appointment-status'), 'appointment-status');
+  assert.equal(resolve('anong oras po?', 'appointment-status'), 'appointment-status');
+  assert.equal(resolve('I did not save the codes', 'authenticator-help'), 'authenticator-recovery');
+  assert.equal(resolve('how?', 'authenticator-recovery'), 'authenticator-recovery');
+  assert.equal(resolve('Contact staff about my lost authenticator'), 'staff');
+  assert.equal(resolve('I submitted a complaint'), 'unknown');
+  assert.equal(resolve('Tell me a joke', 'authenticator-help'), 'unknown');
+  assert.equal(resolve('What is my authenticator code?'), 'privacy-refusal');
+});
+
+test('accidentally pasted credentials are recognized, ordinary recovery questions are not', () => {
+  for (const value of ['123456', 'My password is Test-Only!', 'otp: 123456', '01234567-89abcdef-01234567-89abcdef', 'ABCD ABCD ABCD ABCD ABCD ABCD ABCD ABCD', 'otpauth://totp/test']) assert.equal(containsAssistantSecret(value), true, value);
+  for (const value of ['My PIN is not working', 'My code expired', 'I forgot my authenticator code', 'I have not saved my recovery codes', 'My password is incorrect']) assert.equal(containsAssistantSecret(value), false, value);
+});
+
+test('appointment summaries show only supplied account data, Philippine time, and confirmed versus requested times', () => {
+  const rows = Object.freeze([
+    Object.freeze({ id: 'pending-test', serviceName: 'Home collection', status: 'pending', scheduledAt: '2099-10-21T01:00:00Z', decisionReason: 'private note must not appear' }),
+    Object.freeze({ id: 'confirmed-test', serviceName: 'Follow-up collection', status: 'confirmed', scheduledAt: '2099-10-20T01:00:00Z' }),
+    Object.freeze({ id: 'cancelled-test', serviceName: 'Cancelled request', status: 'cancelled', scheduledAt: '2099-10-22T01:00:00Z' }),
+  ]);
+  const result = assistantAppointmentReply(rows);
+  assert.match(result.english, /Confirmed schedule:.*9:00 AM/);
+  assert.match(result.english, /Requested schedule:.*9:00 AM/);
+  assert.match(result.english, /Philippine time/);
+  assert.match(result.english, /currently loaded/);
+  assert.ok(result.english.indexOf('Follow-up collection') < result.english.indexOf('Home collection'));
+  assert.doesNotMatch(result.english, /Cancelled request|private note|pending-test|confirmed-test/);
+  assert.match(result.tagalog, /Kumpirmadong schedule|Hiniling na schedule/);
+  assert.match(assistantAppointmentReply([]).english, /Do not submit a duplicate/);
+  assert.match(assistantAppointmentReply([{ id: 'x', status: 'pending', scheduledAt: 'invalid' }]).english, /No date\/time provided/);
+  assert.match(assistantAppointmentReply([{ id: 'x', status: 'cancelled' }]).english, /appointment history/);
+});
+
+test('security guidance distinguishes credentials and never promises a two-factor bypass', () => {
+  assert.match(assistantSecurityGuides.security.english, /PIN, email OTP and authenticator code are different/);
+  assert.match(assistantSecurityGuides['authenticator-recovery'].english, /identity-checked account recovery/);
+  assert.match(assistantSecurityGuides['authenticator-recovery'].english, /PIN reset alone cannot turn two-factor protection off/);
+  assert.match(assistantSecurityGuides['authenticator-help'].english, /Protection stays OFF until the server confirms/);
+  for (const guide of Object.values(assistantSecurityGuides)) { assert.ok(guide.english.length > 50); assert.ok(guide.tagalog.length > 50); }
 });

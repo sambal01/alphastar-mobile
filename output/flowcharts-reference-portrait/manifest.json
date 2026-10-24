@@ -1,0 +1,3161 @@
+{
+  "width": 1000,
+  "height": 1500,
+  "scale": 3,
+  "orientation": "portrait",
+  "onePagePerPlatform": true,
+  "numberedConnectors": false,
+  "referenceStyle": true,
+  "platforms": [
+    {
+      "platform": "website",
+      "pages": [
+        {
+          "platform": "website",
+          "slug": "alphastar-website-reference",
+          "title": "Flowchart (Website)",
+          "subtitle": "Alpha Star Clinic — Public information and app access",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Start",
+              "cx": 100,
+              "cy": 145,
+              "type": "terminal",
+              "width": 130,
+              "height": 56,
+              "x": 35,
+              "y": 117
+            },
+            {
+              "id": "open",
+              "text": "Open website",
+              "cx": 350,
+              "cy": 145,
+              "type": "input",
+              "width": 270,
+              "height": 80,
+              "x": 215,
+              "y": 105
+            },
+            {
+              "id": "home",
+              "text": "Display home page",
+              "cx": 715,
+              "cy": 145,
+              "type": "input",
+              "width": 350,
+              "height": 80,
+              "x": 540,
+              "y": 105
+            },
+            {
+              "id": "menu",
+              "text": "Website menu\nChoose a feature",
+              "cx": 225,
+              "cy": 300,
+              "type": "input",
+              "width": 300,
+              "height": 76,
+              "x": 75,
+              "y": 262
+            },
+            {
+              "id": "choose-information",
+              "text": "Clinic\ninfo?",
+              "cx": 225,
+              "cy": 450,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 405,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-information",
+              "text": "View About / Why Us / services\nRead hours / FAQs / clinic location\nView contact details / directions",
+              "cx": 670,
+              "cy": 450,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 396,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-information",
+              "text": "",
+              "cx": 955,
+              "cy": 450,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 450
+            },
+            {
+              "id": "choose-help",
+              "text": "Help Bot?",
+              "cx": 225,
+              "cy": 620,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 575,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-help",
+              "text": "Ask / choose topic · read guidance\nSwitch English / Tagalog · rate reply\nView fallback / restart or close chat",
+              "cx": 670,
+              "cy": 620,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 566,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-help",
+              "text": "",
+              "cx": 955,
+              "cy": 620,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 620
+            },
+            {
+              "id": "choose-support",
+              "text": "Staff\ncontact?",
+              "cx": 225,
+              "cy": 790,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 745,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-support",
+              "text": "Open Messenger / email\nPrepare / review optional support message\nCopy / open draft; send externally",
+              "cx": 670,
+              "cy": 790,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 736,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-support",
+              "text": "",
+              "cx": 955,
+              "cy": 790,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 790
+            },
+            {
+              "id": "choose-download",
+              "text": "Download\napp?",
+              "cx": 225,
+              "cy": 960,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 915,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-download",
+              "text": "Check configured official APK link\nDownload available file or show notice\nInstall separately on Android",
+              "cx": 670,
+              "cy": 960,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 906,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-download",
+              "text": "",
+              "cx": 955,
+              "cy": 960,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 960
+            },
+            {
+              "id": "choose-legal",
+              "text": "Language /\npolicies?",
+              "cx": 225,
+              "cy": 1130,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 1085,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-legal",
+              "text": "Switch English / Tagalog\nRead Privacy Policy / Terms",
+              "cx": 670,
+              "cy": 1130,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 1076,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-legal",
+              "text": "",
+              "cx": 955,
+              "cy": 1130,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 1130
+            },
+            {
+              "id": "result",
+              "text": "Display information / actual outcome",
+              "cx": 670,
+              "cy": 1250,
+              "type": "input",
+              "width": 500,
+              "height": 84,
+              "x": 420,
+              "y": 1208
+            },
+            {
+              "id": "finish-merge",
+              "text": "",
+              "cx": 225,
+              "cy": 1305,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 225,
+              "y": 1305
+            },
+            {
+              "id": "exit",
+              "text": "Leave site?",
+              "cx": 225,
+              "cy": 1370,
+              "type": "decision",
+              "width": 260,
+              "height": 94,
+              "x": 95,
+              "y": 1323
+            },
+            {
+              "id": "end",
+              "text": "End",
+              "cx": 715,
+              "cy": 1370,
+              "type": "terminal",
+              "width": 300,
+              "height": 64,
+              "x": 565,
+              "y": 1338
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "open",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  165,
+                  145
+                ],
+                [
+                  225,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "open",
+              "to": "home",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  475,
+                  145
+                ],
+                [
+                  550,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "home",
+              "to": "menu",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  715,
+                  185
+                ],
+                [
+                  715,
+                  300
+                ],
+                [
+                  365,
+                  300
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "menu",
+              "to": "choose-information",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  338
+                ],
+                [
+                  225,
+                  405
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-information",
+              "to": "task-information",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  450
+                ],
+                [
+                  420,
+                  450
+                ]
+              ],
+              "labelAt": [
+                388,
+                434
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-information",
+              "to": "merge-information",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  450
+                ],
+                [
+                  955,
+                  450
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-information",
+              "to": "choose-help",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  495
+                ],
+                [
+                  225,
+                  575
+                ]
+              ],
+              "labelAt": [
+                270,
+                535
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-help",
+              "to": "task-help",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  620
+                ],
+                [
+                  420,
+                  620
+                ]
+              ],
+              "labelAt": [
+                388,
+                604
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-help",
+              "to": "merge-help",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  620
+                ],
+                [
+                  955,
+                  620
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-information",
+              "to": "merge-help",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  450
+                ],
+                [
+                  955,
+                  620
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-help",
+              "to": "choose-support",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  665
+                ],
+                [
+                  225,
+                  745
+                ]
+              ],
+              "labelAt": [
+                270,
+                705
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-support",
+              "to": "task-support",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  790
+                ],
+                [
+                  420,
+                  790
+                ]
+              ],
+              "labelAt": [
+                388,
+                774
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-support",
+              "to": "merge-support",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  790
+                ],
+                [
+                  955,
+                  790
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-help",
+              "to": "merge-support",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  620
+                ],
+                [
+                  955,
+                  790
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-support",
+              "to": "choose-download",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  835
+                ],
+                [
+                  225,
+                  915
+                ]
+              ],
+              "labelAt": [
+                270,
+                875
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-download",
+              "to": "task-download",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  960
+                ],
+                [
+                  420,
+                  960
+                ]
+              ],
+              "labelAt": [
+                388,
+                944
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-download",
+              "to": "merge-download",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  960
+                ],
+                [
+                  955,
+                  960
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-support",
+              "to": "merge-download",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  790
+                ],
+                [
+                  955,
+                  960
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-download",
+              "to": "choose-legal",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1005
+                ],
+                [
+                  225,
+                  1085
+                ]
+              ],
+              "labelAt": [
+                270,
+                1045
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-legal",
+              "to": "task-legal",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1130
+                ],
+                [
+                  420,
+                  1130
+                ]
+              ],
+              "labelAt": [
+                388,
+                1114
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-legal",
+              "to": "merge-legal",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  1130
+                ],
+                [
+                  955,
+                  1130
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-download",
+              "to": "merge-legal",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  960
+                ],
+                [
+                  955,
+                  1130
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-legal",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  955,
+                  1130
+                ],
+                [
+                  955,
+                  1250
+                ],
+                [
+                  910,
+                  1250
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-legal",
+              "to": "finish-merge",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1175
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "labelAt": [
+                270,
+                1240
+              ],
+              "arrow": false
+            },
+            {
+              "from": "result",
+              "to": "finish-merge",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  670,
+                  1292
+                ],
+                [
+                  670,
+                  1305
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "finish-merge",
+              "to": "exit",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1305
+                ],
+                [
+                  225,
+                  1323
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "end",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1370
+                ],
+                [
+                  565,
+                  1370
+                ]
+              ],
+              "labelAt": [
+                455,
+                1353
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "menu",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  95,
+                  1370
+                ],
+                [
+                  35,
+                  1370
+                ],
+                [
+                  35,
+                  300
+                ],
+                [
+                  85,
+                  300
+                ]
+              ],
+              "labelAt": [
+                68,
+                1353
+              ],
+              "arrow": true
+            }
+          ],
+          "notes": [
+            "Sources: alphastar-web/index.html; assets/js/main.js; assets/js/clinic-assistant.js; assets/js/clinic-assistant-flow.js.",
+            "Clinic information includes About, Why Us, service descriptions, hours, FAQs, location/map and contact links. Supported site/chat language controls and legal pages are grouped.",
+            "The chatbot is rule-based. It offers topic guidance, language switching, answer feedback, fallback and restart/closure. It does not perform private account or booking operations.",
+            "A support message is prepared, validated and reviewed locally. Copying it or opening Messenger/an email draft does not mean it was sent. The user sends it externally.",
+            "The official APK button depends on a configured download URL. Missing configuration produces a notice. Download and external installation do not create an account.",
+            "No public patient login, appointment booking, private medical-record viewer or private queue lookup is added. No persistent chat/download database is assumed."
+          ],
+          "footer": "Public website only; grouped choices return through the outcome path.",
+          "svg": "output\\flowcharts-reference-portrait\\website\\alphastar-website-reference.svg",
+          "png": "output\\flowcharts-reference-portrait\\website\\alphastar-website-reference.png",
+          "jpg": "output\\flowcharts-reference-portrait\\website\\alphastar-website-reference.jpg"
+        }
+      ]
+    },
+    {
+      "platform": "mobile",
+      "pages": [
+        {
+          "platform": "mobile",
+          "slug": "alphastar-mobile-reference",
+          "title": "Flowchart (Mobile)",
+          "subtitle": "Alpha Star Clinic — Patient functions (grouped overview)",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Start",
+              "cx": 100,
+              "cy": 145,
+              "type": "terminal",
+              "width": 130,
+              "height": 56,
+              "x": 35,
+              "y": 117
+            },
+            {
+              "id": "signin",
+              "text": "Sign in / register\nEmail or Google\nAccount recovery",
+              "cx": 350,
+              "cy": 145,
+              "type": "input",
+              "width": 270,
+              "height": 94,
+              "x": 215,
+              "y": 98
+            },
+            {
+              "id": "security",
+              "text": "Email signup: OTP+PIN → login\nGoogle: complete profile\nLogin: PIN; 2FA if enabled\nVerified recovery → sign-in",
+              "cx": 715,
+              "cy": 145,
+              "type": "subprocess",
+              "width": 350,
+              "height": 112,
+              "x": 540,
+              "y": 89,
+              "font": 22,
+              "lineHeight": 25
+            },
+            {
+              "id": "allowed",
+              "text": "Access\nallowed?",
+              "cx": 715,
+              "cy": 265,
+              "type": "decision",
+              "width": 230,
+              "height": 102,
+              "x": 600,
+              "y": 214
+            },
+            {
+              "id": "error",
+              "text": "Show result / retry\nReturn to sign-in",
+              "cx": 350,
+              "cy": 265,
+              "type": "input",
+              "width": 270,
+              "height": 76,
+              "x": 215,
+              "y": 227
+            },
+            {
+              "id": "menu",
+              "text": "View dashboard\nChoose a function",
+              "cx": 225,
+              "cy": 350,
+              "type": "input",
+              "width": 300,
+              "height": 76,
+              "x": 75,
+              "y": 312
+            },
+            {
+              "id": "choose-booking",
+              "text": "Book home\nservice?",
+              "cx": 225,
+              "cy": 480,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 435,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-booking",
+              "text": "Choose service / slot / visit address\nReview / submit; validate availability\nSaved request awaits clinic confirmation",
+              "cx": 670,
+              "cy": 480,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 426,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-booking",
+              "text": "",
+              "cx": 955,
+              "cy": 480,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 480
+            },
+            {
+              "id": "choose-schedule",
+              "text": "View\nschedule?",
+              "cx": 225,
+              "cy": 615,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 570,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-schedule",
+              "text": "View requests / status / history\nReschedule when allowed / confirm cancel\nConfirmed visits: staff reschedules",
+              "cx": 670,
+              "cy": 615,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 561,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-schedule",
+              "text": "",
+              "cx": 955,
+              "cy": 615,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 615
+            },
+            {
+              "id": "choose-smpe",
+              "text": "SMPE\nrecords?",
+              "cx": 225,
+              "cy": 750,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 705,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-smpe",
+              "text": "Fill patient sections / submit or edit\nView forms / status / medical history\nPrint or save PDF only after approval",
+              "cx": 670,
+              "cy": 750,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 696,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-smpe",
+              "text": "",
+              "cx": 955,
+              "cy": 750,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 750
+            },
+            {
+              "id": "choose-profile",
+              "text": "Profile /\nsecurity?",
+              "cx": 225,
+              "cy": 885,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 840,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-profile",
+              "text": "Edit profile / photo; save changes\nChange password / PIN / authenticator\nRead Privacy Policy / Terms",
+              "cx": 670,
+              "cy": 885,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 831,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-profile",
+              "text": "",
+              "cx": 955,
+              "cy": 885,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 885
+            },
+            {
+              "id": "choose-notices",
+              "text": "Notifications?",
+              "cx": 225,
+              "cy": 1020,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 975,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-notices",
+              "text": "View notices / open supported linked item\nMark notices as read",
+              "cx": 670,
+              "cy": 1020,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 966,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-notices",
+              "text": "",
+              "cx": 955,
+              "cy": 1020,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 1020
+            },
+            {
+              "id": "choose-help",
+              "text": "Help /\nsupport?",
+              "cx": 225,
+              "cy": 1140,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 1095,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-help",
+              "text": "Rule-based bot · guidance / fallback\nEnglish / Tagalog · answer feedback\nOptional Tawk.to Agent Support",
+              "cx": 670,
+              "cy": 1140,
+              "type": "subprocess",
+              "width": 500,
+              "height": 108,
+              "x": 420,
+              "y": 1086,
+              "font": 24,
+              "lineHeight": 28
+            },
+            {
+              "id": "merge-help",
+              "text": "",
+              "cx": 955,
+              "cy": 1140,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 1140
+            },
+            {
+              "id": "result",
+              "text": "Display actual outcome\nSaved / error / no change",
+              "cx": 670,
+              "cy": 1250,
+              "type": "input",
+              "width": 500,
+              "height": 84,
+              "x": 420,
+              "y": 1208
+            },
+            {
+              "id": "finish-merge",
+              "text": "",
+              "cx": 225,
+              "cy": 1305,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 225,
+              "y": 1305
+            },
+            {
+              "id": "exit",
+              "text": "Log out?",
+              "cx": 225,
+              "cy": 1370,
+              "type": "decision",
+              "width": 260,
+              "height": 94,
+              "x": 95,
+              "y": 1323
+            },
+            {
+              "id": "end",
+              "text": "End session",
+              "cx": 715,
+              "cy": 1370,
+              "type": "terminal",
+              "width": 300,
+              "height": 64,
+              "x": 565,
+              "y": 1338
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "signin",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  165,
+                  145
+                ],
+                [
+                  225,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "signin",
+              "to": "security",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  475,
+                  145
+                ],
+                [
+                  540,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "security",
+              "to": "allowed",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  715,
+                  201
+                ],
+                [
+                  715,
+                  214
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "allowed",
+              "to": "error",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "e",
+              "points": [
+                [
+                  600,
+                  265
+                ],
+                [
+                  475,
+                  265
+                ]
+              ],
+              "labelAt": [
+                540,
+                249
+              ],
+              "arrow": true
+            },
+            {
+              "from": "error",
+              "to": "signin",
+              "label": "",
+              "sourcePort": "n",
+              "targetPort": "s",
+              "points": [
+                [
+                  350,
+                  227
+                ],
+                [
+                  350,
+                  192
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "allowed",
+              "to": "menu",
+              "label": "Yes",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  715,
+                  316
+                ],
+                [
+                  715,
+                  350
+                ],
+                [
+                  365,
+                  350
+                ]
+              ],
+              "labelAt": [
+                747,
+                331
+              ],
+              "arrow": true
+            },
+            {
+              "from": "menu",
+              "to": "choose-booking",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  388
+                ],
+                [
+                  225,
+                  435
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-booking",
+              "to": "task-booking",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  480
+                ],
+                [
+                  420,
+                  480
+                ]
+              ],
+              "labelAt": [
+                388,
+                464
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-booking",
+              "to": "merge-booking",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  480
+                ],
+                [
+                  955,
+                  480
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-booking",
+              "to": "choose-schedule",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  525
+                ],
+                [
+                  225,
+                  570
+                ]
+              ],
+              "labelAt": [
+                270,
+                547.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-schedule",
+              "to": "task-schedule",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  615
+                ],
+                [
+                  420,
+                  615
+                ]
+              ],
+              "labelAt": [
+                388,
+                599
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-schedule",
+              "to": "merge-schedule",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  615
+                ],
+                [
+                  955,
+                  615
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-booking",
+              "to": "merge-schedule",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  480
+                ],
+                [
+                  955,
+                  615
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-schedule",
+              "to": "choose-smpe",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  660
+                ],
+                [
+                  225,
+                  705
+                ]
+              ],
+              "labelAt": [
+                270,
+                682.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-smpe",
+              "to": "task-smpe",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  750
+                ],
+                [
+                  420,
+                  750
+                ]
+              ],
+              "labelAt": [
+                388,
+                734
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-smpe",
+              "to": "merge-smpe",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  750
+                ],
+                [
+                  955,
+                  750
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-schedule",
+              "to": "merge-smpe",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  615
+                ],
+                [
+                  955,
+                  750
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-smpe",
+              "to": "choose-profile",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  795
+                ],
+                [
+                  225,
+                  840
+                ]
+              ],
+              "labelAt": [
+                270,
+                817.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-profile",
+              "to": "task-profile",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  885
+                ],
+                [
+                  420,
+                  885
+                ]
+              ],
+              "labelAt": [
+                388,
+                869
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-profile",
+              "to": "merge-profile",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  885
+                ],
+                [
+                  955,
+                  885
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-smpe",
+              "to": "merge-profile",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  750
+                ],
+                [
+                  955,
+                  885
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-profile",
+              "to": "choose-notices",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  930
+                ],
+                [
+                  225,
+                  975
+                ]
+              ],
+              "labelAt": [
+                270,
+                952.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-notices",
+              "to": "task-notices",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1020
+                ],
+                [
+                  420,
+                  1020
+                ]
+              ],
+              "labelAt": [
+                388,
+                1004
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-notices",
+              "to": "merge-notices",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  1020
+                ],
+                [
+                  955,
+                  1020
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-profile",
+              "to": "merge-notices",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  885
+                ],
+                [
+                  955,
+                  1020
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-notices",
+              "to": "choose-help",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1065
+                ],
+                [
+                  225,
+                  1095
+                ]
+              ],
+              "labelAt": [
+                270,
+                1080
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-help",
+              "to": "task-help",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1140
+                ],
+                [
+                  420,
+                  1140
+                ]
+              ],
+              "labelAt": [
+                388,
+                1124
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-help",
+              "to": "merge-help",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  1140
+                ],
+                [
+                  955,
+                  1140
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-notices",
+              "to": "merge-help",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  1020
+                ],
+                [
+                  955,
+                  1140
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-help",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  955,
+                  1140
+                ],
+                [
+                  955,
+                  1250
+                ],
+                [
+                  910,
+                  1250
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-help",
+              "to": "finish-merge",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1185
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "labelAt": [
+                270,
+                1245
+              ],
+              "arrow": false
+            },
+            {
+              "from": "result",
+              "to": "finish-merge",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  670,
+                  1292
+                ],
+                [
+                  670,
+                  1305
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "finish-merge",
+              "to": "exit",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1305
+                ],
+                [
+                  225,
+                  1323
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "end",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1370
+                ],
+                [
+                  565,
+                  1370
+                ]
+              ],
+              "labelAt": [
+                455,
+                1353
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "menu",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  95,
+                  1370
+                ],
+                [
+                  35,
+                  1370
+                ],
+                [
+                  35,
+                  350
+                ],
+                [
+                  85,
+                  350
+                ]
+              ],
+              "labelAt": [
+                68,
+                1353
+              ],
+              "arrow": true
+            }
+          ],
+          "notes": [
+            "Sources: src/App.tsx; src/components/RescheduleAppointment.tsx; src/components/ScheduleHistory.tsx; src/components/SecuritySettings.tsx; src/components/AuthenticatorSettings.tsx; src/lib/clinicAssistant.ts; backend/src/scheduling-routes.js; backend/src/smpe-routes.js.",
+            "The access box groups alternative routes, not a mandatory sequence: email registration validates details and verifies an unexpired email OTP before PIN enrollment/account creation, then returns to sign-in; Google uses provider sign-in and required profile completion. Existing login does not require the signup OTP route. A completed signup/recovery without an admitted session follows No at Access allowed, shows its actual result and returns to sign-in; that result is not automatically an error.",
+            "Login requires a permitted account, any required profile completion, an enrolled authenticator challenge only when enabled, and account PIN setup/unlock. Recovery is verified; a failed challenge cannot reach the dashboard.",
+            "Home-service requests include service, available slot, required contact/address, review, confirmation of submission, validation and save. A successful submission remains pending clinic confirmation. It creates no clinic queue ticket.",
+            "Current requests/history show actual statuses. Only allowed rescheduling/cancellation is offered; clinic-confirmed appointments can be canceled where allowed but rescheduling is handled by clinic staff.",
+            "SMPE groups patient sections, draft handling and permitted revision/submission, current/past forms and review status. Staff review is external. Patients do not approve their forms or alter clinic-only vital signs. Printing/PDF is gated by approval.",
+            "Profile includes permitted personal details and photo management. Security groups verified password, PIN, authenticator enrollment/changes/recovery, including confirmation before committing changes. Legal pages are read-only.",
+            "Notifications support linked items and read states. No clear/delete-notification action is claimed because the displayed component exposes no such action.",
+            "The Help Bot is custom rule-based guidance, not Tawk.to AI. It can show supported account-context guidance and navigation, English/Tagalog and feedback. Tawk.to is separate optional staff support, with secure initialization/retry and no guaranteed agent availability.",
+            "The study excludes mobile clinic-visit booking, live queue tracking and payment processing even though legacy source helpers may still exist. Only the agreed study functions are represented.",
+            "Grouped boxes retain validation, confirmation, draft cancellation, permission checks, save failure and retry internally. The outcome box is not an unconditional success. Logout includes confirmation and ends the patient session."
+          ],
+          "footer": "Home-service booking only; clinic staff confirm requests and review SMPE.",
+          "svg": "output\\flowcharts-reference-portrait\\mobile\\alphastar-mobile-reference.svg",
+          "png": "output\\flowcharts-reference-portrait\\mobile\\alphastar-mobile-reference.png",
+          "jpg": "output\\flowcharts-reference-portrait\\mobile\\alphastar-mobile-reference.jpg"
+        }
+      ]
+    },
+    {
+      "platform": "desktop",
+      "pages": [
+        {
+          "platform": "desktop",
+          "slug": "alphastar-desktop-reference",
+          "title": "Flowchart (Desktop)",
+          "subtitle": "Alpha Star Clinic — Admin and Staff functions (role-limited)",
+          "nodes": [
+            {
+              "id": "start",
+              "text": "Start",
+              "cx": 100,
+              "cy": 145,
+              "type": "terminal",
+              "width": 130,
+              "height": 56,
+              "x": 35,
+              "y": 117
+            },
+            {
+              "id": "signin",
+              "text": "Clinic sign-in\nAdmin or Staff\nAccount recovery",
+              "cx": 350,
+              "cy": 145,
+              "type": "input",
+              "width": 270,
+              "height": 94,
+              "x": 215,
+              "y": 98
+            },
+            {
+              "id": "security",
+              "text": "Verify active clinic account\nSet up / check account PIN\nApply Admin / Staff access",
+              "cx": 715,
+              "cy": 145,
+              "type": "subprocess",
+              "width": 350,
+              "height": 112,
+              "x": 540,
+              "y": 89,
+              "font": 23,
+              "lineHeight": 26
+            },
+            {
+              "id": "allowed",
+              "text": "Access\nallowed?",
+              "cx": 715,
+              "cy": 265,
+              "type": "decision",
+              "width": 230,
+              "height": 102,
+              "x": 600,
+              "y": 214
+            },
+            {
+              "id": "error",
+              "text": "Show error / retry",
+              "cx": 350,
+              "cy": 265,
+              "type": "input",
+              "width": 270,
+              "height": 76,
+              "x": 215,
+              "y": 227
+            },
+            {
+              "id": "menu",
+              "text": "View dashboard\nChoose a function",
+              "cx": 225,
+              "cy": 350,
+              "type": "input",
+              "width": 300,
+              "height": 76,
+              "x": 75,
+              "y": 312
+            },
+            {
+              "id": "choose-appointments",
+              "text": "Home\nservice?",
+              "cx": 225,
+              "cy": 460,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 415,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-appointments",
+              "text": "View requests / current status / history\nConfirm / reschedule / cancel / complete\nValidate and save permitted action",
+              "cx": 670,
+              "cy": 460,
+              "type": "subprocess",
+              "width": 500,
+              "height": 96,
+              "x": 420,
+              "y": 412,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-appointments",
+              "text": "",
+              "cx": 955,
+              "cy": 460,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 460
+            },
+            {
+              "id": "choose-queue",
+              "text": "In-clinic\nqueue?",
+              "cx": 225,
+              "cy": 565,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 520,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-queue",
+              "text": "Register patient / services · issue ticket\nCall / start · complete / cancel / next service\nView history · update TV Now Serving",
+              "cx": 670,
+              "cy": 565,
+              "type": "subprocess",
+              "width": 500,
+              "height": 96,
+              "x": 420,
+              "y": 517,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-queue",
+              "text": "",
+              "cx": 955,
+              "cy": 565,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 565
+            },
+            {
+              "id": "choose-smpe",
+              "text": "Patient /\nSMPE?",
+              "cx": 225,
+              "cy": 670,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 625,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-smpe",
+              "text": "View patients / forms / review history\nSave allowed contact / vital-sign edits\nAcknowledge / approve · approved PDF",
+              "cx": 670,
+              "cy": 670,
+              "type": "subprocess",
+              "width": 500,
+              "height": 96,
+              "x": 420,
+              "y": 622,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-smpe",
+              "text": "",
+              "cx": 955,
+              "cy": 670,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 670
+            },
+            {
+              "id": "choose-inventory",
+              "text": "Medicine\ninventory?",
+              "cx": 225,
+              "cy": 775,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 730,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-inventory",
+              "text": "Search / filter stock · details / alerts\nView stock movements / history\nStaff: dispense medicine",
+              "cx": 670,
+              "cy": 775,
+              "type": "subprocess",
+              "width": 500,
+              "height": 96,
+              "x": 420,
+              "y": 727,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-inventory",
+              "text": "",
+              "cx": 955,
+              "cy": 775,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 775
+            },
+            {
+              "id": "choose-profile",
+              "text": "Accounts /\nprofile?",
+              "cx": 225,
+              "cy": 880,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 835,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-profile",
+              "text": "Update own profile / photo / security\nVerify changes, then Save Changes\nStaff: read-only patient accounts",
+              "cx": 670,
+              "cy": 880,
+              "type": "subprocess",
+              "width": 500,
+              "height": 96,
+              "x": 420,
+              "y": 832,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-profile",
+              "text": "",
+              "cx": 955,
+              "cy": 880,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 880
+            },
+            {
+              "id": "choose-notices",
+              "text": "Notifications?",
+              "cx": 225,
+              "cy": 985,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 940,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-notices",
+              "text": "View notices / open linked module\nMark notices as read",
+              "cx": 670,
+              "cy": 985,
+              "type": "subprocess",
+              "width": 500,
+              "height": 92,
+              "x": 420,
+              "y": 939,
+              "font": 23,
+              "lineHeight": 27
+            },
+            {
+              "id": "merge-notices",
+              "text": "",
+              "cx": 955,
+              "cy": 985,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 985
+            },
+            {
+              "id": "choose-admin",
+              "text": "Admin\nuser?",
+              "cx": 225,
+              "cy": 1118,
+              "type": "decision",
+              "width": 260,
+              "height": 90,
+              "x": 95,
+              "y": 1073,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "task-admin",
+              "text": "Choose Admin tools or cancel\nAccounts / OTP · slots / capacity\nMedicine details · add / remove stock\nDaily / weekly / monthly reports\nSystem Logs / filters\nReports / logs export: PDF / Excel",
+              "cx": 670,
+              "cy": 1118,
+              "type": "subprocess",
+              "width": 500,
+              "height": 160,
+              "x": 420,
+              "y": 1038,
+              "font": 22,
+              "lineHeight": 24
+            },
+            {
+              "id": "merge-admin",
+              "text": "",
+              "cx": 955,
+              "cy": 1118,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 955,
+              "y": 1118
+            },
+            {
+              "id": "result",
+              "text": "Display actual outcome\nSaved / error / no change",
+              "cx": 670,
+              "cy": 1250,
+              "type": "input",
+              "width": 500,
+              "height": 84,
+              "x": 420,
+              "y": 1208
+            },
+            {
+              "id": "finish-merge",
+              "text": "",
+              "cx": 225,
+              "cy": 1305,
+              "type": "junction",
+              "width": 0,
+              "height": 0,
+              "x": 225,
+              "y": 1305
+            },
+            {
+              "id": "exit",
+              "text": "Log out?",
+              "cx": 225,
+              "cy": 1370,
+              "type": "decision",
+              "width": 260,
+              "height": 94,
+              "x": 95,
+              "y": 1323
+            },
+            {
+              "id": "end",
+              "text": "End session",
+              "cx": 715,
+              "cy": 1370,
+              "type": "terminal",
+              "width": 300,
+              "height": 64,
+              "x": 565,
+              "y": 1338
+            }
+          ],
+          "edges": [
+            {
+              "from": "start",
+              "to": "signin",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  165,
+                  145
+                ],
+                [
+                  225,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "signin",
+              "to": "security",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  475,
+                  145
+                ],
+                [
+                  540,
+                  145
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "security",
+              "to": "allowed",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  715,
+                  201
+                ],
+                [
+                  715,
+                  214
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "allowed",
+              "to": "error",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "e",
+              "points": [
+                [
+                  600,
+                  265
+                ],
+                [
+                  475,
+                  265
+                ]
+              ],
+              "labelAt": [
+                540,
+                249
+              ],
+              "arrow": true
+            },
+            {
+              "from": "error",
+              "to": "signin",
+              "label": "",
+              "sourcePort": "n",
+              "targetPort": "s",
+              "points": [
+                [
+                  350,
+                  227
+                ],
+                [
+                  350,
+                  192
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "allowed",
+              "to": "menu",
+              "label": "Yes",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  715,
+                  316
+                ],
+                [
+                  715,
+                  350
+                ],
+                [
+                  365,
+                  350
+                ]
+              ],
+              "labelAt": [
+                747,
+                331
+              ],
+              "arrow": true
+            },
+            {
+              "from": "menu",
+              "to": "choose-appointments",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  388
+                ],
+                [
+                  225,
+                  415
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-appointments",
+              "to": "task-appointments",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  460
+                ],
+                [
+                  420,
+                  460
+                ]
+              ],
+              "labelAt": [
+                388,
+                444
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-appointments",
+              "to": "merge-appointments",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  460
+                ],
+                [
+                  955,
+                  460
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-appointments",
+              "to": "choose-queue",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  505
+                ],
+                [
+                  225,
+                  520
+                ]
+              ],
+              "labelAt": [
+                270,
+                512.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-queue",
+              "to": "task-queue",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  565
+                ],
+                [
+                  420,
+                  565
+                ]
+              ],
+              "labelAt": [
+                388,
+                549
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-queue",
+              "to": "merge-queue",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  565
+                ],
+                [
+                  955,
+                  565
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-appointments",
+              "to": "merge-queue",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  460
+                ],
+                [
+                  955,
+                  565
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-queue",
+              "to": "choose-smpe",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  610
+                ],
+                [
+                  225,
+                  625
+                ]
+              ],
+              "labelAt": [
+                270,
+                617.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-smpe",
+              "to": "task-smpe",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  670
+                ],
+                [
+                  420,
+                  670
+                ]
+              ],
+              "labelAt": [
+                388,
+                654
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-smpe",
+              "to": "merge-smpe",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  670
+                ],
+                [
+                  955,
+                  670
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-queue",
+              "to": "merge-smpe",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  565
+                ],
+                [
+                  955,
+                  670
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-smpe",
+              "to": "choose-inventory",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  715
+                ],
+                [
+                  225,
+                  730
+                ]
+              ],
+              "labelAt": [
+                270,
+                722.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-inventory",
+              "to": "task-inventory",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  775
+                ],
+                [
+                  420,
+                  775
+                ]
+              ],
+              "labelAt": [
+                388,
+                759
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-inventory",
+              "to": "merge-inventory",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  775
+                ],
+                [
+                  955,
+                  775
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-smpe",
+              "to": "merge-inventory",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  670
+                ],
+                [
+                  955,
+                  775
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-inventory",
+              "to": "choose-profile",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  820
+                ],
+                [
+                  225,
+                  835
+                ]
+              ],
+              "labelAt": [
+                270,
+                827.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-profile",
+              "to": "task-profile",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  880
+                ],
+                [
+                  420,
+                  880
+                ]
+              ],
+              "labelAt": [
+                388,
+                864
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-profile",
+              "to": "merge-profile",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  880
+                ],
+                [
+                  955,
+                  880
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-inventory",
+              "to": "merge-profile",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  775
+                ],
+                [
+                  955,
+                  880
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-profile",
+              "to": "choose-notices",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  925
+                ],
+                [
+                  225,
+                  940
+                ]
+              ],
+              "labelAt": [
+                270,
+                932.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-notices",
+              "to": "task-notices",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  985
+                ],
+                [
+                  420,
+                  985
+                ]
+              ],
+              "labelAt": [
+                388,
+                969
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-notices",
+              "to": "merge-notices",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  985
+                ],
+                [
+                  955,
+                  985
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-profile",
+              "to": "merge-notices",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  880
+                ],
+                [
+                  955,
+                  985
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "choose-notices",
+              "to": "choose-admin",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1030
+                ],
+                [
+                  225,
+                  1073
+                ]
+              ],
+              "labelAt": [
+                270,
+                1051.5
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-admin",
+              "to": "task-admin",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1118
+                ],
+                [
+                  420,
+                  1118
+                ]
+              ],
+              "labelAt": [
+                388,
+                1102
+              ],
+              "arrow": true
+            },
+            {
+              "from": "task-admin",
+              "to": "merge-admin",
+              "label": "",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  920,
+                  1118
+                ],
+                [
+                  955,
+                  1118
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-notices",
+              "to": "merge-admin",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  955,
+                  985
+                ],
+                [
+                  955,
+                  1118
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "merge-admin",
+              "to": "result",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  955,
+                  1118
+                ],
+                [
+                  955,
+                  1250
+                ],
+                [
+                  910,
+                  1250
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "choose-admin",
+              "to": "finish-merge",
+              "label": "No",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1163
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "labelAt": [
+                270,
+                1234
+              ],
+              "arrow": false
+            },
+            {
+              "from": "result",
+              "to": "finish-merge",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "e",
+              "points": [
+                [
+                  670,
+                  1292
+                ],
+                [
+                  670,
+                  1305
+                ],
+                [
+                  225,
+                  1305
+                ]
+              ],
+              "arrow": false
+            },
+            {
+              "from": "finish-merge",
+              "to": "exit",
+              "label": "",
+              "sourcePort": "s",
+              "targetPort": "n",
+              "points": [
+                [
+                  225,
+                  1305
+                ],
+                [
+                  225,
+                  1323
+                ]
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "end",
+              "label": "Yes",
+              "sourcePort": "e",
+              "targetPort": "w",
+              "points": [
+                [
+                  355,
+                  1370
+                ],
+                [
+                  565,
+                  1370
+                ]
+              ],
+              "labelAt": [
+                455,
+                1353
+              ],
+              "arrow": true
+            },
+            {
+              "from": "exit",
+              "to": "menu",
+              "label": "No",
+              "sourcePort": "w",
+              "targetPort": "w",
+              "points": [
+                [
+                  95,
+                  1370
+                ],
+                [
+                  35,
+                  1370
+                ],
+                [
+                  35,
+                  350
+                ],
+                [
+                  85,
+                  350
+                ]
+              ],
+              "labelAt": [
+                68,
+                1353
+              ],
+              "arrow": true
+            }
+          ],
+          "notes": [
+            "Sources: alphastar-desktop/src/app.js; src/js/firebase-service.js; src/js/clinic-reports.js. Navigation gates and active controls take precedence over stale policy prose or unused demo screens.",
+            "Desktop is for active authorized Admin/Staff accounts with required account PIN setup/verification. A Doctor account type may use Staff privileges; no patient desktop login or separate Doctor dashboard is invented.",
+            "Dashboard information is role-appropriate. Shared task selection is represented as a Yes/No cascade. Every task includes applicable checks and returns through the actual outcome. The Admin user diamond explicitly excludes Staff from the Admin tools box; Admin can select a tool or cancel.",
+            "Home-service requests have lists/history and permitted confirmation/reschedule/cancel/completion. They do not automatically create a clinic queue or ordered service journey. Admin configures booking slots/capacity separately.",
+            "Queue registration validates patient/service selection, issues a clinic ticket and manages ordered service progress. Authorized personnel call/start, complete or confirm cancellation, advance to the next service if applicable, view history and present the TV Now Serving display.",
+            "Patient/SMPE includes patient details, latest submitted forms and review history. Only allowed contact/vital-sign corrections are saved. Patient answers are read-only to reviewing staff. Acknowledgement and successful approval use the current revision; failed/stale saves do not approve. Completed/reviewed/approved forms with recorded review time support PDF export.",
+            "Inventory includes searchable/filterable quantities, details, reorder/expiry indicators and movement history. Staff can dispense; Admin controls medicine add/edit/delete and stock add/remove. Changes require validation/confirmation and successful saving. No purchasing, payments or supplier-order module is added.",
+            "Own profile/photo and permitted security changes require the applicable verification. Verification stages a password/PIN change; final Save Changes commits it, while Cancel discards unsaved changes. Staff patient accounts are read-only. Admin manages clinic/patient account controls; clinic account creation includes required email OTP verification.",
+            "Notifications include read state and supported linked modules. Reports and System Logs are Admin-only. Reports are daily/weekly/monthly derived summaries; current inventory is a generation-time snapshot, not necessarily historical closing stock. Logs support filters. Optional PDF/Excel exports require successful generation and a confirmed save dialog; cancel produces no export.",
+            "The scope excludes payments/invoices, prescriptions and unrelated laboratory integrations. Legacy/demo source branches are not treated as supported study functions.",
+            "The shared outcome can be saved data, a validation/conflict/connectivity error, or cancellation/no change. A failed action never becomes a success merely by rejoining the overview. Logout ends the clinic session; signing in again begins a new run."
+          ],
+          "footer": "Admin gate protects account controls, slots, medicine details, reports and logs.",
+          "svg": "output\\flowcharts-reference-portrait\\desktop\\alphastar-desktop-reference.svg",
+          "png": "output\\flowcharts-reference-portrait\\desktop\\alphastar-desktop-reference.png",
+          "jpg": "output\\flowcharts-reference-portrait\\desktop\\alphastar-desktop-reference.jpg"
+        }
+      ]
+    }
+  ],
+  "geometryIssues": []
+}
