@@ -213,8 +213,8 @@ test("legacy RTDB appointments count once; cancellation frees capacity; other se
 test("admin changes use optimistic revision, reject overlap and capacity below booked count", () => {
   const root = seed();
   assert.equal(save(root, oneSlot(2)).revision, 1);
-  booking.createBooking(root, input(), patient, NOW);
-  booking.createBooking(root, input("appointment_2"), {...patient,uid:"patient_b"}, NOW);
+  booking.createBooking(root, { ...input(), userId: patient.uid }, admin, NOW);
+  booking.createBooking(root, { ...input("appointment_2"), userId: "patient_b" }, admin, NOW);
   assert.throws(() => save(root, oneSlot(3), 0), { code: "SCHEDULE_CONFLICT" });
   assert.throws(() => save(root, oneSlot(1), 1), { code: "SLOT_HAS_BOOKINGS" });
   assert.throws(() => save(root, oneSlot(2, { isBreak: true }), 1), { code: "SLOT_HAS_BOOKINGS" });
@@ -239,9 +239,9 @@ test("admin rescheduling enforces target capacity and atomically moves availabil
   const root = seed();
   // This test exercises an explicitly configured older hourly schedule.
   save(root, booking.defaultSlots(DAY));
-  booking.createBooking(root, input(), patient, NOW);
-  booking.createBooking(root, input("appointment_2", "08:00"), {...patient,uid:"patient_b"}, NOW);
-  booking.createBooking(root, input("appointment_3", "08:00"), {...patient,uid:"patient_c"}, NOW);
+  booking.createBooking(root, { ...input(), userId: patient.uid }, admin, NOW);
+  booking.createBooking(root, { ...input("appointment_2", "08:00"), userId: "patient_b" }, admin, NOW);
+  booking.createBooking(root, { ...input("appointment_3", "08:00"), userId: "patient_c" }, admin, NOW);
   assert.throws(() => booking.updateBooking(root, "appointment_1", { scheduledAt: `${DAY}T08:00:00+08:00` }, admin, NOW, "schedule"), { code: "SLOT_FULL" });
   booking.updateBooking(root, "appointment_1", { scheduledAt: `${DAY}T09:00:00+08:00`, destinationFloor: "2nd Floor", destinationRoom: "Room 101" }, admin, NOW, "schedule");
   const slots = booking.listSlots(root, SERVICE, DAY, NOW).slots;
@@ -408,7 +408,7 @@ test("staff create uses the same capacity enforcement as patient booking", async
 
 test("legacy Firestore-only bookings count and import on a confirmed write without replacing RTDB", async () => {
   const root = seed();
-  save(root, oneSlot(2));
+  save(root, booking.defaultSlots(DAY));
   const legacy = {
     legacy_only: { id: "legacy_only", source: "mobile", userId: "legacy_patient", patientName: "Legacy Patient", serviceName: SERVICE, scheduledAt: `${DAY}T07:00:00+08:00`, status: "confirmed" },
     stale_copy: { id: "stale_copy", userId: patient.uid, serviceName: SERVICE, scheduledAt: `${DAY}T07:00:00+08:00`, status: "confirmed" },
@@ -418,7 +418,7 @@ test("legacy Firestore-only bookings count and import on a confirmed write witho
   const read = await fixture.request("get", "/api/booking/slots", {}, patient.uid, { query: { service: SERVICE, date: DAY } });
   assert.equal(read.body.slots[0].bookedCount, 1);
   assert.equal(fixture.read().appointments.legacy_only, undefined, "Availability reads do not migrate data");
-  const created = await fixture.request("post", "/api/booking/appointments", input());
+  const created = await fixture.request("post", "/api/booking/appointments", input("appointment_1", "08:00"));
   assert.equal(created.status, 201);
   assert.equal(fixture.read().appointments.legacy_only.id, "legacy_only");
   assert.equal(fixture.read().appointments.stale_copy.status, "cancelled");
