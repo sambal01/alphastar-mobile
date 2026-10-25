@@ -12,6 +12,7 @@ const code = ts.transpileModule(fs.readFileSync('src/components/PatientPinScreen
 }).outputText;
 const mod = { exports: {} };
 vm.runInNewContext(code, { module: mod, exports: mod.exports, Error, setTimeout, clearTimeout, require(name) {
+  if(name==='../theme/popup')return require('./helpers/popup-theme.cjs');
   if (name.startsWith('react/') || name === 'react') return require(name);
   if (name === 'react-native') return {
     ActivityIndicator: 'Spinner', Image: 'Image', Pressable: 'Button', ScrollView: 'Scroll', Text: 'Text', TextInput: 'Input', View: 'View',

@@ -49,6 +49,7 @@ function popupStyles(width = 360, height = 800) {
   const declaration = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'styles');
   const properties = declaration.initializer.arguments[0].properties.filter(node => /^(resetSuccess|logoutConfirm|profileDraftConfirm)/.test(node.name?.getText(ast)));
   return evaluate(`({${properties.map(node => node.getText(ast)).join(',')}})`, {
+    popup: require('./helpers/popup-theme.cjs').popup,
     sx: value => Math.round(value * width / 908), sy: value => Math.round(value * height / 2048),
     sf: value => Math.round(value * Math.min(width / 908, height / 2048)),
   });

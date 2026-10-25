@@ -28,6 +28,7 @@ async function fixture(overrides = {}) {
     setTimeout(callback, delay) { const id = nextTimer++; timers.set(id, { callback, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     require(name) {
+      if(name==='../theme/popup')return require('./helpers/popup-theme.cjs');
       if (name === 'react' || name.startsWith('react/')) return require(name);
       if (name === 'react-native') return {
         ActivityIndicator: 'Spinner', Image: 'Image', Pressable: 'Button', ScrollView: 'Scroll',

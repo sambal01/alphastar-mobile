@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { PatientModal as Modal } from "./PatientPrivacyBoundary";
-import { cardSurface, colors } from "../theme/layout";
+import { colors } from "../theme/layout";
+import { popup } from "../theme/popup";
 import { typography } from "../theme/typography";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 
@@ -36,7 +37,7 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
   }
   return <Modal transparent animationType="fade" onRequestClose={() => { if (!submitting.current) onClose(); }}>
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.overlay}>
-      <View style={styles.card}>
+      <View accessibilityViewIsModal style={styles.card}>
         <ScrollView ref={formKeyboard.scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           onFocus={formKeyboard.onFocus} onBlur={formKeyboard.onBlur} onLayout={formKeyboard.keepFocusedVisible}
           onContentSizeChange={formKeyboard.keepFocusedVisible} onScroll={formKeyboard.onScroll} scrollEventThrottle={16}>
@@ -48,19 +49,21 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
           </Pressable>)}
           {other && <TextInput accessibilityLabel="Other cancellation reason" placeholder="Please specify your reason" placeholderTextColor={colors.muted} value={details} onChangeText={setDetails} editable={!busy} multiline maxLength={900} style={styles.input} />}
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          <Pressable accessibilityRole="button" disabled={busy || !reason} onPress={submit} style={[styles.submit, (busy || !reason) && styles.disabled]}><Text style={styles.submitText}>{busy ? "Cancelling…" : "Cancel Appointment"}</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={styles.keep}><Text style={styles.optionText}>Keep Appointment</Text></Pressable>
         </ScrollView>
+        <View style={popup.actions}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={[popup.button, popup.secondary, busy && styles.disabled]}><Text style={[popup.buttonText, popup.secondaryText]}>Keep appointment</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy || !reason} onPress={submit} style={[popup.button, popup.primary, (busy || !reason) && styles.disabled]}><Text style={[popup.buttonText, popup.primaryText]}>{busy ? "Cancelling…" : "Cancel appointment"}</Text></Pressable>
+        </View>
       </View>
     </KeyboardAvoidingView>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "center", padding: 20 },
-  card: { ...cardSurface, padding: 20, maxHeight: "90%", width: "100%", maxWidth: 480, alignSelf: "center" },
-  title: { ...typography.sectionLarge, color: colors.text, marginBottom: 12 },
-  question: { ...typography.body, color: colors.text, marginBottom: 16 },
+  overlay: popup.backdrop,
+  card: popup.card,
+  title: popup.title,
+  question: popup.copy,
   option: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, marginBottom: 10 },
   selected: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
   radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: colors.muted },

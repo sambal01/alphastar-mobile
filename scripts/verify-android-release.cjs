@@ -48,6 +48,7 @@ assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/bui
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
 for (const text of ['Choose a date', 'Choose a time', 'Request reschedule', 'One patient per time slot. Booked times are gray.', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
 for (const text of ['You already have an active appointment', 'Confirm reschedule', 'Only one home-service appointment can be active at a time.', 'Wait for clinic staff to approve your request before proceeding.']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
+for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];
@@ -59,6 +60,7 @@ for (const relative of Object.keys(snapshot.files).filter(name => name === 'inde
   includedSources.push(relative);
 }
 for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts']) assert.ok(includedSources.includes(required));
+for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
   if (!fs.existsSync(destination)) {

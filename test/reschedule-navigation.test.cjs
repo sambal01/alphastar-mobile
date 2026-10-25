@@ -73,7 +73,7 @@ function runtime() {
     'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef', 'scheduleNotificationReturnRef', 'recordsStepRef', 'bookingStepRef']) {
     context[name] = { current: null };
   }
-  evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'closeNotificationScreen',
+  evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'notificationOpensAppointmentHistory', 'closeNotificationScreen',
     'submitReschedule', 'isPatientRescheduleAllowed', 'toIso']
     .map(functionCode).join('\n'), context);
   return { context, requests, refreshes, alerts, errors };
@@ -220,16 +220,33 @@ test('successful and stale notification reschedules preserve the return path to 
   }
 });
 
-test('appointment history closes before the notification return path is followed', () => {
+test('appointment history opened from a terminal notice returns directly to Notifications with one Back', () => {
   const r = runtime();
   openScheduleNotification(r, 'dashboard', { type: 'appointment_completed', title: 'Appointment completed' });
   assert.equal(r.context.scheduleHistoryOpen, true);
   r.context.closeSchedule();
-  assert.equal(r.context.screen, 'schedule');
-  assert.equal(r.context.scheduleHistoryOpen, false);
-  assert.equal(r.context.scheduleNotificationReturnRef.current.returnScreen, 'dashboard');
-  r.context.closeSchedule();
   assert.equal(r.context.screen, 'notifications');
+  assert.equal(r.context.scheduleHistoryOpen, false);
+  assert.equal(r.context.scheduleNotificationReturnRef.current, null);
+  r.context.closeNotificationScreen();assert.equal(r.context.screen,'dashboard');
+});
+
+test('cancellation notice opens current cancelled record in history; an older notice cannot hide an active record', () => {
+  const r=runtime();
+  r.context.data.appointments[0].status='cancelled';
+  openScheduleNotification(r,'profile',{referenceId:'record-1',type:'appointment',title:'Clinic schedule updated'});
+  assert.equal(r.context.scheduleHistoryOpen,true);r.context.closeSchedule();assert.equal(r.context.screen,'notifications');
+  r.context.data.appointments[0].status='approved';
+  openScheduleNotification(r,'profile',{referenceId:'record-1',type:'appointment_cancelled',title:'Appointment cancelled'});
+  assert.equal(r.context.scheduleHistoryOpen,false);
+});
+
+test('unrelated patients cannot open or mark read a notification, and direct history keeps its normal Back path', () => {
+  const r=runtime();r.context.screen='notifications';
+  r.context.openNotification({id:'other',userId:'another-patient',type:'appointment_cancelled',title:'Appointment cancelled'});
+  assert.equal(r.context.screen,'notifications');assert.equal(r.context.scheduleHistoryOpen,false);
+  r.context.openScreen('schedule');r.context.setScheduleHistoryOpen(true);r.context.closeSchedule();
+  assert.equal(r.context.screen,'schedule');assert.equal(r.context.scheduleHistoryOpen,false);
 });
 
 test('leaving the notification schedule flow clears its origin and direct Profile navigation stays direct', () => {

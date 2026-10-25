@@ -604,6 +604,7 @@ function updateBooking(root, id, input, actor, now, action) {
     throw new BookingError("This appointment has expired. Please book a new date.", 409, "APPOINTMENT_EXPIRED");
   }
   const oldLocation = appointmentLocation(appointment);
+  const previousStatus = String(appointment.status || appointment.appointmentStatus || "").toLowerCase();
   const serviceName = requireService(appointment.serviceName || appointment.reason);
   const previousActive = consumesCapacity(appointment);
   const wasApproved = ["approved", "confirmed", "scheduled"].includes(String(appointment.status || appointment.appointmentStatus || "").toLowerCase());
@@ -634,6 +635,20 @@ function updateBooking(root, id, input, actor, now, action) {
   }
   appointment.updatedAt = new Date(now).toISOString();
   appointment.updatedBy = actor.uid;
+  if (actor.isStaff && isHomeServiceAppointment(appointment) && ["cancelled", "canceled"].includes(appointment.status) && !["cancelled", "canceled"].includes(previousStatus)) {
+    appointment.cancelledAt = appointment.updatedAt;
+    appointment.cancellationReason = appointment.decisionReason;
+    if (owner) {
+      const noticeId = `appointment_cancelled_${crypto.createHash("sha256").update(recordId).digest("hex").slice(0, 24)}`;
+      root.notifications ||= {};
+      root.notifications[noticeId] = {
+        id: noticeId, userId: owner, type: "appointment_cancelled", referenceType: "appointment", referenceId: recordId,
+        title: "Home-service appointment cancelled",
+        message: `Clinic staff cancelled your ${serviceName} home-service appointment.${appointment.decisionReason ? ` Reason: ${appointment.decisionReason}.` : ""} View the appointment in Home Service History. You may book another available schedule.`,
+        isRead: false, read: false, createdAt: appointment.updatedAt, updatedAt: appointment.updatedAt,
+      };
+    }
+  }
   if (oldLocation.date) refreshBookings(root, serviceName, oldLocation.date, actor.uid, now, isHomeServiceAppointment(appointment));
   const newLocation = appointmentLocation(appointment);
   if (newLocation.date && newLocation.date !== oldLocation.date) refreshBookings(root, serviceName, newLocation.date, actor.uid, now, isHomeServiceAppointment(appointment));

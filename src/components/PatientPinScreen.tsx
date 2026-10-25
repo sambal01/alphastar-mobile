@@ -4,6 +4,7 @@ import { PatientModal as Modal } from "./PatientPrivacyBoundary";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import PinRecoveryProgress from "./PinRecoveryProgress";
+import { popup } from "../theme/popup";
 
 type Props = {
   mode: "create" | "unlock";
@@ -169,15 +170,15 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
         </Pressable>}
       </ScrollView>
       <Modal transparent animationType="fade" visible={Boolean(successMessage)} onRequestClose={onSuccess}>
-        <View style={s.backdrop}><View style={s.card}>
+        <View style={popup.backdrop}><View accessibilityViewIsModal style={[popup.card, { alignItems: "center" }]}>
           <Image
             accessibilityLabel="AlphaStar logo"
             resizeMode="contain"
             source={require("../../assets/alphastarlogo.png")}
             style={s.successLogo}
           />
-          <Text style={s.title}>Congratulations!</Text><Text style={s.success}>{successMessage}</Text>
-          <Pressable onPress={onSuccess} accessibilityRole="button" style={s.ok}><Text style={s.okText}>{recoveryFlow ? "Continue" : "OK"}</Text></Pressable>
+          <Text style={popup.title}>Congratulations!</Text><Text style={popup.copy}>{successMessage}</Text>
+          <Pressable onPress={onSuccess} accessibilityRole="button" style={[popup.button, popup.primary, { flex: 0, alignSelf: "stretch" }]}><Text style={[popup.buttonText, popup.primaryText]}>{recoveryFlow ? "Continue" : "OK"}</Text></Pressable>
         </View></View>
       </Modal>
     </SafeAreaView>

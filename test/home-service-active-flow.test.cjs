@@ -11,6 +11,7 @@ test('mobile blocks all active statuses until a terminal outcome and ignores del
 test('reschedule popup has the logout-style centered mint card and No/Yes actions; busy back cannot dismiss it',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../src/components/RescheduleConfirmation.tsx'),'utf8'),module={exports:{}};
   const mocks={react:React,'react-native':Object.fromEntries(['Modal','Pressable','Text','View'].map(name=>[name,name]).concat([['StyleSheet',{create:value=>value}]])),'../theme/typography':{typography:{section:{},bodySmall:{},buttonSmall:{}}}};
+  mocks['../theme/popup']=require('./helpers/popup-theme.cjs');mocks['./PatientPrivacyBoundary']={PatientModal:'Modal'};
   vm.runInNewContext(ts.transpileModule(src,{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,{module,exports:module.exports,require:name=>mocks[name]});
   let cancelled=0,confirmed=0;
   const nodes=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(nodes)];

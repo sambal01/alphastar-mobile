@@ -7,6 +7,9 @@ import LiveQueue from "./components/LiveQueue";
 import ScheduleHistory from "./components/ScheduleHistory";
 import RescheduleAppointment from "./components/RescheduleAppointment";
 import CancelAppointmentDialog from "./components/CancelAppointmentDialog";
+import PatientAlertHost from "./components/PatientAlertHost";
+import { Alert } from "./lib/patientAlerts";
+import { popup } from "./theme/popup";
 import { typography } from "./theme/typography";
 import { cardSurface, colors, headerDividerShadow, layout } from "./theme/layout";
 import AppIcon, { type AppIconName } from "./components/AppIcon";
@@ -47,7 +50,6 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   AppState,
   BackHandler,
@@ -2355,15 +2357,15 @@ export default function App() {
   }
 
   function closeSchedule() {
-    if (scheduleHistoryOpen) {
-      setScheduleHistoryOpen(false);
-      return;
-    }
     const notificationReturn = scheduleNotificationReturnRef.current;
     if (notificationReturn && notificationReturn.patientId === session?.uid) {
       openScreen("notifications");
       // Preserve where Notifications was opened so its own Back cannot loop.
       previousScreenRef.current = notificationReturn.returnScreen;
+      return;
+    }
+    if (scheduleHistoryOpen) {
+      setScheduleHistoryOpen(false);
       return;
     }
     openScreen("profile");
@@ -3424,6 +3426,7 @@ export default function App() {
   }
 
   function openNotification(notification: NotificationItem) {
+    if (!session || notification.userId && notification.userId !== session.uid) return;
     const wasUnread = !isNotificationRead(notification);
     const readAt = new Date().toISOString();
     const targetScreen = notificationTargetScreen(notification);
@@ -3466,7 +3469,7 @@ export default function App() {
         }
         : null;
       openScreen("schedule");
-      if (/\b(expired|cancelled|canceled|completed|rejected|declined)\b/.test(`${notification.type || ""} ${notification.title || ""}`.toLowerCase())) {
+      if (notificationOpensAppointmentHistory(notification, data?.appointments || [])) {
         setScheduleHistoryOpen(true);
       }
       return;
@@ -3598,6 +3601,7 @@ export default function App() {
 
   if (pendingAuthenticator) {
     return <PatientPrivacyBoundary covered={privacyCovered && Platform.OS !== "web"}>
+      <PatientAlertHost scope={pendingAuthenticator.challengeToken} />
       <AuthenticatorLoginScreen key={pendingAuthenticator.challengeToken} challenge={pendingAuthenticator}
         onCancel={() => { authGenerationRef.current += 1; setPendingAuthenticator(null); setAuthError(""); }}
         onVerified={async next => {
@@ -3622,12 +3626,14 @@ export default function App() {
       busyMessage={pinBusyMessage} onSubmit={submitPatientPin} onExit={pinGate.kind === "unlock" ? requestPatientLogout : () => { void logoutPatient(); }}
       onForgot={() => void recoverPatientPin()} successMessage={pinSuccess} onSuccess={finishPinAccountSuccess} />
       <PatientLogoutConfirmation visible={logoutConfirmVisible} onCancel={cancelPatientLogout} onConfirm={confirmPatientLogout} />
+      <PatientAlertHost scope={`pin:${pinGate.session?.uid || pinGate.email}`} />
     </PatientPrivacyBoundary>;
   }
 
   if (!session) {
     return (
       <SafeAreaView style={styles.authPage}>
+        <PatientAlertHost scope="signed-out" />
         <StatusBar style="dark" />
         <Animated.View style={[styles.flex, {
           opacity: authEntryProgress,
@@ -4408,6 +4414,7 @@ export default function App() {
 
   return (
     <PatientPrivacyBoundary covered={patientCovered}>
+      <PatientAlertHost scope={session.uid} />
     <View style={styles.flex} onTouchStart={recordPatientActivity} onTouchMove={recordPatientActivity}
       onStartShouldSetResponderCapture={() => { recordPatientActivity(); return Boolean(pinGateRef.current); }}>
     <SafeAreaView
@@ -4481,7 +4488,7 @@ export default function App() {
       {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "schedule" && styles.appointmentScheduleHeader, screen === "appointments" && styles.bookAppointmentHeader, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeFormHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeader]}>
           {screen !== "appointments" && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && <Pressable
-            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToNotifications ? "Back to Notifications" : "Back to Profile" : "Back to Home"}
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
             accessibilityState={{ disabled: screen === "reschedule" && loading }}
             disabled={screen === "reschedule" && loading}
@@ -6969,6 +6976,15 @@ function notificationTargetScreen(notification: NotificationItem): Screen | null
   }
 
   return null;
+}
+
+function notificationOpensAppointmentHistory(notification: NotificationItem, appointments: Appointment[]) {
+  const reference = String(notification.referenceId || "").trim();
+  const appointment = reference ? appointments.find(row => [row.recordKey, row.id, row.sourceId, row.appointmentId, row.appointmentNumber, row.ref, row.referenceId].some(value => value && String(value) === reference)) : undefined;
+  // The current owned record wins over an older notification's wording.
+  const status = String(appointment?.status || appointment?.appointmentStatus || "").trim().toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
+  if (appointment) return ["complete", "completed", "done", "success", "successful", "cancelled", "canceled", "expired", "rejected", "declined", "deleted", "no_show"].includes(status);
+  return /\b(expired|cancelled|canceled|completed|rejected|declined)\b/.test(`${notification.type || ""} ${notification.title || ""}`.toLowerCase().replaceAll("_", " "));
 }
 
 function Notifications({
@@ -10092,8 +10108,7 @@ const styles = StyleSheet.create({
     color: "#0f766e",
   },
   bookingAddressPromptCard: {
-    borderRadius: 24,
-    maxWidth: 440,
+    ...popup.card,
     paddingBottom: 22,
     paddingHorizontal: 22,
     paddingTop: 26,
@@ -12978,11 +12993,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   profileLocationBackdrop: {
-    alignItems: "center",
-    backgroundColor: "rgba(8, 47, 44, 0.42)",
-    flex: 1,
-    justifyContent: "center",
-    padding: 20,
+    ...popup.backdrop,
   },
   profileLocationClose: {
     alignItems: "center",
@@ -13043,17 +13054,8 @@ const styles = StyleSheet.create({
     paddingTop: 14,
   },
   profileLocationModal: {
-    backgroundColor: "#ffffff",
-    borderRadius: 22,
-    elevation: 10,
+    ...popup.card,
     maxHeight: "84%",
-    maxWidth: 460,
-    padding: 18,
-    shadowColor: "#0f172a",
-    shadowOffset: { height: 10, width: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 18,
-    width: "100%",
   },
   profileLocationOption: {
     alignItems: "center",
@@ -13362,7 +13364,7 @@ const styles = StyleSheet.create({
   recordFieldLabel: { ...typography.body, color: "#115f6a", fontSize: 17, lineHeight: 23, marginBottom: 8 },
   recordChoiceField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, borderWidth: 1, flexDirection: "row", height: 64, justifyContent: "center", paddingHorizontal: 12 },
   recordChoiceFieldWrap: { minHeight: 64 },
-  recordChoiceModal: { backgroundColor: "#ffffff", borderRadius: 18, elevation: 9, maxWidth: 380, padding: 16, shadowColor: "#0f172a", shadowOffset: { height: 8, width: 0 }, shadowOpacity: 0.2, shadowRadius: 16, width: "100%" },
+  recordChoiceModal: { ...popup.card },
   recordChoiceOption: { alignItems: "center", borderColor: "#e2efeb", borderRadius: 10, borderWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 8, minHeight: 46, paddingHorizontal: 13 },
   recordChoiceOptionSelected: { backgroundColor: "#e9fbf5", borderColor: "#8ed8c7" },
   recordChoiceOptionText: { ...typography.bodySmall, color: "#234b45" },
@@ -13374,7 +13376,7 @@ const styles = StyleSheet.create({
   recordDateFieldPlaceholder: { color: "#5c7771", fontSize: 13 },
   recordDateFieldValue: { ...typography.body, color: "#173f3c", fontSize: 13, lineHeight: 18 },
   recordDateFieldWrap: { minHeight: 64 },
-  recordDateModalBackdrop: { alignItems: "center", backgroundColor: "rgba(15, 41, 38, 0.44)", flex: 1, justifyContent: "center", padding: 20 },
+  recordDateModalBackdrop: { ...popup.backdrop },
   recordDateModalClose: { alignItems: "center", backgroundColor: "#e8f8f3", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   recordDateModalTitle: { ...typography.section, color: "#0f766e", fontSize: 16 },
   recordDateModalTopRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 14 },
@@ -13499,102 +13501,53 @@ const styles = StyleSheet.create({
   historyQuestionError: { borderColor: "#d92d20", borderWidth: 1.5 },
   historyQuestionText: { ...typography.body, color: "#193f39" },
   resetSuccessBackdrop: {
-    alignItems: "center",
-    backgroundColor: "rgba(3, 19, 17, 0.56)",
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: sx(40),
+    ...popup.backdrop,
   },
   resetSuccessButton: {
+    ...popup.button,
     alignItems: "center",
     alignSelf: "center",
     backgroundColor: "#18b6a8",
-    borderRadius: sx(40),
-    height: sy(118),
+    borderRadius: 10,
+    flex: 0,
+    minHeight: 48,
     justifyContent: "center",
     marginTop: sy(16),
     width: "100%",
   },
   resetSuccessButtonText: {
-    fontFamily: "Poppins_600SemiBold",
-    fontWeight: "normal",
-    color: "#ffffff",
-    fontSize: sf(36),
-    lineHeight: sy(44),
+    ...popup.buttonText, ...popup.primaryText,
   },
   logoutConfirmActions: {
-    flexDirection: "row",
-    gap: sx(14),
-    marginTop: sy(16),
-    width: "100%",
+    ...popup.actions,
   },
   profileDraftConfirmButton: { height: "auto", minHeight: 52, paddingHorizontal: 8, paddingVertical: 12 },
   profileDraftConfirmText: { fontSize: 14, lineHeight: 20, textAlign: "center" },
   logoutConfirmNoButton: {
-    alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#18b6a8",
-    borderRadius: sx(18),
-    borderWidth: 1.5,
-    flex: 1,
-    height: sy(100),
-    justifyContent: "center",
+    ...popup.button, ...popup.secondary,
   },
   logoutConfirmYesButton: {
-    alignItems: "center",
-    backgroundColor: "#18b6a8",
-    borderColor: "#18b6a8",
-    borderRadius: sx(18),
-    borderWidth: 1.5,
-    flex: 1,
-    height: sy(100),
-    justifyContent: "center",
+    ...popup.button, ...popup.primary,
   },
   logoutConfirmButtonPressed: {
     opacity: 0.78,
   },
   logoutConfirmNoText: {
-    color: "#108979",
-    fontFamily: "Poppins_600SemiBold",
-    fontSize: sf(30),
+    ...popup.buttonText, ...popup.secondaryText,
   },
   logoutConfirmYesText: {
-    color: "#ffffff",
-    fontFamily: "Poppins_600SemiBold",
-    fontSize: sf(30),
+    ...popup.buttonText, ...popup.primaryText,
   },
   resetSuccessCard: {
-    alignItems: "center",
-    backgroundColor: "rgba(246,255,252,0.97)",
-    borderColor: "rgba(255,255,255,0.98)",
-    borderRadius: sx(40),
-    borderWidth: Math.max(1, sx(1)),
-    paddingBottom: sy(44),
-    paddingHorizontal: sx(42),
-    paddingTop: sy(48),
-    shadowColor: "#0f172a",
-    shadowOffset: { height: sy(16), width: 0 },
-    shadowOpacity: 0.18,
-    shadowRadius: sf(24),
-    width: sx(812),
+    ...popup.card,
+    alignItems: "center", paddingHorizontal: 22,
+    width: Math.min(sx(812), sx(908) - 40, 420),
   },
   resetSuccessText: {
-    fontFamily: "Poppins_400Regular",
-    fontWeight: "normal",
-    color: "#173f3c",
-    fontSize: sf(30),
-    lineHeight: sy(48),
-    marginBottom: sy(32),
-    textAlign: "center",
+    ...popup.copy,
   },
   resetSuccessTitle: {
-    fontFamily: "Poppins_600SemiBold",
-    fontWeight: "normal",
-    color: "#031311",
-    fontSize: sf(48),
-    lineHeight: sy(58),
-    marginBottom: sy(24),
-    textAlign: "center",
+    ...popup.title,
   },
   resetSubtitle: {
     fontFamily: "Poppins_400Regular",
