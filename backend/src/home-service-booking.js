@@ -60,7 +60,7 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
       return { ...slot, capacity, bookedCount, remaining, status: slot.closed || slot.isBreak || expired ? "unavailable" : remaining === 0 ? "full" : "available" };
     });
     return { serviceName, date, mode: "home_service", revision: Number(saved?.revision || 0), serverNow: new Date(now).toISOString(),
-      dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, dailyBookedCount, dailyRemaining, slots };
+      dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, patientActiveLimit: 1, singleService: true, dailyBookedCount, dailyRemaining, slots };
   }
   function calendar(root, serviceName, month, now, excludedId = "") {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ""))) throw new BookingError("Choose a valid calendar month.");
@@ -72,7 +72,7 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
       const remaining = Math.min(info.dailyRemaining, info.slots.filter(slot => slot.status === "available").length);
       return { date, status, bookedCount: info.dailyBookedCount, remaining, capacity: DAILY_CAPACITY };
     });
-    return { serviceName, month, dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, serverNow: new Date(now).toISOString(), days };
+    return { serviceName, month, dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, patientActiveLimit: 1, singleService: true, serverNow: new Date(now).toISOString(), days };
   }
   function assertBookable(root, service, scheduledAt, now, excludedId = "") {
     if (typeof scheduledAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(scheduledAt) || !Number.isFinite(Date.parse(scheduledAt))) throw new BookingError("Choose a valid appointment time with its timezone.");

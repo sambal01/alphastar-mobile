@@ -27,22 +27,15 @@ test("successful booking creates one private unread notification; retries preser
   assert.equal(root.notifications[notification.id].isRead, true);
 });
 
-test("an in-progress appointment does not block a patient from booking another visit", () => {
+test("an in-progress appointment blocks another home visit until completed", () => {
   const root = seed();
   save(root, booking.defaultSlots(DAY));
   const inProgress = booking.createBooking(root, input(), patient, NOW);
   inProgress.status = "in_progress";
   inProgress.appointmentStatus = "in_progress";
 
-  const nextAppointment = booking.createBooking(
-    root,
-    input("appointment_2", "08:00"),
-    patient,
-    NOW,
-  );
-
-  assert.equal(nextAppointment.id, "appointment_2");
-  assert.equal(nextAppointment.status, "pending");
+  assert.throws(() => booking.createBooking(root, input("appointment_2", "08:00"), patient, NOW), {code:"ACTIVE_APPOINTMENT_EXISTS"});
+  assert.equal(Object.keys(root.appointments).length,1);
 });
 
 test("a patient cannot create another booking while one is pending clinic review", () => {
@@ -51,7 +44,7 @@ test("a patient cannot create another booking while one is pending clinic review
 
   assert.throws(
     () => booking.createBooking(root, input("appointment_2", "08:00"), patient, NOW),
-    { code: "PENDING_APPOINTMENT_EXISTS" },
+    { code: "ACTIVE_APPOINTMENT_EXISTS" },
   );
   assert.equal(Object.keys(root.appointments).length, 1);
 });
@@ -427,16 +420,17 @@ test("legacy Firestore-only bookings count and import on a confirmed write witho
   assert.equal(full.body.code, "SLOT_FULL");
 });
 
-test("booking persists the ordered services and rejects retries with a different plan",()=>{
+test("clinic booking retains ordered services while home bookings permit just one service",()=>{
   const root=seed();
   root.services={lab:{service_name:SERVICE,name:SERVICE,status:"active",floor:"2nd Floor",room:"Lab"},ecg:{service_name:"ECG",name:"ECG",status:"active",floor:"2nd Floor",room:"ECG Room"}};
-  const request={...input(),serviceIds:["lab","ecg"]};
-  const created=booking.createBooking(root,request,patient,NOW);
+  const request={...input(),userId:patient.uid,visitType:"clinic",serviceIds:["lab","ecg"]};
+  assert.throws(()=>booking.createBooking(root,request,patient,NOW),{code:"HOME_SERVICE_SINGLE_SERVICE"});
+  const created=booking.createBooking(root,request,admin,NOW);
   assert.deepEqual(created.serviceIds,["lab","ecg"]);
   assert.deepEqual(Object.values(root.appointmentServices).map(s=>s.sequence_number),[1,2]);
-  booking.createBooking(root,request,patient,NOW);
+  booking.createBooking(root,request,admin,NOW);
   assert.equal(Object.keys(root.appointmentServices).length,2);
-  assert.throws(()=>booking.createBooking(root,{...request,serviceIds:["lab"]},patient,NOW),{code:"APPOINTMENT_CONFLICT"});
+  assert.throws(()=>booking.createBooking(root,{...request,serviceIds:["lab"]},admin,NOW),{code:"APPOINTMENT_CONFLICT"});
   booking.updateBooking(root, created.id, { status: "completed" }, admin, NOW, "status");
   assert.equal(created.status, "completed");
   assert.ok(Object.values(root.appointmentServices).every((step) => step.completed_at));

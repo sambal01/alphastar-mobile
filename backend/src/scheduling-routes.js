@@ -321,10 +321,12 @@ function patientHasPendingAppointment(root, userId) {
   if (!ownerId) return false;
 
   return Object.values(root.appointments || {}).some((appointment) => {
-    if (!appointment || appointment.deletedAt) return false;
+    if (!appointment || appointment.deletedAt || appointment.deleted === true) return false;
     const owner = clean(appointment.userId || appointment.patientUserId || appointment.patientId, 128);
-    const status = String(appointment.status || appointment.appointmentStatus || "pending").toLowerCase();
-    return owner === ownerId && ["pending", "reschedule_requested"].includes(status);
+    const status = String(appointment.status || appointment.appointmentStatus || "pending").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    // Retain the legacy helper name, but approvals do not free the patient to
+    // create another home visit. Only a terminal record releases this guard.
+    return owner === ownerId && !["completed", "complete", "done", "finished", "expired", "cancelled", "canceled", "rejected", "declined", "deleted", "removed", "no_show", "noshow"].includes(status);
   });
 }
 
@@ -340,14 +342,17 @@ function createBooking(root, input, actor, now) {
     if (owner === uid && normalizeService(existing.serviceName) === normalizeService(serviceName) && Date.parse(existing.scheduledAt) === Date.parse(input.scheduledAt)) return existing;
     throw new BookingError("This appointment reference already exists. Refresh your appointments.", 409, "APPOINTMENT_CONFLICT");
   }
-  if (!actor.isStaff && patientHasPendingAppointment(root, uid)) {
+  const homeService = !actor.isStaff || isHomeServiceAppointment(input);
+  if (homeService && input.serviceIds !== undefined && (!Array.isArray(input.serviceIds) || input.serviceIds.length !== 1 || typeof input.serviceIds[0] !== "string" || !input.serviceIds[0].trim() || input.serviceId && input.serviceId !== input.serviceIds[0])) {
+    throw new BookingError("Choose exactly one service for a home-service appointment.", 400, "HOME_SERVICE_SINGLE_SERVICE");
+  }
+  if (homeService && patientHasPendingAppointment(root, uid)) {
     throw new BookingError(
-      "You already have a pending appointment. Please wait for clinic approval or cancel it before booking another appointment.",
+      "You already have an active appointment. View your schedule and wait for completion, or cancel it before booking again.",
       409,
-      "PENDING_APPOINTMENT_EXISTS",
+      "ACTIVE_APPOINTMENT_EXISTS",
     );
   }
-  const homeService = !actor.isStaff || isHomeServiceAppointment(input);
   const { slot, date, time } = assertBookable(root, serviceName, input.scheduledAt, now, "", homeService);
   const name = patientName(root, uid, input.patientName);
   const email = clean(root.users?.[uid]?.email || (actor.isStaff ? input.email : actor.email), 254);
