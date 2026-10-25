@@ -58,7 +58,8 @@ async function fixture(width = 360, bottomInset = 0) {
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) }, setInterval: () => 1, clearInterval() {},
   };
   for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'KeyboardAvoidingView', 'ProfileDetailsForm', 'BookingDatePicker', 'ActivityIndicator']) context[name] = name;
-  const Appointments = evaluate(`${declaration.getText(ast)}; Appointments`, context);
+  const activeGuard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
+  const Appointments = evaluate(`${activeGuard.getText(ast)}; ${declaration.getText(ast)}; Appointments`, context);
   let tree;
   const props = () => ({
     session, busy: false, appointments: [], form: { ...originalForm }, profile: savedProfile,

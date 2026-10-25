@@ -179,7 +179,8 @@ test('the original-color booking steps and four connectors fit inside the white 
       setInterval: () => 1, clearInterval() {},
     };
     for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'KeyboardAvoidingView', 'ProfileDetailsForm', 'BookingDatePicker', 'ActivityIndicator']) context[name] = name;
-    const Appointments = evaluate(`${booking.getText(ast)}; Appointments`, context);
+    const guard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
+    const Appointments = evaluate(`${guard.getText(ast)}; ${booking.getText(ast)}; Appointments`, context);
     let tree;
     await act(() => { tree = create(React.createElement(Appointments, {
       session: { uid: 'fixture', idToken: 'fixture-token' }, busy: false, appointments: [],
@@ -245,7 +246,8 @@ async function progressFixture({ initialStep = 0, validDate = true, validSlot = 
     React.useEffect(() => { props.onValidity(validDate); }, []);
     return React.createElement('DatePicker', props);
   };
-  const Appointments = evaluate(`${declaration.getText(ast)}; Appointments`, context);
+  const guard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
+  const Appointments = evaluate(`${guard.getText(ast)}; ${declaration.getText(ast)}; Appointments`, context);
   let tree;
   await act(() => { tree = create(React.createElement(Appointments, {
     initialStep, session: { uid: 'fixture', idToken: 'fixture-token' }, busy: false, appointments: [], profile: {},

@@ -57,7 +57,8 @@ async function fixture({ width = 360, height = 800, bottomInset = 0, initialStep
     },
   };
   for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'KeyboardAvoidingView', 'ProfileDetailsForm', 'BookingDatePicker', 'ActivityIndicator']) context[name] = name;
-  const Appointments = evaluate(`${declaration.getText(ast)}; Appointments`, context);
+  const activeGuard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
+  const Appointments = evaluate(`${activeGuard.getText(ast)}; ${declaration.getText(ast)}; Appointments`, context);
   const props = () => ({
     initialStep, session: { uid: 'patient', email: 'patient@example.test', idToken: 'test-token' },
     busy, appointments: [], form, profile: { address: 'Fixture complete address' },

@@ -1191,6 +1191,7 @@ export default function App() {
   } | null>(null);
   const assistantConversationResumeRef = useRef<AssistantConversationState | null>(null);
   const [loading, setLoading] = useState(false);
+  const bookingSubmissionRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [rememberCacheLoaded, setRememberCacheLoaded] = useState(false);
@@ -3236,11 +3237,11 @@ export default function App() {
   }
 
   async function submitAppointment() {
-    if (!session || loading) return;
+    if (!session || loading || bookingSubmissionRef.current) return;
     if (hasPendingPatientAppointment(data?.appointments || [])) {
       Alert.alert(
-        "Appointment pending",
-        "You already have a pending appointment. Please wait for clinic approval or cancel it before booking another appointment.",
+        "Active appointment",
+        "You already have an active appointment. View your schedule and wait for completion, or cancel it before booking again.",
       );
       return;
     }
@@ -3253,6 +3254,7 @@ export default function App() {
       Alert.alert("Invalid schedule", "Use date format YYYY-MM-DD and time HH:mm.");
       return;
     }
+    bookingSubmissionRef.current = true;
     setLoading(true);
     try {
       await createAppointment(session, {
@@ -3271,6 +3273,7 @@ export default function App() {
     } catch (error) {
       showError(error);
     } finally {
+      bookingSubmissionRef.current = false;
       setLoading(false);
     }
   }
@@ -3279,10 +3282,12 @@ export default function App() {
     if (!session) {
       throw new Error("Please log in before booking an appointment.");
     }
+    if (bookingSubmissionRef.current) throw new Error("Your appointment request is already being sent.");
     if (hasPendingPatientAppointment(data?.appointments || [])) {
-      throw new Error("You already have a pending appointment. Please wait for clinic approval or cancel it before booking another appointment.");
+      throw new Error("You already have an active appointment. View your schedule and wait for completion, or cancel it before booking again.");
     }
 
+    bookingSubmissionRef.current = true;
     setLoading(true);
     try {
       await createAppointment(session, {
@@ -3303,6 +3308,7 @@ export default function App() {
       }));
       await refreshData(session);
     } finally {
+      bookingSubmissionRef.current = false;
       setLoading(false);
     }
   }
@@ -4534,7 +4540,7 @@ export default function App() {
         <View style={styles.resetSuccessBackdrop}>
           <View style={styles.resetSuccessCard}>
             <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Appointment request sent</Text>
-            <Text allowFontScaling={false} style={styles.resetSuccessText}>Your request is pending clinic approval. You can view it under Account &gt; Appointment Schedule and in Notifications.</Text>
+            <Text allowFontScaling={false} style={styles.resetSuccessText}>Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.</Text>
             <Pressable accessibilityRole="button" onPress={() => setAppointmentSuccessVisible(false)} style={styles.resetSuccessButton}>
               <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>OK</Text>
             </Pressable>
@@ -4704,6 +4710,7 @@ export default function App() {
             onChange={setAppointmentForm}
             onSaveProfile={saveProfileDetails}
             onSubmit={submitAppointment}
+            onViewSchedule={() => openScreen("schedule")}
           />
         )}
         {screen === "reschedule" && rescheduleTarget && (
@@ -5224,6 +5231,7 @@ function Appointments({
   onChange,
   onSaveProfile,
   onSubmit,
+  onViewSchedule,
 }: {
   session: Session;
   busy: boolean;
@@ -5235,6 +5243,7 @@ function Appointments({
   onChange: (form: { date: string; notes: string; serviceName: string; time: string; serviceIds?: string[] }) => void;
   onSaveProfile: (profile: Partial<PatientProfile>) => Promise<void>;
   onSubmit: () => void;
+  onViewSchedule?: () => void;
 }) {
   const [catalog, setCatalog] = useState<Array<{service_id:string;service_name:string;description?:string;price?:number|string;status:string}>>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -5364,12 +5373,18 @@ function Appointments({
   </>;
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      {hasPendingPatientAppointment(appointments) ? <View style={[styles.bookingPanel, { padding: 20, gap: 14 }]}>
+        <Text accessibilityRole="header" style={styles.bookingLabel}>You already have an active appointment</Text>
+        <Text style={styles.muted}>Only one home-service appointment can be active at a time. Wait for it to be completed, or cancel it before booking again.</Text>
+        <Pressable accessibilityRole="button" onPress={onViewSchedule} style={styles.primaryButton}><Text style={styles.primaryText}>View my schedule</Text></Pressable>
+      </View> : <>
       <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
         {step !== 3 && bookingHeading}
         <ScrollView key={`booking-${step}`} ref={bookingScrollRef} style={styles.bookingScroll} contentContainerStyle={[{ paddingBottom: 24 + (bookingKeyboard.bottomInset ?? 0) }, step === 0 && !catalog.length && styles.bookingServicesScrollContent]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" onFocus={bookingKeyboard.onFocus} onBlur={bookingKeyboard.onBlur} onLayout={bookingKeyboard.keepFocusedVisible} onContentSizeChange={bookingKeyboard.keepFocusedVisible} onScroll={bookingKeyboard.onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} bounces={false}>
         {/* Let Notes scroll past its heading when the keyboard leaves little room. */}
         {step === 3 && bookingHeading}
         {step === 0 && <>
+        <Text style={styles.bookingFooter}>Choose one service. Home visits run from 7:00 AM to 10:00 AM, with three patients per day across all services.</Text>
         {catalogLoading && !catalog.length ? <View accessibilityLiveRegion="polite" style={[styles.bookingServicesStatus, styles.bookingServicesStatusFill]}>
           <ActivityIndicator accessibilityLabel="Loading services" color="#0f8f82" size="small" />
           <Text style={styles.bookingServicesStatusText}>Loading...</Text>
@@ -5438,6 +5453,7 @@ function Appointments({
           <Text style={styles.bookingLabel}>Schedule</Text><Text style={styles.cardMain}>{formatDate(toIso(form.date, form.time) || undefined)}</Text>
           <Text style={styles.bookingLabel}>Home-service address</Text><Text style={styles.cardMain}>{profile.address || "Profile address"}</Text>
           <Text style={styles.bookingLabel}>Notes</Text><Text style={styles.cardMain}>{form.notes.trim() || "No notes added"}</Text>
+          <Text style={styles.bookingFooter}>Your request is pending staff approval. Wait for staff to approve it and coordinate your home visit and any payment before proceeding.</Text>
           {!slotValid && <Text style={styles.bookingFooter}>Your selected time is being checked or is no longer available. Go back to Time to choose an available slot.</Text>}
         </View>}
         </ScrollView>
@@ -5523,6 +5539,7 @@ function Appointments({
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+      </>}
     </KeyboardAvoidingView>
   );
 }
@@ -9900,8 +9917,9 @@ function isPatientRescheduleAllowed(appointment: Appointment) {
 
 function hasPendingPatientAppointment(appointments: Appointment[]) {
   return appointments.some((appointment) => {
-    const status = String(appointment.status || appointment.appointmentStatus || "pending").toLowerCase();
-    return ["pending", "reschedule_requested"].includes(status);
+    if (appointment.deletedAt || (appointment as Appointment & { deleted?: boolean }).deleted) return false;
+    const status = String(appointment.status || appointment.appointmentStatus || "pending").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    return !["completed", "complete", "done", "finished", "expired", "cancelled", "canceled", "rejected", "declined", "deleted", "removed", "no_show", "noshow"].includes(status);
   });
 }
 

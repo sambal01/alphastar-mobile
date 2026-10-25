@@ -1,5 +1,17 @@
 # Home-service daily booking
 
+## Version 1.0.59 / Android build 60
+
+- Exactly one service per new home-service request. Mobile selects a single service; the server rejects multi-service payloads.
+- One active appointment per patient, including pending, approved/scheduled and in-service records. Approval does not unlock a second booking. Completion, cancellation, expiry or another terminal outcome releases the patient guard; viewing a record does not change it.
+- The patient guard and shared three-patient daily/hourly capacities are rechecked in the same transaction. Concurrent requests with different IDs can create only one appointment for the same patient. Retrying an already accepted identical ID remains idempotent.
+- Each Philippine date has its own allowance. Three appointments fill that date only; another available date may be selected. Completed visits still count for their booked date. Full dates and occupied hours are gray and disabled; no patient identities are returned by availability.
+- The mobile booking screen shows the existing-appointment restriction and links to Appointment Schedule. Request review, receipt and schedule guidance tell the patient to wait for staff approval and home-visit/payment coordination, not to proceed to clinic payment unapproved.
+- Reschedule requests ask for confirmation in a centered mint No/Yes dialog matching logout. No keeps the current screen/selection; Yes submits once. The original reservation stays in place pending staff approval. Canonical owned record keys are used when excluding the current appointment from availability.
+- Schedule cards give service names and status badges separate rows to prevent long names/status text from colliding.
+
+Availability responses include `patientActiveLimit: 1` and `singleService: true`. The 1.0.59 mobile client requires these markers as well as the existing daily/hourly markers, so it fails closed against an older server. Deploy the matching booking modules before publishing this APK. Existing appointments, queues, account credentials and rules are not migrated or rewritten by this release.
+
 - Default home-service hours are **7:00–8:00 AM, 8:00–9:00 AM and 9:00–10:00 AM, Philippine time**, with **one patient per time slot across all home services**. Requests must be submitted before the selected hour starts.
 - A maximum of **three home-service appointments per Philippine calendar day** is shared across all home services and all time windows, not three per service or per slot.
 - Pending, approved, active, and completed visits consume the allowance. Cancelled, rejected, expired, no-show, and deleted entries do not. Clinic-only bookings and clinic queue entries are separate.

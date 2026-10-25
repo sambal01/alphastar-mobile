@@ -7,6 +7,7 @@ import { cardSurface, colors, layout } from "../theme/layout";
 import { typography } from "../theme/typography";
 import BookingDatePicker from "./BookingDatePicker";
 import ServiceTimeSlots from "./ServiceTimeSlots";
+import RescheduleConfirmation from "./RescheduleConfirmation";
 import AppIcon from "./AppIcon";
 import { usePatientDraft } from "../lib/usePatientDraft";
 
@@ -32,6 +33,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
   const setDate = (date: string) => setDraft(current => ({ ...current, date }));
   const setTime = (time: string) => setDraft(current => ({ ...current, time }));
   const [slotValid, setSlotValid] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
   const submitting = useRef(false);
   const serviceName = appointment.serviceName || "";
   const dateValid = isBookingDate(date) && date >= clinicDate();
@@ -55,6 +57,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
     submitting.current = true;
     try {
       await onSubmit(date, time);
+      setConfirmVisible(false);
     } finally {
       submitting.current = false;
     }
@@ -77,7 +80,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
           accessibilityHint="Sends the new date and time to the clinic for review"
           accessibilityState={{ disabled: !canSubmit, busy }}
           disabled={!canSubmit}
-          onPress={submit}
+          onPress={() => { if (canSubmit) setConfirmVisible(true); }}
           style={({ pressed }) => [styles.button, styles.submitButton, !canSubmit && !busy && styles.submitDisabled, pressed && styles.dimmed]}
         >
           {busy && <ActivityIndicator color={colors.surface} size="small" />}
@@ -122,7 +125,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
             <BookingDatePicker
               session={session}
               service={serviceName}
-              excludedId={appointment.id}
+              excludedId={appointment.recordKey || appointment.id}
               refreshKey={appointments.map(item => `${item.id}:${item.status}:${item.updatedAt}`).join("|")}
               initiallyExpanded={false}
               style={styles.datePicker}
@@ -144,7 +147,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
               <ServiceTimeSlots
                 key={date}
                 variant="reschedule"
-                excludedId={appointment.id}
+                excludedId={appointment.recordKey || appointment.id}
                 session={session}
                 service={serviceName}
                 date={date}
@@ -163,6 +166,8 @@ export default function RescheduleAppointment({ session, appointment, appointmen
         {inlineActions && actions}
       </ScrollView>
       {!inlineActions && actions}
+      <RescheduleConfirmation visible={confirmVisible} service={serviceName} schedule={`${bookingDateLabel(date)} · ${slotTimeLabel(time)}`} busy={busy || submitting.current}
+        onCancel={() => setConfirmVisible(false)} onConfirm={submit} />
     </View>
   );
 }

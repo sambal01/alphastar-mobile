@@ -249,7 +249,11 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
         {!!appointment.createdAt && <Text style={styles.bookedAt}>Booked on {dateLabel(appointment.createdAt)}</Text>}
         {!!(appointment.appointmentNumber || appointment.ref) && <View style={styles.reference}>
           <View style={styles.referenceRow}><Text style={styles.referenceLabel}>Reference</Text><Text style={styles.referenceValue}>{appointment.appointmentNumber || appointment.ref}</Text></View>
-          <Text style={styles.referenceInstruction}>Show this reference to the staff to proceed and for payment.</Text>
+          <Text style={styles.referenceInstruction}>{["pending", "reschedule_requested"].includes(status)
+            ? "Wait for clinic staff to approve your request before proceeding. Staff will coordinate your home visit and any payment."
+            : ["approved", "confirmed", "scheduled"].includes(status)
+              ? "Your home-service appointment is approved. Keep this reference for staff coordination; wait for staff instructions about your visit and any payment."
+              : "Keep this reference for staff coordination. Follow staff instructions about your home visit and any payment."}</Text>
         </View>}
         {!!queueNumber && <View style={styles.queue}><Text style={styles.queueLabel}>Queue number</Text><Text style={styles.queueValue}>{queueNumber}</Text></View>}
         {!!destination && <View style={styles.destination}>
@@ -302,13 +306,14 @@ const styles = StyleSheet.create({
   historyCard: { ...cardSurface, padding: 18, marginBottom: 12 },
   activeCard: { borderColor: "#0f8f82", borderWidth: 2 },
   lastCard: { marginBottom: 0 },
-  cardHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12, justifyContent: "space-between" },
+  cardHeader: { flexDirection: "column", alignItems: "flex-start", gap: 8 },
   service: {
     ...typography.section,
     color: "#214c44",
-    flex: 1,
+    flexShrink: 1,
+    width: "100%",
   },
-  status: { backgroundColor: "#e7f8f2", alignSelf: "flex-start", paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
+  status: { backgroundColor: "#e7f8f2", alignSelf: "flex-start", maxWidth: "100%", paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
   historyStatus: { backgroundColor: "#eef2f3" },
   completedStatus: { backgroundColor: "#e5f5eb" },
   cancelledStatus: { backgroundColor: "#fcebea" },

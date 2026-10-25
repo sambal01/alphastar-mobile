@@ -256,7 +256,10 @@ test('restored booking keeps its Time/Notes/Review steps and rechecks slot avail
     setInterval: () => 1, clearInterval() {}, ServiceTimeSlots: Slots,
   };
   for (const name of ['KeyboardAvoidingView', 'View', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'ProfileDetailsForm', 'BookingDatePicker']) ctx[name] = name;
-  const Appointments = vm.runInNewContext(compile(declaration + '\nAppointments;'), ctx);
+  let guard = '';
+  function guardVisitor(node) { if (ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment') guard=node.getText(ast); ts.forEachChild(node,guardVisitor); }
+  guardVisitor(ast);
+  const Appointments = vm.runInNewContext(compile(guard + '\n' + declaration + '\nAppointments;'), ctx);
   for (const initialStep of [2, 3, 4]) {
     const steps = [], submissions = []; let tree;
     await act(() => { tree = create(React.createElement(Appointments, {

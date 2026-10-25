@@ -87,6 +87,7 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
   return (
     <View>
       <Text style={styles.availabilityHint}>One patient per time slot. Booked times are gray.</Text>
+      <Text style={styles.availabilityHint}>Maximum three patients per day across all home services. A full day is unavailable; choose another date.</Text>
       {!readable && <View style={styles.legend}>
         {([["available", "Available"], ["selected", "Selected"], ["full", "Full"], ["unavailable", "Unavailable/Expired"]] as const).map(([key, label]) => (
           <View key={key} style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors[key] }]} /><Text style={styles.legendText}>{label}</Text></View>

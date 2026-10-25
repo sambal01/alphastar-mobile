@@ -291,6 +291,7 @@ function componentRuntime(dimensions = { height: 800, fontScale: 1 }) {
     '../theme/typography': { typography: {} },
     './BookingDatePicker': { default: 'BookingDatePicker' },
     './ServiceTimeSlots': { default: 'ServiceTimeSlots' },
+    './RescheduleConfirmation': { default: 'RescheduleConfirmation' },
     './AppIcon': { default: 'AppIcon' },
   };
   const componentExports = {};
@@ -411,13 +412,17 @@ test('the reschedule form suppresses repeated submissions until the current requ
   tree.slots.props.onSelect('10:30');
   tree.slots.props.onValidity(true);
   tree = r.render();
-  const pending = tree.submit.props.onPress();
-  await tree.submit.props.onPress();
+  tree.submit.props.onPress();
+  assert.equal(calls.length,0,'Request first asks for confirmation');
+  const dialog=r.render().nodes.find(node=>node.type==='RescheduleConfirmation');
+  const pending = dialog.props.onConfirm();
+  await dialog.props.onConfirm();
   assert.deepEqual(calls, [['2026-10-05', '10:30']]);
   finish();
   await pending;
 
-  const retry = r.render().submit.props.onPress();
+  r.render().submit.props.onPress();
+  const retry = r.render().nodes.find(node=>node.type==='RescheduleConfirmation').props.onConfirm();
   assert.equal(calls.length, 2);
   finish();
   await retry;

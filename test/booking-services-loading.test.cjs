@@ -29,6 +29,7 @@ const activeServices = { services: [{ service_id: 'service', service_name: 'Fixt
 async function fixture(width = 360) {
   const requests = [], changes = [], submissions = [], listeners = new Set(), intervals = new Set();
   let currentSession = { uid: 'fixture', idToken: 'fixture-token' };
+  let currentAppointments = [];
   const context = {
     React, Error, useState: React.useState, useEffect: React.useEffect, useRef: React.useRef,
     useWindowDimensions: () => ({ width, fontScale: 1 }),
@@ -45,9 +46,10 @@ async function fixture(width = 360) {
     clearInterval: handler => intervals.delete(handler),
   };
   for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'PrimaryButton', 'AppIcon', 'Modal', 'SafeAreaView', 'KeyboardAvoidingView', 'ProfileDetailsForm', 'BookingDatePicker', 'ActivityIndicator']) context[name] = name;
-  const Appointments = evaluate(`${declaration.getText(ast)}; Appointments`, context);
+  const activeGuard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
+  const Appointments = evaluate(`${activeGuard.getText(ast)}; ${declaration.getText(ast)}; Appointments`, context);
   const props = () => ({
-    session: currentSession, busy: false, appointments: [], profile: {},
+    session: currentSession, busy: false, appointments: currentAppointments, profile: {},
     form: { date: '2026-10-20', time: '', notes: 'Existing draft', serviceName: '', serviceIds: [] },
     onChange: value => changes.push(value), onSaveProfile() {}, onSubmit: () => submissions.push('submit'),
   });
@@ -66,6 +68,7 @@ async function fixture(width = 360) {
       currentSession = { ...currentSession, idToken: 'refreshed-token' };
       await act(() => tree.update(React.createElement(Appointments, props())));
     },
+    async setAppointments(rows) { currentAppointments=rows; await act(()=>tree.update(React.createElement(Appointments,props()))); },
     async close() { await act(() => tree.unmount()); },
   };
 }
@@ -174,4 +177,17 @@ test('leaving the form clears foreground and retry subscriptions without changin
   await f.resolve(0);
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.changes, []); assert.deepEqual(f.submissions, []);
+});
+
+test('an existing pending or approved appointment replaces the booking wizard; terminal records restore it',async()=>{
+  const f=await fixture();await f.resolve(0);
+  for(const status of ['pending','reschedule_requested','approved','scheduled','in_progress']){
+    await f.setAppointments([{id:'synthetic',status}]);
+    assert.ok(f.text().includes('You already have an active appointment'));
+    assert.equal(f.tree.root.findAllByType('PrimaryButton').length,0);
+  }
+  for(const status of ['completed','cancelled','expired']){
+    await f.setAppointments([{id:'synthetic',status}]);assert.equal(f.tree.root.findAllByType('PrimaryButton').length,1);
+  }
+  assert.deepEqual(f.submissions,[]);await f.close();
 });

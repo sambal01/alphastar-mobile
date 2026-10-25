@@ -210,6 +210,8 @@ export type PatientProfile = {
 };
 
 export type Appointment = {
+  deletedAt?: string;
+  deleted?: boolean;
   appointmentId?: string;
   appointmentDate?: string;
   appointmentNumber?: string;

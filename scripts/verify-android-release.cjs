@@ -47,6 +47,8 @@ assert.ok(bundle, 'JavaScript bundle missing');
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
 for (const text of ['Choose a date', 'Choose a time', 'Request reschedule', 'One patient per time slot. Booked times are gray.', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
+for (const text of ['You already have an active appointment', 'Confirm reschedule', 'Only one home-service appointment can be active at a time.', 'Wait for clinic staff to approve your request before proceeding.']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
+assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];
 for (const relative of Object.keys(snapshot.files).filter(name => name === 'index.ts' || /^src\/.*\.tsx?$/.test(name))) {
