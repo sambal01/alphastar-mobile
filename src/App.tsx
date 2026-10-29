@@ -3247,9 +3247,11 @@ export default function App() {
         serviceName: appointmentForm.serviceName,
         serviceIds: [appointmentForm.serviceIds[0]],
       });
+      if (sessionRef.current?.uid !== session.uid) return;
       clearAppointmentDraft({ ...appointmentForm, notes: "", time: "" }, appointmentForm);
       await refreshData(session);
-      openScreen("dashboard");
+      if (sessionRef.current?.uid !== session.uid) return;
+      openScreen("appointments");
       setAppointmentSuccessVisible(true);
     } catch (error) {
       showError(error);
@@ -4521,7 +4523,7 @@ export default function App() {
         </View>
       </View>}
 
-      <Modal animationType="fade" transparent visible={appointmentSuccessVisible} onRequestClose={() => setAppointmentSuccessVisible(false)}>
+      <Modal animationType="fade" transparent visible={screen === "appointments" && appointmentSuccessVisible} onRequestClose={() => setAppointmentSuccessVisible(false)}>
         <View style={styles.resetSuccessBackdrop}>
           <View style={styles.resetSuccessCard}>
             <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Appointment request sent</Text>
@@ -5370,9 +5372,11 @@ function Appointments({
       {bookingBlocked ? <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
         {bookingHeading}
         <ScrollView style={styles.bookingScroll} contentContainerStyle={styles.bookingActiveContent} showsVerticalScrollIndicator={false}>
-          <Text accessibilityLiveRegion="polite" style={styles.bookingActiveText}>You already have an active home-service appointment.</Text>
-          <Pressable accessibilityRole="link" onPress={onViewSchedule} style={styles.bookingActiveLink}>
-            <Text style={styles.bookingActiveLinkText}>Go to your active appointment schedule</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel="Go to your active appointment schedule" onPress={onViewSchedule} style={styles.bookingActiveLink}>
+            <Text accessibilityLiveRegion="polite" style={styles.bookingActiveText}>
+              <Text>You already have an active home-service appointment.</Text>{" "}
+              <Text style={styles.bookingActiveLinkText}>Go to your active appointment schedule.</Text>
+            </Text>
           </Pressable>
         </ScrollView>
         <View style={styles.bookingActiveFooter}>

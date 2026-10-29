@@ -209,6 +209,9 @@ test('active booking state fits the original card, skips catalog loading, and li
     const selected = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityState?.selected);
     assert.equal(selected.length, 1); assert.equal(selected[0].props.accessibilityLabel, 'Step 1: Service');
     const link = f.tree.root.findByProps({ accessibilityRole: 'link' });
+    assert.equal(link.props.accessibilityLabel, 'Go to your active appointment schedule');
+    assert.ok(link.findAllByType('Text').some(node => node.props.children === 'You already have an active home-service appointment.'));
+    assert.ok(link.findAllByType('Text').some(node => node.props.children === 'Go to your active appointment schedule.'));
     assert.equal(flatten(link.props.style).minHeight, 44);
     await act(() => link.props.onPress()); assert.deepEqual(f.submissions, ['view-schedule']);
     assert.deepEqual(f.changes, []); assert.equal(styles.bookingActiveFooter.alignItems, 'flex-end');
