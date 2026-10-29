@@ -103,7 +103,7 @@ async function fixture(records = [], options = {}) {
   await act(() => { tree = create(React.createElement(RecordsHost)); });
   return { tree, calls, prints, alerts, draft: () => draftState, text: () => JSON.stringify(tree.toJSON()),
     viewButton(recordId) { return tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel?.startsWith('View SMPE Record') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))); },
-    actionButton(recordId) { return tree.root.findAllByType('Pressable').find(node => /^(Print|View) your SMPE record/.test(node.props.accessibilityLabel || '') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))); },
+    actionButton(recordId) { return tree.root.findAllByType('Pressable').find(node => /^Print your SMPE record/.test(node.props.accessibilityLabel || '') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))) || this.viewButton(recordId); },
     async updateRecords(next) { await act(() => replaceRecords(next)); },
     async search(value) { await act(() => tree.root.findByType('TextInput').props.onChangeText(value)); },
     async backToHistory() {
@@ -191,97 +191,66 @@ test('empty History does not count clinic records or confuse an empty search wit
 });
 test('the History layout keeps submitted statuses, searching, and in-app record viewing intact', async () => {
   const f = await fixture([{ id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional' }, submittedAt: '2026-10-08', status: 'Approved', medicalRecordId: 'SMPE-fixture' }]);
-  assert.match(f.text(), /Approved/); assert.match(f.text(), /SMPE-fixture/);
+  assert.match(f.text(), /Completed/); assert.match(f.text(), /SMPE-fixture/);
   assert.doesNotMatch(f.text(), /No records submitted yet/);
   const print = f.viewButton();
   assert.ok(print); await act(() => print.props.onPress()); assert.deepEqual(f.calls, []);
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Fictional');
   await f.backToHistory();
-  await f.search('Fictional'); assert.match(f.text(), /Matching medical history/); assert.match(f.text(), /Approved/);
+  await f.search('Fictional'); assert.match(f.text(), /Matching medical history/); assert.match(f.text(), /Completed/);
   await f.search('not-found'); assert.match(f.text(), /No medical history matches that search/);
   await f.search(''); assert.match(f.text(), /SMPE-fixture/);
   await f.close();
 });
 
-test('submitted SMPE cards match the reference with plain icons, a pending badge, divider and teal View button', async () => {
-  const record = { id: 'pending', patientSubmitted: true, recordType: 'patient_medical_record',
-    submittedAt: '2026-10-08T03:20:00Z', medicalRecordId: 'SMPE-FICTIONAL-RECORD', personalBackground: { firstName: 'Fictional' } };
-  for (const width of [320, 360, 390, 480, 768]) {
-    const f = await fixture([record], { width });
-    const visibleText = f.tree.root.findAllByType('Text').map(node => Array.isArray(node.props.children) ? node.props.children.join('') : node.props.children).join(' ').replace(/\s+/g, ' ');
-    assert.match(visibleText, /Submitted Forms \(1\)/);
-    assert.match(visibleText, /Student Medical & Physical Examination/);
-    assert.match(visibleText, /Pending Review|Submitted On|Record ID|View SMPE Record/);
-    assert.doesNotMatch(visibleText, /Latest first|Open SMPE records/);
-    const logo = f.tree.root.findByType('Image');
-    assert.equal(logo.props.source, 'logo'); assert.equal(logo.props.resizeMode, 'contain');
-    assert.equal(flattenStyle(logo.props.style).backgroundColor, 'transparent');
-    const header = logo.parent.parent;
-    assert.equal(flattenStyle(header.props.style).flexWrap, 'nowrap');
-    const card = header.parent.parent;
-    const cardStyle = Object.assign({}, ...card.props.style);
-    assert.equal(cardStyle.backgroundColor, '#ffffff'); assert.equal(cardStyle.borderRadius, 22);
-    const contentStyle = flattenStyle(f.tree.root.findByType('ScrollView').props.contentContainerStyle);
-    const innerWidth = width - 2 * contentStyle.paddingHorizontal - 2 * cardStyle.padding - 2 * cardStyle.borderWidth;
-    assert.ok(innerWidth >= flattenStyle(logo.parent.props.style).minWidth, 'Logo/title can fit even on the narrowest phone');
-    const icons = card.findAllByType('AppIcon');
-    for (const name of ['calendar', 'file-text']) {
-      const icon = icons.find(node => node.props.name === name);
-      assert.ok(icon); assert.equal(icon.props.style.backgroundColor, 'transparent');
-      assert.equal(icon.props.color, '#0f8f82'); assert.equal(icon.props.size, 26);
-      assert.equal(icon.parent.props.style.backgroundColor, undefined, 'No colored tile behind a metadata icon');
-      const copy = icon.parent.findAllByType('View').find(node => node.props.style?.minWidth === 0);
-      assert.equal(copy.props.style.flex, 1);
-      assert.ok(innerWidth - icon.props.style.width - icon.parent.props.style.gap > 0);
-    }
-    const status = card.findAllByType('Text').find(node => node.props.children === 'Pending Review');
-    assert.equal(Object.assign({}, ...status.props.style).color, '#a86c12');
-    assert.equal(Object.assign({}, ...status.parent.props.style.filter(Boolean)).backgroundColor, '#fff3cf');
-    assert.ok(status.parent.findAllByType('AppIcon').some(node => node.props.name === 'clock'));
-    assert.ok(card.findAllByType('View').some(node => node.props.style?.height === 1 && node.props.style?.backgroundColor === '#d7eee6'));
-    const id = card.findAllByType('Text').find(node => node.props.children === record.medicalRecordId);
-    assert.equal(id.props.selectable, true); assert.equal(id.props.numberOfLines, undefined, 'Long IDs wrap instead of disappearing');
-    const button = f.actionButton(record.medicalRecordId);
-    assert.equal(button.props.accessibilityRole, 'button'); assert.notEqual(button.props.disabled, true);
-    assert.equal(button.props.style({ pressed: false })[0].backgroundColor, '#0f8f82');
-    assert.equal(button.props.style({ pressed: true })[1].backgroundColor, '#0b766b');
+test('Medical History uses non-clickable white/teal cards, stacked status and inset submission details', async () => {
+  const record = { id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record',
+    submittedAt: '2026-10-08T03:20:00Z', medicalRecordId: 'SMPE-FICTIONAL-LONG-REFERENCE', personalBackground: { firstName: 'Fictional' } };
+  for (const width of [316, 320, 360, 390, 480, 768]) for (const fontScale of [1, 1.3, 2]) {
+    const f = await fixture([record], { width, fontScale });
+    const title = f.tree.root.findByProps({ children: 'Student Medical & Physical Examination' });
+    const header = title.parent, card = header.parent, style = flattenStyle(card.props.style);
+    assert.equal(card.type, 'View'); assert.equal(card.props.onPress, undefined);
+    assert.equal(card.props.accessibilityRole, undefined); assert.equal(header.props.onPress, undefined);
+    assert.equal(style.backgroundColor, '#ffffff'); assert.equal(style.borderColor, '#0f8f82'); assert.equal(style.borderWidth, 2);
+    assert.equal(style.borderRadius, 14); assert.equal(style.padding, 18);
+    assert.equal(title.props.numberOfLines, undefined, 'The full form title wraps at large font sizes');
+    assert.equal(title.props.allowFontScaling, undefined);
+    assert.equal(f.tree.root.findAllByType('Image').length, 0, 'No large logo crowds the title or status');
+    const badge = f.tree.root.findByProps({ children: 'Pending Review' });
+    assert.equal(header, badge.parent.parent); assert.equal(flattenStyle(badge.parent.props.style).alignSelf, 'flex-start');
+    assert.equal(flattenStyle(badge.parent.props.style).backgroundColor, '#e7f8f2');
+    const panel = f.tree.root.findByProps({ children: 'Submission details' }).parent;
+    assert.equal(panel.props.style.backgroundColor, '#f4fbf9'); assert.equal(panel.props.style.borderRadius, 14);
+    const id = f.tree.root.findByProps({ children: record.medicalRecordId });
+    assert.equal(id.props.selectable, true); assert.equal(id.props.numberOfLines, undefined);
+    const button = f.viewButton(record.medicalRecordId);
+    assert.ok(button); assert.equal(button.props.style({ pressed: false })[0].backgroundColor, '#ffffff');
+    assert.equal(button.props.style({ pressed: true })[1].backgroundColor, '#e7f8f2');
     assert.ok(button.props.style({ pressed: false })[0].minHeight >= 48);
-    assert.ok(button.findAllByType('AppIcon').some(node => node.props.name === 'arrow-right' && node.props.color === '#ffffff'));
+    assert.equal(card.findAllByType('Pressable').length, 1, 'Only the explicit View action is clickable');
+    await act(() => button.props.onPress());
+    assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Fictional');
     await f.close();
   }
 });
 
-test('Pending Review stays to the right of a complete two-line SMPE title at narrow phone and tablet widths', async () => {
-  for (const width of [316, 320, 360, 390, 480, 768]) for (const fontScale of [1, 1.3, 2]) {
-    const f = await fixture([{ id: 'pending', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Pending Review' }], { width, fontScale });
-    const title = f.tree.root.findAllByType('Text').find(node => node.props.accessibilityLabel === 'Student Medical & Physical Examination');
-    const status = f.tree.root.findAllByType('Text').find(node => node.props.children === 'Pending Review');
-    const heading = title.parent, badge = status.parent, header = heading.parent;
-    assert.equal(header, badge.parent, 'Title and badge are in the same header row');
-    assert.deepEqual(header.children, [heading, badge], 'Badge follows the title on the right');
-    assert.equal(flattenStyle(header.props.style).flexWrap, 'nowrap');
-    assert.equal(flattenStyle(header.props.style).alignItems, 'center');
-    assert.equal(flattenStyle(heading.props.style).flex, 1); assert.equal(flattenStyle(heading.props.style).minWidth, 0);
-    assert.equal(flattenStyle(badge.props.style).flexShrink, 0); assert.equal(flattenStyle(badge.props.style).alignSelf, 'center');
-    assert.equal(flattenStyle(heading.findByType('Image').props.style).flexShrink, 0);
-    assert.equal(title.props.children, 'Student Medical &\nPhysical Examination');
-    assert.equal(title.props.numberOfLines, 2); assert.equal(title.props.adjustsFontSizeToFit, true); assert.equal(title.props.allowFontScaling, false);
-    assert.equal(status.props.numberOfLines, 1); assert.equal(status.props.adjustsFontSizeToFit, true); assert.equal(status.props.allowFontScaling, false);
-    const dimensions = submittedSmpeHeaderLayout(width - 50);
-    assert.equal(flattenStyle(badge.props.style).width, dimensions.badgeWidth);
-    assert.equal(flattenStyle(title.props.style).fontSize, dimensions.titleFontSize);
-    assert.equal(flattenStyle(badge.props.style).marginLeft, undefined, 'The badge is its own fixed column, not a second-row auto margin');
-    assert.ok(dimensions.titleWidth >= 120, 'There is enough space for both full title lines on supported phones');
-    const textRight = dimensions.logoSize + dimensions.gap + dimensions.titleWidth;
-    const badgeLeft = textRight + dimensions.gap;
-    assert.equal(badgeLeft + dimensions.badgeWidth, width - 50, 'Title and badge occupy separate non-overlapping columns within the card');
-    await act(() => header.props.onLayout({ nativeEvent: { layout: { width: width - 58 } } }));
-    const measured = submittedSmpeHeaderLayout(width - 58);
-    const newTitle = f.tree.root.findAllByType('Text').find(node => node.props.accessibilityLabel === 'Student Medical & Physical Examination');
-    assert.equal(flattenStyle(newTitle.props.style).fontSize, measured.titleFontSize, 'Actual card width updates the font before a safe-area/inset can cut off text');
-    assert.notEqual(f.viewButton().props.disabled, true);
-    await f.close();
+test('completed SMPE shows separate View and Print actions; search cards are not clickable either', async () => {
+  const record = { id: 'saved', medicalRecordId: 'SMPE-COMPLETE', patientSubmitted: true, recordType: 'patient_medical_record',
+    status: 'Approved', submittedAt: '2026-10-08', personalBackground: { firstName: 'Fictional' } };
+  const f = await fixture([record]);
+  for (const search of ['', 'SMPE-COMPLETE', 'Completed']) {
+    if (search) await f.search(search);
+    const title = f.tree.root.findByProps({ children: 'Student Medical & Physical Examination' });
+    const card = title.parent.parent;
+    assert.equal(card.type, 'View'); assert.equal(card.props.onPress, undefined);
+    assert.equal(card.findAllByType('Pressable').length, 2);
+    assert.ok(f.viewButton()); assert.match(f.actionButton().props.accessibilityLabel, /^Print your/);
+    assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Completed'));
+    assert.equal(f.calls.length, 0); assert.equal(f.prints.length, 0);
   }
+  assert.equal(record.status, 'Approved', 'Completed is presentation only; staff approval data is never rewritten');
+  await f.close();
 });
 
 test('submitted forms are newest first without a sort control and each View button opens its own saved form', async () => {
@@ -319,7 +288,7 @@ test('notification-selected SMPE and all review status colors remain accurate in
     ], { statusRecordId: 'older' });
     assert.ok(f.viewButton('SMPE-SELECTED')); assert.equal(f.viewButton('SMPE-NEWER'), undefined);
     assert.match(f.text(), /Fictional clinic feedback/);
-    const label = f.tree.root.findAllByType('Text').find(node => node.props.children === status);
+    const label = f.tree.root.findAllByType('Text').find(node => node.props.children === (status === 'Approved' ? 'Completed' : status));
     assert.equal(Object.assign({}, ...label.props.style.filter(Boolean)).color, color);
     await f.close();
   }
@@ -426,7 +395,7 @@ test('only approved records print; other statuses view, and card taps never star
   for (const status of [undefined, 'Pending Review', 'Needs Correction', 'Rejected', 'Approved']) {
     const record = { id: 'saved', medicalRecordId: 'SMPE-STATUS', patientSubmitted: true, recordType: 'patient_medical_record', status, personalBackground: { firstName: 'Fictional status patient' } };
     const f = await fixture([record], { realPreview: true });
-    assert.match(f.actionButton().props.accessibilityLabel, status === 'Approved' ? /^Print your SMPE record/ : /^View your SMPE record/);
+    assert.match(f.actionButton().props.accessibilityLabel, status === 'Approved' ? /^Print your SMPE record/ : /^View SMPE Record/);
     if (status === 'Approved') {
       await act(async () => f.actionButton().props.onPress());
       assert.equal(f.prints.length, 1); assert.equal(f.historyBackRequestRef.current, null, 'Printing does not navigate into the viewer');
@@ -435,7 +404,7 @@ test('only approved records print; other statuses view, and card taps never star
     }
     const prints = f.prints.length;
     await act(() => f.viewButton().props.onPress());
-    assert.equal(f.prints.length, prints, 'Tapping the card overview only opens the record');
+    assert.equal(f.prints.length, prints, 'Only the View button opens the record; it never prints');
     assert.match(f.text(), /Fictional status patient/);
     assert.doesNotMatch(f.text(), /Print SMPE record|Print your SMPE record|Opening print preview/);
     assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
@@ -446,14 +415,14 @@ test('only approved records print; other statuses view, and card taps never star
 test('realtime staff approval changes the action without losing the patient draft or printing stale measurements', async () => {
   const pending = { id: 'live', medicalRecordId: 'SMPE-LIVE', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Pending Review', physicalAssessment: { height: '150' } };
   const f = await fixture([pending], { draft: { physical: { height: '999' } } });
-  assert.match(f.actionButton().props.accessibilityLabel, /^View your/);
+  assert.match(f.actionButton().props.accessibilityLabel, /^View SMPE Record/);
   const approved = { ...pending, status: 'Approved', physicalAssessment: { height: '160' } };
   await f.updateRecords([approved]); assert.match(f.actionButton().props.accessibilityLabel, /^Print your/);
   const previousPrintHandler = f.actionButton().props.onPress;
   await act(async () => previousPrintHandler());
   assert.equal(f.prints[0].physicalAssessment.height, '160'); assert.equal(f.draft().physical.height, '999');
   await f.updateRecords([{ ...approved, status: 'Needs Correction' }]);
-  assert.match(f.actionButton().props.accessibilityLabel, /^View your/);
+  assert.match(f.actionButton().props.accessibilityLabel, /^View SMPE Record/);
   await act(async () => previousPrintHandler());
   assert.equal(f.prints.length, 1, 'Even an old callback cannot print a version that is no longer approved');
   await f.close();
@@ -485,7 +454,7 @@ test('History header is left aligned, fits narrow phones, and retains the existi
     assert.equal(s.recordStatusCard.backgroundColor, '#ffffff'); assert.equal(s.recordStatusCard.borderColor, '#bde4da');
     assert.equal(s.medicalHistoryEmptyCard.backgroundColor, '#ffffff');
     assert.equal(s.medicalHistoryEmptyLink.color, s.recordListArrow.backgroundColor);
-    assert.equal(s.medicalHistoryRecordsButtonText.color, '#ffffff');
+    assert.equal(s.medicalHistoryRecordsButtonText.color, '#0f766e');
     assert.ok(width - 2 * s.recordStatusContent.padding - 2 * s.recordStatusCard.padding > 0);
   }
 });

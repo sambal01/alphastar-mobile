@@ -3,7 +3,7 @@ export type ClinicAssistantTopic =
   | "privacy-refusal" | "account-help" | "profile-help" | "reschedule" | "cancel"
   | "prices" | "results" | "preparation" | "requirements" | "privacy" | "identity"
   | "staff" | "booking-guide" | "records-guide" | "queue-guide" | "queue-status"
-  | "appointment-status" | "status-update" | "home-service" | "license" | "parking"
+  | "appointment-status" | "schedule-message" | "status-update" | "home-service" | "license" | "parking"
   | "services" | "hours" | "about" | "app" | "book" | "greeting" | "thanks"
   | "terms" | "security" | "pin-help" | "authenticator-help" | "authenticator-recovery" | "records-status"
   | "faq" | "unknown";
@@ -56,6 +56,7 @@ export function resolveClinicAssistantTopic(
   if (/^(?:how|how do i do that|what next|paano|paano gawin|ano ang susunod)(?: po)?$/.test(shortFollowup) && previousTopic && ["security", "pin-help", "authenticator-help", "authenticator-recovery", "records-status"].includes(previousTopic)) return previousTopic;
 
   // "Help" alone is not a request for a human. Explicit handoff remains available.
+  if (/\b(?:prepare|write|draft|gumawa)\b.*\b(?:message|mensahe)\b/.test(text) && /\b(?:appointment|schedule|booking|home[- ]service)\b/.test(text)) return "schedule-message";
   if (/\b(?:talk|speak|connect|chat|contact|want|need|get)\b.*\b(?:human|staff|agent|representative|receptionist|support|someone|clinic)\b|\b(?:human|staff|agent|representative|receptionist)\b.*\b(?:available|online)\b|\b(?:kausap|makakausap|kakausap)\b|\b(?:phone number|telephone|contact number|hotline)\b.*\b(?:clinic|alpha[ -]?star)\b|\b(?:clinic|alpha[ -]?star)\b.*\b(?:phone|contact number|hotline)\b/.test(text) || /^(?:(?:a|an|the) )?(?:human|staff|agent|representative|receptionist|support|human support|agent support)(?: please| po)?$/.test(shortFollowup)) return "staff";
 
   // Security topics precede broad account, cancel, profile and app words.
@@ -129,23 +130,42 @@ export function containsAssistantSecret(input: string): boolean {
   return Boolean(labelled && !/^(?:not|incorrect|invalid|expired|missing|lost|forgotten|unavailable|different|hindi|wala|nawala|nakalimutan)\b/i.test(labelled[1]));
 }
 
-export function assistantAppointmentReply(rows: ReadonlyArray<{ id: string; serviceName?: string; scheduledAt?: string; status?: string; appointmentStatus?: string }>) {
+type AssistantAppointment = {
+  id: string; serviceName?: string; scheduledAt?: string; requestedScheduledAt?: string;
+  status?: string; appointmentStatus?: string; appointmentNumber?: string; ref?: string; referenceId?: string;
+  deleted?: boolean; deletedAt?: string; visitType?: string;
+};
+
+export function assistantAppointmentReply(suppliedRows: ReadonlyArray<AssistantAppointment>, preparedMessage = false) {
+  const rows = suppliedRows.filter(row => !row.deleted && !row.deletedAt && row.visitType !== "clinic");
   if (!rows.length) return {
     english: "No appointment request is currently loaded for your account. If you already submitted one, check Profile > Appointment Schedule or refresh your account. Do not submit a duplicate just because this list is empty.",
     tagalog: "Walang appointment request na kasalukuyang loaded sa account mo. Kung nakapag-submit ka na, tingnan ang Profile > Appointment Schedule o i-refresh ang account. Huwag mag-submit ng duplicate dahil lang walang laman ang listahan.",
   };
   const status = (row: typeof rows[number]) => (row.status || row.appointmentStatus || "Not provided").replace(/[_-]/g, " ");
-  const active = rows.filter(row => ["pending", "confirmed", "approved", "reschedule requested"].includes(status(row).toLowerCase()));
+  const active = rows.filter(row => ["pending", "confirmed", "approved", "scheduled", "on the way", "reschedule requested", "checked in", "in progress"].includes(status(row).toLowerCase()));
   const timestamp = (row: typeof rows[number]) => row.scheduledAt ? Date.parse(row.scheduledAt) : NaN;
   const sorted = [...(active.length ? active : rows)].sort((a, b) => {
     const rank = (row: typeof rows[number]) => Number.isFinite(timestamp(row)) ? timestamp(row) >= Date.now() ? 0 : 1 : 2;
-    return rank(a) - rank(b) || (Number.isFinite(timestamp(a)) ? timestamp(a) : 0) - (Number.isFinite(timestamp(b)) ? timestamp(b) : 0);
+    const direction = active.length ? 1 : -1;
+    return (active.length ? rank(a) - rank(b) : 0) || direction * ((Number.isFinite(timestamp(a)) ? timestamp(a) : 0) - (Number.isFinite(timestamp(b)) ? timestamp(b) : 0));
   });
   const details = (tagalog: boolean) => sorted.slice(0, 3).map((row, index) => {
     const confirmed = ["confirmed", "approved"].includes(status(row).toLowerCase());
     const date = Number.isFinite(timestamp(row)) ? new Intl.DateTimeFormat(tagalog ? "fil-PH" : "en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp(row))) + " (Philippine time)" : tagalog ? "Wala pang petsa/oras mula sa clinic" : "No date/time provided by the clinic";
-    return `${index + 1}. ${row.serviceName || (tagalog ? "Appointment request" : "Appointment request")}\n${confirmed ? tagalog ? "Kumpirmadong schedule" : "Confirmed schedule" : tagalog ? "Hiniling na schedule" : "Requested schedule"}: ${date}\nStatus: ${status(row)}`;
+    const reference = [row.appointmentNumber, row.ref, row.referenceId, /^APT-/i.test(row.id) ? row.id : ""].find(value => value?.trim())?.trim();
+    const rescheduling = status(row).toLowerCase() === "reschedule requested";
+    const pending = status(row).toLowerCase() === "pending";
+    const label = confirmed ? tagalog ? "Kumpirmadong schedule" : "Confirmed schedule" : rescheduling ? tagalog ? "Kasalukuyang schedule" : "Current schedule" : pending ? tagalog ? "Hiniling na schedule" : "Requested schedule" : tagalog ? "Nakatala na schedule" : "Recorded schedule";
+    const requested = row.requestedScheduledAt ? Date.parse(row.requestedScheduledAt) : NaN;
+    const change = rescheduling && Number.isFinite(requested)
+      ? `\n${tagalog ? "Hiniling na bagong schedule" : "Requested new schedule"}: ${new Intl.DateTimeFormat(tagalog ? "fil-PH" : "en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(requested))}` : "";
+    return `${index + 1}. ${row.serviceName || "Home-service appointment"}\nReference ID: ${reference || (tagalog ? "Hindi available" : "Not available")}\n${label}: ${date}${change}\nStatus: ${status(row)}`;
   }).join("\n\n");
+  if (preparedMessage) return {
+    english: `Prepared message — not sent\n\nHello, Alphastar staff. I would like an update on my home-service appointment.\n\n${details(false)}\n\nPlease confirm the current status and next steps. Thank you.\n\nReview and copy this message into Agent Support yourself. Preparing it does not book, reschedule or confirm an appointment.`,
+    tagalog: `Handang mensahe — hindi pa naipapadala\n\nHello, Alphastar staff. Gusto ko pong humingi ng update sa home-service appointment ko.\n\n${details(true)}\n\nPakikumpirma po ang kasalukuyang status at susunod na hakbang. Salamat.\n\nBasahin at kopyahin ang mensahe sa Agent Support kung gusto mo itong ipadala. Hindi ito nagbu-book, nagre-reschedule o nagkukumpirma ng appointment.`,
+  };
   return {
     english: `From your currently loaded ${active.length ? "active requests" : "appointment history"}${sorted.length > 3 ? " (showing 3)" : ""}:\n\n${details(false)}\n\nPending or reschedule-requested times are not confirmed visits. Open Profile > Appointment Schedule for the full details and latest clinic decision.`,
     tagalog: `Mula sa kasalukuyang loaded ${active.length ? "active requests" : "appointment history"}${sorted.length > 3 ? " (3 ang ipinapakita)" : ""}:\n\n${details(true)}\n\nHindi pa confirmed na visit ang Pending o reschedule-requested na oras. Buksan ang Profile > Appointment Schedule para sa buong detalye at pinakabagong desisyon ng clinic.`,

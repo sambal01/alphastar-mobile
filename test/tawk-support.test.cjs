@@ -77,10 +77,8 @@ function chatPage(options = {}) {
   };
   const html = htmlContext.buildTawkChatHtml(
     { embedUrl: 'https://embed.tawk.to/test-property/test-widget' },
-    options.name || 'Test Patient',
-    options.email || 'patient@example.test',
+    options.patientId ?? 'PAT-TEST-001',
     identity,
-    options.summary || '',
   );
   const inlineScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.equal(inlineScripts.length, 1, 'The page must contain only its intended inline script');
@@ -264,8 +262,8 @@ test('support events are gated on authentication and contain only fixed, non-sen
   assert.doesNotMatch(page.messages.join('\n'), /Private|private|secret|patient-test-a|aaaa/);
 });
 
-test('handoff is sent once after authentication and rendering using valid bounded metadata', () => {
-  const page = chatPage({ summary: 'S'.repeat(600) });
+test('only patient ID metadata is shared once after authentication and rendering', () => {
+  const page = chatPage({ patientId: 'P'.repeat(600) });
   page.api.onBeforeLoad();
   page.finishLogin();
   page.advance(1000);
@@ -278,15 +276,16 @@ test('handoff is sent once after authentication and rendering using valid bounde
   page.advance(31_000);
   assert.equal(page.attributes.length, 1);
   assert.equal(page.events.length, 1);
-  assert.deepEqual(Object.keys(page.attributes[0]).sort(), ['conversation-summary', 'support-channel']);
-  assert.equal(page.events[0].name, 'alpha-star-mobile-ai-handoff');
+  assert.deepEqual(Object.keys(page.attributes[0]), ['patient-id']);
+  assert.equal(page.attributes[0]['patient-id'], 'P'.repeat(255));
+  assert.equal(page.events[0].name, 'alpha-star-mobile-support-opened');
+  assert.deepEqual(page.events[0].data, page.attributes[0]);
   for (const value of Object.values(page.attributes[0])) {
     assert.ok(value.length > 0 && value.length <= 255);
   }
-  assert.ok(page.events[0].data.summary.length > 0 && page.events[0].data.summary.length <= 255);
 });
 
-test('empty handoff does not call metadata APIs and failed metadata exposes only a generic signal', () => {
+test('patient ID sharing waits for visible chat and failed metadata exposes only a generic signal', () => {
   const empty = authenticatedPage();
   assert.equal(empty.attributes.length, 0);
   assert.equal(empty.events.length, 0);
@@ -297,13 +296,25 @@ test('empty handoff does not call metadata APIs and failed metadata exposes only
   assert.ok(failed.messages.includes('tawk-ready'), 'Metadata failure must not destroy the authenticated chat');
 });
 
-test('patient values and handoff text cannot escape the generated inline script', () => {
+test('patient ID cannot escape the generated inline script', () => {
   const injected = '</script><script>window.untrusted = true</script> & "quoted"';
-  const page = authenticatedPage({ name: injected, summary: injected });
+  const page = authenticatedPage({ patientId: injected });
   page.api.onChatMaximized();
   assert.equal(page.logins[0].data.name, injected);
-  assert.equal(page.attributes[0]['conversation-summary'], injected);
+  assert.equal(page.attributes[0]['patient-id'], injected);
   assert.equal((page.html.match(/<script\b/gi) || []).length, 1);
   assert.ok(page.html.includes('\\u003c/script>'));
   assert.equal(page.messages.some(message => message.includes(injected)), false);
+});
+
+test('support login retains signed account isolation without name, email, booking details or chat transcript', () => {
+  const page = authenticatedPage({ name: 'Private Name', email: 'private@example.test', summary: 'Private appointment APT-SECRET' });
+  page.api.onChatMaximized();
+  assert.deepEqual(page.logins[0].data, { hash: page.identity.hash, userId: page.identity.userId, name: 'PAT-TEST-001' });
+  assert.deepEqual(page.attributes, [{ 'patient-id': 'PAT-TEST-001' }]);
+  assert.doesNotMatch(page.html, /Private Name|private@example.test|APT-SECRET|conversation-summary/);
+  const fallback = authenticatedPage({ patientId: '  ' });
+  fallback.api.onChatMaximized();
+  assert.equal(fallback.logins[0].data.name, fallback.identity.userId);
+  assert.deepEqual(fallback.attributes, [{ 'patient-id': fallback.identity.userId }]);
 });

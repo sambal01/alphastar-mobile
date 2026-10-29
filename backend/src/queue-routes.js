@@ -140,16 +140,17 @@ function destinationKey(root, entry) {
 }
 
 function assertDestinationAvailable(root, entry, requestedStatus) {
-  const nextStatus = normalizeStatus(requestedStatus);
+  const nextStatus = requestedStatus === 'proceed_to_floor' ? 'called' : normalizeStatus(requestedStatus);
   const currentStatus = normalizeStatus(entry.status);
-  // A patient can wait, but cannot be called into or start in a room that is
-  // already serving another patient. Existing serving rows remain valid.
+  // Calling reserves this destination until service ends or the ticket is
+  // released. Different rooms/floors can continue independently.
   if (!['called', 'serving'].includes(nextStatus) || currentStatus === 'serving') return;
 
   const key = destinationKey(root, entry);
   if (!key) return;
   const occupied = Object.entries(root.queueEntries || {}).find(([id, other]) => {
-    if (id === entry.id || !other || other.deletedAt || normalizeStatus(other.status) !== 'serving') return false;
+    if (other === entry || id === entry.id || !other || other.deleted || other.deletedAt) return false;
+    if (!['called', 'serving'].includes(normalizeStatus(other.status)) && !(normalizeStatus(other.status) === 'waiting' && other.journeyStatus === 'proceed_to_floor')) return false;
     return destinationKey(root, other) === key;
   });
   if (!occupied) return;

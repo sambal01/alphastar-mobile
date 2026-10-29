@@ -79,6 +79,24 @@ function runtime() {
   return { context, requests, refreshes, alerts, errors };
 }
 
+test('booking link opens the active Schedule and Back returns to Book Appointment, including rescheduling', () => {
+  const r = runtime(), draft = structuredClone(r.context.appointmentForm);
+  r.context.screen = 'appointments'; r.context.openScreen('schedule');
+  assert.equal(r.context.previousScreenRef.current, 'appointments');
+  assert.equal(r.context.scheduleHistoryOpen, false);
+  r.context.closeSchedule(); assert.equal(r.context.screen, 'appointments');
+  r.context.openScreen('schedule'); r.context.beginReschedule(pendingAppointment);
+  assert.equal(r.context.screen, 'reschedule');
+  r.context.closeReschedule(); assert.equal(r.context.screen, 'schedule');
+  assert.equal(r.context.previousScreenRef.current, 'appointments');
+  r.context.setScheduleHistoryOpen(true); r.context.closeSchedule();
+  assert.equal(r.context.screen, 'schedule'); assert.equal(r.context.scheduleHistoryOpen, false);
+  r.context.closeSchedule(); assert.equal(r.context.screen, 'appointments');
+  assert.deepEqual(r.context.appointmentForm, draft);
+  r.context.openScreen('profile'); r.context.openScreen('schedule'); r.context.closeSchedule();
+  assert.equal(r.context.screen, 'profile', 'A direct Profile visit cannot inherit the booking return path');
+});
+
 test('reschedule opens separately and Back returns to Profile without changing the booking draft', () => {
   const r = runtime();
   const draft = structuredClone(r.context.appointmentForm);
@@ -349,13 +367,18 @@ function componentRuntime(dimensions = { height: 800, fontScale: 1 }) {
   };
 }
 
-test('the reschedule form requires a valid slot and resets its selection when the date changes', () => {
+test('the reschedule form requires an available date and slot and resets its selection when the date changes', () => {
   const r = componentRuntime();
   let tree = r.render();
   assert.equal(tree.picker.props.value, '2026-10-05');
   assert.equal(tree.slots.props.selected, '');
   assert.equal(tree.submit.props.disabled, true);
   assert.equal(tree.picker.props.initiallyExpanded, false);
+  assert.equal(tree.slots.props.dateAvailable, false);
+  assert.match(tree.text, /Choose an available date/);
+  tree.picker.props.onValidity(true);
+  tree = r.render();
+  assert.equal(tree.slots.props.dateAvailable, true);
   assert.match(tree.text, /Select an available time to continue/);
   assert.doesNotMatch(tree.text, /New requested schedule/);
 
@@ -376,6 +399,10 @@ test('the reschedule form requires a valid slot and resets its selection when th
   assert.equal(tree.slots.props.selected, '');
   assert.equal(tree.submit.props.disabled, true);
   assert.doesNotMatch(tree.text, /New requested schedule|10:30 AM/);
+  assert.equal(tree.slots.props.dateAvailable, false);
+  assert.match(tree.text, /Choose an available date/);
+  tree.picker.props.onValidity(true);
+  tree = r.render();
   assert.match(tree.text, /Select an available time to continue/);
   tree.slots.props.onSelect('11:00');
   assert.equal(r.render().submit.props.disabled, true, 'A new date must revalidate the time');
@@ -392,8 +419,10 @@ test('the reschedule form requires a valid slot and resets its selection when th
 test('reschedule step numbers, calendar and current time have no badge backgrounds and the intro is removed', () => {
   const tree = componentRuntime().render();
   assert.doesNotMatch(tree.text, /Find a date and time that works better for you/);
+  assert.doesNotMatch(tree.text, /Philippine time|Up to 3 home-service|One patient per time slot|Maximum three patients per day/);
   assert.match(tree.text, /Choose a date/);
-  assert.match(tree.text, /Choose a time/);
+  assert.match(tree.text, /Home-service time/);
+  assert.match(tree.text, /Home-service appointment/);
   for (const label of ['1', '2']) {
     const number = tree.nodes.find(node => node.type === 'Text' && node.props.children === label);
     assert.ok(number, 'Step number remains readable');
@@ -426,6 +455,7 @@ test('the reschedule form suppresses repeated submissions until the current requ
     return new Promise(resolve => { finish = resolve; });
   };
   let tree = r.render();
+  tree.picker.props.onValidity(true);
   tree.slots.props.onSelect('10:30');
   tree.slots.props.onValidity(true);
   tree = r.render();
@@ -443,4 +473,29 @@ test('the reschedule form suppresses repeated submissions until the current requ
   assert.equal(calls.length, 2);
   finish();
   await retry;
+});
+
+test('a full or unchecked date blocks stale time selections and confirmations while excluding the current appointment', async () => {
+  const r = componentRuntime();
+  let calls = 0;
+  r.props.onSubmit = async () => { calls++; };
+  let tree = r.render();
+  assert.equal(tree.picker.props.excludedId, 'record-1');
+  assert.equal(tree.slots.props.excludedId, 'record-1');
+  tree.slots.props.onSelect('10:30');
+  tree.slots.props.onValidity(true);
+  tree = r.render();
+  assert.equal(tree.submit.props.disabled, true, 'A stale available time cannot bypass the date check');
+  tree.picker.props.onValidity(true);
+  tree = r.render();
+  assert.equal(tree.submit.props.disabled, false);
+  tree.submit.props.onPress();
+  assert.equal(r.render().nodes.find(node => node.type === 'RescheduleConfirmation').props.visible, true);
+  tree.picker.props.onValidity(false);
+  tree = r.render();
+  assert.equal(tree.submit.props.disabled, true, 'A full-day refresh immediately blocks submission');
+  assert.equal(tree.slots.props.dateAvailable, false);
+  assert.doesNotMatch(tree.text, /New requested schedule/);
+  await tree.nodes.find(node => node.type === 'RescheduleConfirmation').props.onConfirm();
+  assert.equal(calls, 0, 'An open confirmation cannot send a request after the date becomes unavailable');
 });

@@ -13,7 +13,10 @@ test("staff home cancellation saves one private canonical notification, timestam
   booking.updateBooking(root,"canonical",{status:"cancelled",reason:"Synthetic availability change"},staff,now+100,"decision");
   assert.deepEqual(root.notifications[notice.id],before);assert.deepEqual(root.notifications.unrelated,prior);assert.equal(root.appointments.canonical.cancelledAt,new Date(now).toISOString());
 });
-test("rejected owner mutations and patient self-cancellation cannot fabricate a staff cancellation notice",()=>{
+test("rejected owners cannot notify anyone; patient self-cancellation creates only a staff-facing alert",()=>{
   const root=seed();assert.throws(()=>booking.updateBooking(root,"canonical",{}, {uid:"another-patient",isStaff:false},now,"cancel"));assert.equal(Object.keys(root.notifications).length,1);
-  booking.updateBooking(root,"canonical",{reason:"Patient changed plan"},{uid:"synthetic-patient",isStaff:false},now,"cancel");assert.equal(Object.keys(root.notifications).length,1);
+  booking.updateBooking(root,"canonical",{reason:"Patient changed plan"},{uid:"synthetic-patient",isStaff:false},now,"cancel");
+  const notices=Object.values(root.notifications).filter(row=>row.type==="appointment_cancelled");
+  assert.equal(notices.length,1);assert.equal(notices[0].userId,"desktop-staff");assert.equal(notices[0].referenceId,"canonical");
+  assert.match(notices[0].title,/Patient cancelled/);assert.ok(!notices.some(row=>row.userId==="synthetic-patient"));
 });

@@ -6,7 +6,7 @@ const { once } = require("node:events");
 const { registerBookingRoutes } = require("../../src/scheduling-routes");
 const DAY = "2027-02-10";
 const NOW = Date.parse(DAY + "T06:00:00+08:00");
-async function startBookingHttpFixture() {
+async function startBookingHttpFixture(options = {}) {
   let root = {
     users: Object.fromEntries(["admin", "staff", ...Array.from({ length: 10 }, (_, index) => "p" + index)].map(uid => [uid, { role: uid === "admin" ? "admin" : uid === "staff" ? "staff" : "patient" }])),
     services: { vaccination_services: { service_name: "Vaccination Services", status: "active" } }, appointments: {},
@@ -36,8 +36,8 @@ async function startBookingHttpFixture() {
     }
     next();
   });
-  registerBookingRoutes(app, {
-    getFirebaseApp: () => ({}), getDatabase: () => database, now: () => NOW,
+  const workers = registerBookingRoutes(app, {
+    getFirebaseApp: () => ({}), getDatabase: () => database, now: options.now || (() => NOW), dispatchPush: false,
     getAuth: () => ({ verifyIdToken: async uid => {
       const user = root.users[uid]; if (!user) throw Error("Synthetic token invalid");
       return { uid, role: user.role, email: uid + "@example.invalid" };
@@ -46,7 +46,7 @@ async function startBookingHttpFixture() {
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
   const origin = "http://127.0.0.1:" + server.address().port;
   return {
-    base: origin + "/api", traffic, setFault: value => { fault = value; }, read: () => structuredClone(root),
+    base: origin + "/api", traffic, database, workers, setFault: value => { fault = value; }, read: () => structuredClone(root),
     async close() { server.closeAllConnections(); await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
     fetch(url, options) {
       if (new URL(url).origin !== origin) throw Error("Test blocked a non-local request");

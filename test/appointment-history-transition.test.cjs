@@ -190,7 +190,7 @@ test('both fixed appointment headers have the Security Settings divider and keep
     const result = vm.runInNewContext(ts.transpileModule(`(${header.getText(ast)});`, {
       compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
     }).outputText, {
-      React, styles, screen: 'schedule', session, scheduleHistoryOpen: historyOpen, scheduleReturnsToNotifications: false,
+      React, styles, screen: 'schedule', session, scheduleHistoryOpen: historyOpen, scheduleReturnsToNotifications: false, scheduleReturnsToBooking: false,
       loading: false, View: 'View', Pressable: 'Button', Text: 'Text', AppIcon: 'Icon', closeSchedule: () => calls.push('back'),
     });
     const style = flatten(result.props.style);

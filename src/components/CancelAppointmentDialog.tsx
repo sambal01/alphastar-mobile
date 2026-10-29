@@ -6,7 +6,7 @@ import { popup } from "../theme/popup";
 import { typography } from "../theme/typography";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 
-const reasons = ["Schedule conflict", "Not feeling well", "Booked by mistake", "Changed my mind", "Other — please specify"];
+const reasons = ["Schedule conflict", "Not feeling well", "Booked by mistake", "Changed my mind", "Other"];
 
 export default function CancelAppointmentDialog({ onClose, onConfirm }: {
   onClose: () => void;
@@ -41,8 +41,8 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
         <ScrollView ref={formKeyboard.scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           onFocus={formKeyboard.onFocus} onBlur={formKeyboard.onBlur} onLayout={formKeyboard.keepFocusedVisible}
           onContentSizeChange={formKeyboard.keepFocusedVisible} onScroll={formKeyboard.onScroll} scrollEventThrottle={16}>
-          <Text accessibilityRole="header" style={styles.title}>Cancel Appointment</Text>
-          <Text style={styles.question}>Why are you cancelling your appointment?</Text>
+          <Text accessibilityRole="header" style={styles.title}>Cancel appointment?</Text>
+          <Text style={styles.question}>Reason</Text>
           {reasons.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: selected === option, disabled: busy }} disabled={busy} onPress={() => setSelected(option)} style={[styles.option, selected === option && styles.selected]}>
             <View style={[styles.radio, selected === option && styles.checked]} />
             <Text style={styles.optionText}>{option}</Text>
@@ -51,8 +51,8 @@ export default function CancelAppointmentDialog({ onClose, onConfirm }: {
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         </ScrollView>
         <View style={popup.actions}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} style={[popup.button, popup.secondary, busy && styles.disabled]}><Text style={[popup.buttonText, popup.secondaryText]}>Keep appointment</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy || !reason} onPress={submit} style={[popup.button, popup.primary, (busy || !reason) && styles.disabled]}><Text style={[popup.buttonText, popup.primaryText]}>{busy ? "Cancelling…" : "Cancel appointment"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Keep appointment" disabled={busy} onPress={onClose} style={[popup.button, popup.secondary, busy && styles.disabled]}><Text style={[popup.buttonText, popup.secondaryText]}>Keep</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel appointment" disabled={busy || !reason} onPress={submit} style={[popup.button, popup.primary, (busy || !reason) && styles.disabled]}><Text style={[popup.buttonText, popup.primaryText]}>{busy ? "Cancelling…" : "Cancel"}</Text></Pressable>
         </View>
       </View>
     </KeyboardAvoidingView>

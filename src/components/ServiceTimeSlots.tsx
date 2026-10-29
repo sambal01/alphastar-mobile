@@ -16,10 +16,11 @@ type Props = {
   onValidity: (valid: boolean) => void;
   variant?: "default" | "reschedule";
   excludedId?: string;
+  dateAvailable?: boolean;
 };
 const colors = { available: "#effbf5", selected: "#0f8f82", full: "#d9dfe0", unavailable: "#d9dfe0" };
 
-export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity, variant = "default", excludedId = "" }: Props) {
+export default function ServiceTimeSlots({ session, service, date, selected, refreshKey, onSelect, onValidity, variant = "default", excludedId = "", dateAvailable = true }: Props) {
   const { fontScale } = useWindowDimensions();
   const readable = variant === "reschedule";
   const [loadedSchedule, setLoadedSchedule] = useState<{ owner: string; excludedId: string; value: BookingSchedule } | null>(null);
@@ -76,7 +77,7 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
 
   const current = schedule?.date === date && schedule?.serviceName.toLowerCase() === service.toLowerCase();
   const slots = current ? schedule.slots.filter(slot => !slot.isBreak) : [];
-  const selectionValid = !loading && !error && slots.some(slot => slot.startTime === selected && slotState(slot, date, now) === "available");
+  const selectionValid = dateAvailable && !loading && !error && slots.some(slot => slot.startTime === selected && slotState(slot, date, now) === "available");
   useEffect(() => {
     callbacks.current.onValidity(selectionValid);
     if (selected && !selectionValid && !loading) callbacks.current.onSelect("");
@@ -86,8 +87,6 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
   const buttonWidth = width > 0 ? (width - 8 * (columns - 1)) / columns : columns === 1 ? "100%" : "48%";
   return (
     <View>
-      <Text style={styles.availabilityHint}>One patient per time slot. Booked times are gray.</Text>
-      <Text style={styles.availabilityHint}>Maximum three patients per day across all home services. A full day is unavailable; choose another date.</Text>
       {!readable && <View style={styles.legend}>
         {([["available", "Available"], ["selected", "Selected"], ["full", "Full"], ["unavailable", "Unavailable/Expired"]] as const).map(([key, label]) => (
           <View key={key} style={styles.legendItem}><View style={[styles.dot, { backgroundColor: colors[key] }]} /><Text style={styles.legendText}>{label}</Text></View>
@@ -96,9 +95,11 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
       {loading && <ActivityIndicator style={styles.loading} color={colors.selected} accessibilityLabel="Loading service times" />}
       {!!error && <View style={styles.notice}><Text style={styles.noticeText}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={styles.retry}><Text style={typography.button}>Refresh times</Text></Pressable></View>}
       {!loading && !error && slots.length === 0 && <Text style={styles.noticeText}>No appointment times are scheduled for this service and date.</Text>}
+      {!loading && !error && current && (Number(schedule.dailyBookedCount) >= 3 || slots.length === 3 && slots.every(slot => slot.bookedCount >= 1)) && <Text accessibilityLiveRegion="polite" style={styles.noticeText}>Fully Booked</Text>}
       <View style={styles.grid} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
         {slots.map(slot => {
-          const status = loading || error ? "unavailable" : slotState(slot, date, now);
+          const slotStatus = slotState(slot, date, now);
+          const status = loading || error || !dateAvailable && slotStatus === "available" ? "unavailable" : slotStatus;
           const active = status === "available" && selected === slot.startTime;
           const label = `${slotTimeLabel(slot.startTime)} to ${slotTimeLabel(slot.endTime)}`;
           return <Pressable key={slot.id} disabled={status !== "available"}
@@ -119,7 +120,6 @@ export default function ServiceTimeSlots({ session, service, date, selected, ref
   );
 }
 const styles = StyleSheet.create({
-  availabilityHint: { ...typography.bodySmall, color: "#526964", marginBottom: 12 },
   legend: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
   legendText: {

@@ -62,6 +62,7 @@ async function fixture(overrides = {}) {
     if (name === '../lib/useKeyboardFormScroll') return { useKeyboardFormScroll: () => ({ scrollRef: { current: null }, bottomInset: overrides.keyboardInset || 0 }) };
     if (name === '../theme/layout') return { cardSurface: {}, colors, headerDividerShadow };
     if (name === '../theme/typography') return { typography };
+    if (name === '../theme/popup') return require('./helpers/popup-theme.cjs');
     if (name.endsWith('.png')) return 'logo';
     throw new Error(name);
   } });
@@ -203,9 +204,9 @@ test('current PIN → new PIN → matching confirmation changes account and cach
   await f.enter('654322'); assert.match(f.text(), /PINs do not match/); assert.equal(f.calls.length, 1);
   await f.enter('654321');
   assert.deepEqual(f.calls, [['check', '012345'], ['change', '654321', 'grant'], ['cache', 'patient', '654321']]);
-  assert.match(f.text(), /Congratulations/); assert.match(f.text(), /Your PIN was successfully changed/);
+  assert.match(f.text(), /PIN updated/); assert.doesNotMatch(f.text(), /Congratulations|Your PIN was successfully changed/);
   assert.doesNotMatch(f.text(), /012345|654321|grant/);
-  await f.tap('Continue'); assert.match(f.text(), /Change password/); await f.close();
+  await f.tap('Done'); assert.match(f.text(), /Change password/); await f.close();
 });
 
 test('wrong current PIN never advances and security PIN has no Forgot PIN link', async () => {
@@ -232,7 +233,7 @@ test('failed change retains confirmation for retry but cannot report success or 
 test('device cache failure does not misreport an already-successful account change', async () => {
   const f = await fixture({ local: { async set() { throw new Error('Keystore unavailable'); } } });
   await f.tap('Change PIN'); await f.enter('012345'); await f.enter('654321'); await f.enter('654321');
-  assert.match(f.text(), /Your PIN was successfully changed/); assert.match(f.text(), /Your account PIN is saved/); await f.close();
+  assert.match(f.text(), /PIN updated/); assert.match(f.text(), /Your account PIN is saved/); await f.close();
 });
 
 test('rapid taps cannot start duplicate PIN checks and Back is blocked during the pending check', async () => {
@@ -279,9 +280,9 @@ test('email password fields are masked and success waits for token persistence',
   let pending; await act(() => { pending = f.button('Verify OTP and change password').props.onPress(); });
   assert.doesNotMatch(f.text(), /Congratulations/);
   await act(async () => { resolve(); await pending; });
-  assert.match(f.text(), /Your password was successfully changed/);
+  assert.match(f.text(), /Password updated/);
   assert.doesNotMatch(f.text(), /OldPassword1!|NewPassword1!/);
-  await f.tap('Continue'); assert.match(f.text(), /Change password/); assert.equal(f.calls.some(call => call[0] === 'back'), false); await f.close();
+  await f.tap('Done'); assert.match(f.text(), /Change password/); assert.equal(f.calls.some(call => call[0] === 'back'), false); await f.close();
 });
 
 test('all Change password fields use Login immediate masking; only the matching eye reveals text', async () => {
@@ -399,15 +400,14 @@ test('Change password omits the instruction and brings the three labeled fields 
   }
 });
 
-test('removing the password form logo does not remove the branded success popup or change Continue navigation', async () => {
+test('password success uses a title-only shared popup and Done returns to the security menu', async () => {
   const f = await fixture(); await f.tap('Change password');
   await f.type('Current password', 'OldPassword1!'); await f.type('New password', 'NewPassword1!');
   await f.type('Confirm new password', 'NewPassword1!'); await f.tap('Send OTP');
   await f.type('6-digit password verification code', '123456'); await f.tap('Verify OTP and change password');
-  assert.match(f.text(), /Your password was successfully changed/);
-  const logo = f.tree.root.findByType('Image');
-  assert.equal(logo.props.accessibilityLabel, 'AlphaStar logo'); assert.equal(logo.props.resizeMode, 'contain');
-  await f.tap('Continue'); assert.ok(f.button('Change PIN')); assert.ok(f.button('Change password'));
+  assert.match(f.text(), /Password updated/); assert.doesNotMatch(f.text(), /Your password was successfully changed/);
+  assert.equal(f.tree.root.findAllByType('Image').length, 0);
+  await f.tap('Done'); assert.ok(f.button('Change PIN')); assert.ok(f.button('Change password'));
   assert.equal(f.tree.root.findAllByType('Image').length, 0); assert.equal(f.calls.some(call => call[0] === 'back'), false);
   await f.close();
 });
@@ -481,7 +481,7 @@ test('repeated send/verify taps cannot start parallel security operations', asyn
   await act(async () => { send(); send(); }); await f.back(); assert.deepEqual(f.calls, [['send']]);
   await act(async () => finishSend({ challengeToken: 'challenge', maskedEmail: 'p***@example.test', expiresIn: 300, resendAfterSeconds: 30 }));
   await f.type('6-digit password verification code', '123456'); await f.tap('Verify OTP and change password'); await f.tap('Verify OTP and change password'); await f.back();
-  assert.deepEqual(f.calls, [['send'], ['password']]); await act(async () => finishChange()); assert.match(f.text(), /successfully changed/); await f.close();
+  assert.deepEqual(f.calls, [['send'], ['password']]); await act(async () => finishChange()); assert.match(f.text(), /Password updated/); await f.close();
 });
 
 test('leaving while email is sending cannot revive an unmounted security screen', async () => {

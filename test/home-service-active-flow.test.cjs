@@ -8,7 +8,7 @@ test('mobile blocks all active statuses until a terminal outcome and ignores del
   for(const status of ['completed','cancelled','expired','no_show','rejected','done'])assert.equal(active([{id:'synthetic',status}]),false,status);
   assert.equal(active([{id:'synthetic',status:'pending',deleted:true}]),false);assert.equal(active([{id:'synthetic',status:'approved',deletedAt:'2026-10-25'}]),false);
 });
-test('reschedule popup has the logout-style centered mint card and No/Yes actions; busy back cannot dismiss it',()=>{
+test('reschedule popup has the centered mint card, schedule and clear Back/Send actions without extra prose',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../src/components/RescheduleConfirmation.tsx'),'utf8'),module={exports:{}};
   const mocks={react:React,'react-native':Object.fromEntries(['Modal','Pressable','Text','View'].map(name=>[name,name]).concat([['StyleSheet',{create:value=>value}]])),'../theme/typography':{typography:{section:{},bodySmall:{},buttonSmall:{}}}};
   mocks['../theme/popup']=require('./helpers/popup-theme.cjs');mocks['./PatientPrivacyBoundary']={PatientModal:'Modal'};
@@ -19,6 +19,8 @@ test('reschedule popup has the logout-style centered mint card and No/Yes action
     const modal=module.exports.default({visible:true,service:'Synthetic Long Home Service',schedule:'Synthetic date/time',busy,onCancel:()=>cancelled++,onConfirm:()=>confirmed++});
     assert.equal(modal.props.animationType,'fade');assert.equal(modal.props.transparent,true);
     const buttons=nodes(modal).filter(node=>node.type==='Pressable');assert.equal(buttons.length,2);assert.ok(buttons.every(node=>node.props.disabled===busy));
+    const text=nodes(modal).filter(node=>node.type==='Text').map(node=>node.props.children);
+    assert.deepEqual(text,['Request reschedule?','Synthetic Long Home Service','Synthetic date/time','Back',busy?'Sending...':'Send']);
     modal.props.onRequestClose();assert.equal(cancelled,1);
     const card=nodes(modal).find(node=>node.props?.accessibilityViewIsModal);assert.equal(card.props.style.backgroundColor,'rgba(246,255,252,0.97)');
   }

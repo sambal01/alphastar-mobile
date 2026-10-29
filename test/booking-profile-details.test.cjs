@@ -82,7 +82,7 @@ async function fixture(width = 360, bottomInset = 0) {
     async open() {
       await act(() => f.next().props.onPress());
       assert.equal(f.prompt().props.visible, true);
-      const go = f.prompt().findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => text.props.children === 'Go to Profile details'));
+      const go = f.prompt().findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => text.props.children === 'Edit address'));
       await act(() => go.props.onPress());
       assert.equal(f.prompt().props.visible, false); assert.equal(f.modal().props.visible, true);
     },

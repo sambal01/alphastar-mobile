@@ -18,6 +18,13 @@ test('account changes and host disposal discard previous prompts; long errors sc
  await f.show();await act(()=>f.tree.root.findByType('Modal').props.onRequestClose());assert.equal(f.tree.toJSON(),null);await f.close();
  alerts.Alert.alert('Old callback','No listener');const next=await fixture();assert.equal(next.tree.toJSON(),null);await next.close();
 });
+test('title-only alerts have no empty explanatory text, while errors and patient updates retain their message',async()=>{
+ const f=await fixture();await act(()=>alerts.Alert.alert('Changes saved'));
+ assert.deepEqual(f.tree.root.findAllByType('Text').map(node=>node.props.children),['Changes saved','OK']);
+ await act(()=>f.tree.root.findByType('Button').props.onPress());
+ await f.show();assert.ok(f.tree.root.findAllByType('Text').some(node=>node.props.children==='Synthetic message'));
+ await f.close();
+});
 test('app-owned dialogs share the logout theme and reschedule never bypasses the privacy boundary',()=>{
  const app=fs.readFileSync('src/App.tsx','utf8');assert.doesNotMatch(app,/\n\s+Alert,\n/);assert.match(app,/import \{ Alert \} from "\.\/lib\/patientAlerts"/);assert.equal((app.match(/<PatientAlertHost /g)||[]).length,4);
  for(const file of ['src/components/CancelAppointmentDialog.tsx','src/components/RescheduleConfirmation.tsx','src/components/PatientPinScreen.tsx']){const source=fs.readFileSync(file,'utf8');assert.match(source,/theme\/popup/);assert.match(source,/PatientModal as Modal/);}

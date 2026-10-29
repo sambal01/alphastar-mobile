@@ -210,6 +210,10 @@ export type PatientProfile = {
 };
 
 export type Appointment = {
+  homeServiceAddress?: string;
+  onTheWayAt?: string;
+  staffUpdate?: string;
+  staffUpdatedAt?: string;
   deletedAt?: string;
   deleted?: boolean;
   appointmentId?: string;

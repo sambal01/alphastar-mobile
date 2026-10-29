@@ -44,6 +44,14 @@ test('welcome wording matches the website, with generic Patient/Pasyente and no 
   }
 });
 
+test('schedule message and reference can be selected and copied without a send action', () => {
+  const message = { id: 'schedule-draft', role: 'assistant', text: 'Prepared message — not sent\nReference ID: APT-TEST', createdAt: 1, feedbackEligible: false };
+  const f = bubble(message);
+  assert.ok(f.nodes.some(node => node.type === 'Text' && node.props.children === message.text && node.props.selectable === true));
+  assert.equal(f.actions.length, 0);
+  assert.equal(presentation.assistantActionLabel('Prepare schedule message', 'tagalog'), 'Ihanda ang mensahe tungkol sa schedule');
+});
+
 test('relative timestamps update through minute, hour and day boundaries without altering the sent time', () => {
   const sentAt = new Date(2026, 9, 12, 12, 13).getTime();
   const samples = [[0, 'Just now'], [59999, 'Just now'], [60000, '1 minute ago'], [120000, '2 minutes ago'], [3600000, '1 hour ago'], [7200000, '2 hours ago'], [86400000, '1 day ago'], [172800000, '2 days ago']];

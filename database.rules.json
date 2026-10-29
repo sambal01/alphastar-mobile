@@ -2,6 +2,9 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "patientPushDevices": { ".read": false, ".write": false },
+    "pushOutbox": { ".read": false, ".write": false },
+    "appointmentReminderReceipts": { ".read": false, ".write": false },
     "patientAuthenticator": { ".read": false, ".write": false },
     "staffAccountPins": { ".read": false, ".write": false },
     "patientAccountPins": {

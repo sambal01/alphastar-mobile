@@ -61,7 +61,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
   const destinationStatuses = ["confirmed", "scheduled", "approved", "checked_in", "in_progress", "in_service", "in_consultation", "serving"];
   const schedulePriority = (appointment: Appointment) => {
     const status = normalizedStatus(appointment);
-    if (["checked_in", "in_progress", "in_service", "in_consultation", "serving"].includes(status)) return 0;
+    if (["on_the_way", "checked_in", "in_progress", "in_service", "in_consultation", "serving"].includes(status)) return 0;
     if (["scheduled", "confirmed", "approved"].includes(status)) return 1;
     return 2;
   };
@@ -117,11 +117,16 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
       timeZone: "Asia/Manila", month: "long", day: "numeric", year: "numeric",
     }) : "To be confirmed";
   };
-  const appointmentTime = (value?: string) => {
+  const appointmentTime = (value?: string, endTime?: string) => {
     const date = new Date(value || "");
-    return Number.isFinite(date.getTime()) ? date.toLocaleTimeString("en-PH", {
+    if (!Number.isFinite(date.getTime())) return "To be confirmed";
+    const start = date.toLocaleTimeString("en-PH", {
       timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit",
-    }) : "To be confirmed";
+    });
+    if (!endTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)) return start;
+    const day = new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+    const end = new Date(`${day}T${endTime}:00+08:00`).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
+    return `${start} – ${end}`;
   };
   const query = searchQuery.trim().toLocaleLowerCase();
   const matchesSearch = (appointment: Appointment) => !query || [
@@ -130,7 +135,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
     normalizedStatus(appointment),
     appointment.scheduledAt,
     appointmentDate(appointment.scheduledAt),
-    appointmentTime(appointment.scheduledAt),
+    appointmentTime(appointment.scheduledAt, appointment.endTime),
     appointment.appointmentNumber,
     appointment.ref,
     appointment.referenceId,
@@ -198,7 +203,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
           <View style={styles.historyDivider} />
           <Text style={styles.historyDateLabel}>APPOINTMENT DATE</Text>
           <Text style={styles.historyDate}>{appointmentDate(appointment.scheduledAt)}</Text>
-          <Text style={styles.historyTime}>{appointmentTime(appointment.scheduledAt)}</Text>
+          <Text style={styles.historyTime}>{appointmentTime(appointment.scheduledAt, appointment.endTime)}</Text>
           {!!reference && <View style={styles.historyMetaRow}><Text style={styles.metaLabel}>Reference</Text><Text style={styles.metaValue}>{reference}</Text></View>}
           {!!appointment.expiryReason && status === "expired" && <Text style={styles.historyReason}>{appointment.expiryReason}</Text>}
           {!!appointment.decisionReason && <Text style={styles.historyReason}>{appointment.decisionReason}</Text>}
@@ -243,7 +248,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
           <Text style={styles.scheduleLabel}>Appointment schedule</Text>
           <View style={styles.scheduleGrid}>
             <View style={styles.scheduleItem}><Text style={styles.scheduleKey}>Date</Text><Text style={styles.scheduleValue}>{appointmentDate(appointment.scheduledAt)}</Text></View>
-            <View style={styles.scheduleItem}><Text style={styles.scheduleKey}>Time</Text><Text style={styles.scheduleValue}>{appointmentTime(appointment.scheduledAt)}</Text></View>
+            <View style={styles.scheduleItem}><Text style={styles.scheduleKey}>Time</Text><Text style={styles.scheduleValue}>{appointmentTime(appointment.scheduledAt, appointment.endTime)}</Text></View>
           </View>
         </View>
         {!!appointment.createdAt && <Text style={styles.bookedAt}>Booked on {dateLabel(appointment.createdAt)}</Text>}
@@ -263,6 +268,8 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
         </View>}
         {!!appointment.requestedScheduledAt && status === "reschedule_requested" && <Text style={styles.detail}>Requested new time: {dateLabel(appointment.requestedScheduledAt)}</Text>}
         {!!appointment.decisionReason && <Text style={styles.detail}>{appointment.decisionReason}</Text>}
+        {status === "on_the_way" && <Text accessibilityLiveRegion="polite" style={styles.detail}>Our staff is on the way to your address. Please keep your phone available.</Text>}
+        {!!appointment.staffUpdate && <Text selectable accessibilityLiveRegion="polite" style={styles.detail}>Staff update: {appointment.staffUpdate}</Text>}
         {(canReschedule || canCancel) && <View style={styles.actions}>
           {canReschedule && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Reschedule ${appointment.serviceName || "appointment"}`} onPress={() => onReschedule(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.actionText}>Reschedule</Text></Pressable>}
           {canCancel && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Cancel ${appointment.serviceName || "appointment"}`} onPress={() => onCancel(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.cancelText}>Cancel</Text></Pressable>}

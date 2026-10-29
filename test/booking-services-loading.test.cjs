@@ -20,16 +20,16 @@ function evaluate(code, context) {
 }
 const declaration = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'Appointments');
 const stylesNode = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'styles');
-const styleNames = new Set(['bookingServicesScrollContent', 'bookingServicesStatus', 'bookingServicesStatusFill', 'bookingServicesStatusText']);
+const styleNames = new Set(['bookingServicesScrollContent', 'bookingServicesStatus', 'bookingServicesStatusFill', 'bookingServicesStatusText', 'bookingActiveContent', 'bookingActiveText', 'bookingActiveLink', 'bookingActiveLinkText', 'bookingActiveFooter', 'bookingNextButton', 'bookingInactiveNext', 'bookingInactiveNextText']);
 const styleNodes = stylesNode.initializer.arguments[0].properties.filter(node => styleNames.has(node.name?.getText(ast)));
 const styles = evaluate(`({${styleNodes.map(node => node.getText(ast)).join(',')}})`, { typography: { bodySmall: {} } });
 const flatten = value => Array.isArray(value) ? Object.assign({}, ...value.filter(Boolean)) : value;
 const activeServices = { services: [{ service_id: 'service', service_name: 'Fixture service', status: 'active' }] };
 
-async function fixture(width = 360) {
+async function fixture(width = 360, appointments = [], initialStep = 0) {
   const requests = [], changes = [], submissions = [], listeners = new Set(), intervals = new Set();
   let currentSession = { uid: 'fixture', idToken: 'fixture-token' };
-  let currentAppointments = [];
+  let currentAppointments = appointments;
   const context = {
     React, Error, useState: React.useState, useEffect: React.useEffect, useRef: React.useRef,
     useWindowDimensions: () => ({ width, fontScale: 1 }),
@@ -49,9 +49,9 @@ async function fixture(width = 360) {
   const activeGuard = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'hasPendingPatientAppointment');
   const Appointments = evaluate(`${activeGuard.getText(ast)}; ${declaration.getText(ast)}; Appointments`, context);
   const props = () => ({
-    session: currentSession, busy: false, appointments: currentAppointments, profile: {},
+    session: currentSession, busy: false, appointments: currentAppointments, initialStep, profile: {},
     form: { date: '2026-10-20', time: '', notes: 'Existing draft', serviceName: '', serviceIds: [] },
-    onChange: value => changes.push(value), onSaveProfile() {}, onSubmit: () => submissions.push('submit'),
+    onChange: value => changes.push(value), onSaveProfile() {}, onSubmit: () => submissions.push('submit'), onViewSchedule: () => submissions.push('view-schedule'),
   });
   let tree;
   await act(() => { tree = create(React.createElement(Appointments, props())); });
@@ -179,15 +179,40 @@ test('leaving the form clears foreground and retry subscriptions without changin
   assert.deepEqual(f.changes, []); assert.deepEqual(f.submissions, []);
 });
 
-test('an existing pending or approved appointment replaces the booking wizard; terminal records restore it',async()=>{
+test('an active appointment keeps the booking title and steps but hides offers and disables Next; terminal records restore booking',async()=>{
   const f=await fixture();await f.resolve(0);
-  for(const status of ['pending','reschedule_requested','approved','scheduled','in_progress']){
+  for(const status of ['pending','reschedule_requested','approved','confirmed','scheduled','on_the_way','in_progress']){
     await f.setAppointments([{id:'synthetic',status}]);
-    assert.ok(f.text().includes('You already have an active appointment'));
+    assert.ok(f.text().includes('You already have an active home-service appointment.'));
+    assert.ok(f.text().includes('Alphastar Home Service'));
+    assert.ok(!f.text().includes('Fixture service'));
+    assert.ok(!f.text().includes('Select a service'));
     assert.equal(f.tree.root.findAllByType('PrimaryButton').length,0);
+    const steps = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel?.startsWith('Step '));
+    assert.equal(steps.length, 5); assert.ok(steps.every(node => node.props.disabled && node.props.accessibilityState.disabled));
+    const next = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'Next');
+    assert.equal(next.props.disabled, true); assert.equal(next.props.accessibilityState.disabled, true); assert.equal(next.props.onPress, undefined);
+    assert.equal(flatten(next.props.style).backgroundColor, '#e2e8e5');
+    assert.equal(f.spinners().length, 0); assert.equal(f.intervals.size, 0);
   }
   for(const status of ['completed','cancelled','expired']){
     await f.setAppointments([{id:'synthetic',status}]);assert.equal(f.tree.root.findAllByType('PrimaryButton').length,1);
   }
   assert.deepEqual(f.submissions,[]);await f.close();
+});
+
+test('active booking state fits the original card, skips catalog loading, and links only to Schedule', async () => {
+  for (const width of [316, 320, 390, 480, 768]) {
+    const f = await fixture(width, [{ id: 'synthetic', status: 'on_the_way' }], 4);
+    assert.equal(f.requests.length, 0); assert.equal(f.spinners().length, 0);
+    assert.equal(f.tree.root.findAllByType('PrimaryButton').length, 0);
+    const selected = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityState?.selected);
+    assert.equal(selected.length, 1); assert.equal(selected[0].props.accessibilityLabel, 'Step 1: Service');
+    const link = f.tree.root.findByProps({ accessibilityRole: 'link' });
+    assert.equal(flatten(link.props.style).minHeight, 44);
+    await act(() => link.props.onPress()); assert.deepEqual(f.submissions, ['view-schedule']);
+    assert.deepEqual(f.changes, []); assert.equal(styles.bookingActiveFooter.alignItems, 'flex-end');
+    assert.ok(styles.bookingNextButton.width < width - 64);
+    await f.close();
+  }
 });

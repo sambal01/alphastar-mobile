@@ -74,6 +74,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   let bookingOpens = 0;
   let bookingSubmissions = 0;
   let supportOpens = 0;
+  const supportArguments = [];
   let cursor = 0;
   let timerId = 0;
   let dirty = false;
@@ -129,12 +130,12 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   evaluate([
     'patientBookingServices', 'services', 'assistantQuickActions', 'assistantAboutActions', 'assistantAppActions', 'blankAssistantBookingDraft', 'assistantMessageId',
     'makeAssistantMessage', 'replyForLanguage', 'detectAssistantLanguage',
-    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'summarizeAppointmentForAssistant', 'buildTawkHistorySummary', 'Chat',
+    'isUrgentMedicalConcern', 'isMedicalAdviceRequest', 'summarizeAppointmentForAssistant', 'Chat',
   ].map(declaration).join('\n') + '\nglobalThis.Chat = Chat; globalThis.clinicServices = services;', context);
   const props = {
     appointments, chatHeight: 500, hasSubmittedSmpe, initialConversation,
     patientName: 'Test Patient', patientEmail: 'patient@example.test', patientPhone: '09123456789',
-    onBack() {}, onOpenHumanSupport() { supportOpens++; }, onRefreshAppointments: async () => {},
+    onBack() {}, onOpenHumanSupport(...args) { supportOpens++; supportArguments.push(args); }, onRefreshAppointments: async () => {},
     onOpenAppPage(page) { openedAppPages.push(page); },
     onOpenBooking() { bookingOpens++; },
     onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: (value, page) => { savedConversation = value; savedLegalPage = page; },
@@ -185,6 +186,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     bookingOpens: () => bookingOpens,
     bookingSubmissions: () => bookingSubmissions,
     supportOpens: () => supportOpens,
+    supportArguments,
     timers,
     intervals,
     appStateListeners,
@@ -314,7 +316,7 @@ test('Privacy saves and restores the conversation, draft and booking progress', 
   assert.equal(chat.render().find(node => node.type === 'TextInput').props.value, original.composerText);
   chat.setComposer('Updated question before opening Privacy');
   const saved = chat.snapshot();
-  assert.deepEqual(plain(saved), { ...original, composerText: 'Updated question before opening Privacy' });
+  assert.deepEqual(plain(saved), { ...original, composerText: 'Updated question before opening Privacy', pendingHandoffSummary: '' });
   chat.unmount();
 
   const resumed = chatHarness(saved);
@@ -672,10 +674,39 @@ test('authenticator follow-ups explain safe recovery, and pasted codes never ent
   assert.doesNotMatch(JSON.stringify(messages), /123456/);
   assert.match(messages.at(-2).text, /Private security code removed/);
   assert.match(messages.at(-1).text, /matching verification field/);
-  assert.doesNotMatch(evaluate(`${declaration('buildTawkHistorySummary')}\nbuildTawkHistorySummary(${JSON.stringify(messages)})`, { containsAssistantSecret: assistantModule.exports.containsAssistantSecret }), /123456/);
+  assert.doesNotMatch(source, /function buildTawkHistorySummary/);
   chat.send('I have chest pain and my code is 123456'); chat.runReplies();
   assert.match(chat.messages().at(-1).text, /emergency/i);
   assert.doesNotMatch(JSON.stringify(chat.messages()), /123456/);
+  chat.unmount();
+});
+
+test('My Schedule prepares a copyable message with its saved booking reference but never sends or changes a booking', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' }, {
+    appointments: [{ id: 'private-record-key', appointmentNumber: 'APT-TEST-123', serviceName: 'Home collection', status: 'pending', scheduledAt: '2099-10-21T01:00:00Z' }],
+  });
+  chat.action({ id: 'status', kind: 'quick', label: 'My Schedule' }); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /Reference ID: APT-TEST-123/);
+  assert.ok(chat.messages().at(-1).actions.some(action => action.id === 'prepare-schedule'));
+  chat.action({ id: 'prepare-schedule', kind: 'quick', label: 'Prepare schedule message' }); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /Prepared message — not sent/);
+  assert.match(chat.messages().at(-1).text, /Reference ID: APT-TEST-123/);
+  assert.match(chat.messages().at(-1).text, /Requested schedule:.*9:00 AM/);
+  assert.doesNotMatch(chat.messages().at(-1).text, /private-record-key|patient@example.test|09123456789/);
+  assert.equal(chat.bookingOpens(), 0); assert.equal(chat.bookingSubmissions(), 0); assert.equal(chat.supportOpens(), 0);
+  chat.send('Prepare a message about my appointment schedule'); chat.runReplies();
+  assert.match(chat.messages().at(-1).text, /Prepared message — not sent/);
+  chat.unmount();
+});
+
+test('Agent Support never receives the prepared message or a restored legacy handoff transcript', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english', pendingHandoffSummary: 'PRIVATE old transcript APT-SECRET' });
+  chat.action({ id: 'staff', kind: 'staff', label: 'Talk to Agent Support' }); chat.runReplies();
+  assert.equal(chat.supportOpens(), 0, 'Support still needs explicit confirmation');
+  chat.action({ id: 'connect-human', kind: 'quick', label: 'Connect to Agent Support' }); chat.runReplies(); chat.runReplies(260);
+  assert.equal(chat.supportOpens(), 1);
+  assert.deepEqual(chat.supportArguments, [[]], 'The app derives patient ID from the signed-in profile, not message contents');
+  assert.equal(chat.snapshot().pendingHandoffSummary, '', 'Old transcripts are not carried into new handoffs');
   chat.unmount();
 });
 

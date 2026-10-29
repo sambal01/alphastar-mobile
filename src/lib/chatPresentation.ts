@@ -23,6 +23,7 @@ export const assistantWelcomeCopy: AssistantLocalizedCopy = {
 const TAGALOG_LABELS: Record<string, string> = {
   "About Alphastar": "Tungkol sa Alphastar", "About the App": "Tungkol sa App",
   "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Agent Support": "Kausapin ang Support",
+  "Prepare schedule message": "Ihanda ang mensahe tungkol sa schedule",
   "Terms and Conditions": "Mga Tuntunin at Kundisyon", "View Terms and Conditions": "Basahin ang Terms and Conditions",
   "PIN and Authenticator Help": "Tulong sa PIN at Authenticator", "Forgot PIN": "Nakalimutang PIN",
   "Authenticator Setup and Sign-in": "Pag-setup at Sign-in sa Authenticator", "Lost Authenticator or Recovery Codes": "Nawalang Authenticator o Recovery Codes",
@@ -50,6 +51,7 @@ export function assistantActionLabel(label: string, language: ChatLanguage) {
 const TAGALOG_LITERALS: Record<string, string> = {
   "What would you like help with? Choose a topic below.": "Saan mo kailangan ng tulong? Pumili sa ibaba o i-type ang tanong mo.",
   "Would you like me to connect you with an Alphastar Clinic staff member?": "Gusto mo bang kumonekta sa clinic staff?",
+  "Would you like me to connect you with an Alphastar Clinic staff member? Only your patient ID is shared automatically. You choose what to type and send.": "Gusto mo bang kumonekta sa clinic staff? Patient ID lang ang awtomatikong ibabahagi. Ikaw ang pipili ng ita-type at ipapadala.",
   "No problem. We can continue here. What would you like help with?": "Sige, ituloy natin ang chat. Saan mo kailangan ng tulong?",
   "I've stopped this booking draft. Your existing appointments are unchanged.": "Itinigil ko ang draft na ito. Walang binago sa dati mong appointments.",
   "Please choose a valid date and time before confirming.": "Pumili muna ng tamang petsa at oras bago kumpirmahin.",
@@ -59,7 +61,7 @@ const TAGALOG_LITERALS: Record<string, string> = {
   "Please choose one of the listed laboratory services.": "Pumili ng isang serbisyo sa listahan.",
   "Please enter the date as YYYY-MM-DD, or type tomorrow.": "Ilagay ang petsa bilang YYYY-MM-DD, o i-type ang tomorrow.",
   "Please choose today or a future date.": "Piliin ang araw na ito o isang susunod na petsa.",
-  "Please choose one of the available one-hour time slots.": "Pumili ng isang available na oras sa listahan.",
+  "Please choose one of the available home-service time slots.": "Pumili ng isang available na oras sa listahan.",
   "Please confirm the request or choose Edit details.": "Kumpirmahin ang request o piliin ang Baguhin ang Detalye.",
   "Your appointment request has been submitted successfully. Please wait for confirmation from Alphastar Laboratory.": "Na-submit na ang request mo. Hintayin ang kumpirmasyon ng Alphastar Laboratory.",
   "You do not have an active appointment request yet.": "Wala ka pang aktibong appointment request.",

@@ -82,7 +82,7 @@ async function fixture({ store, disk = diskStorage(), savedProfile = original, i
     get tree() { return tree; }, get savedProfile() { return savedProfile; },
     set saveHandler(callback) { saveHandler = callback; },
     field: label => tree.root.findAllByType('Field').find(node => node.props.label === label),
-    popup: () => tree.root.findAllByType('Popup').find(node => node.findAllByType('Text').some(text => text.props.children === 'Unsaved changes')),
+    popup: () => tree.root.findAllByType('Popup').find(node => node.findAllByType('Text').some(text => text.props.children === 'Save draft before leaving?')),
     button: label => tree.root.findByProps({ accessibilityLabel: label }),
     async edit(label, value) { await act(async () => { f.field(label).props.onChangeText(value); await tick(); }); },
     async back() { await act(() => inline ? f.button('Back from Profile details').props.onPress() : backRequestRef.current()); },
@@ -121,7 +121,7 @@ test('changed details show the logout-style popup; Android Back keeps editing wi
     const f = await fixture({ inline }); await f.edit('Full name', 'Draft Patient'); await f.back();
     assert.ok(f.popup()); assert.equal(f.popup().props.animationType, 'fade'); assert.equal(f.popup().props.transparent, true);
     assert.deepEqual(f.backs, []); assert.equal(f.saves.length, 0); assert.equal(f.keyboard.at(-1), 'dismiss');
-    assert.match(JSON.stringify(f.popup().toJSON?.() || f.tree.toJSON()), /save your changes as a draft before leaving/);
+    assert.match(JSON.stringify(f.popup().toJSON?.() || f.tree.toJSON()), /Save draft before leaving\?/);
     await f.androidBack(); assert.equal(f.popup(), undefined); assert.equal(f.field('Full name').props.value, 'Draft Patient');
     await f.androidBack(); assert.ok(f.popup(), 'Hardware Back also guards unsaved edits');
     await f.close();
@@ -212,7 +212,7 @@ test('late location results cannot re-create a discarded profile draft', async (
 test('draft confirmation uses logout colors/card and fitting clickable buttons at phone and tablet sizes', async () => {
   for (const [width, height] of [[316, 568], [360, 800], [768, 1024]]) {
     const f = await fixture({ width, height }); await f.edit('Full name', 'Edited'); await f.back();
-    const popup = f.popup(); const title = popup.findByProps({ children: 'Unsaved changes' });
+    const popup = f.popup(); const title = popup.findByProps({ children: 'Save draft before leaving?' });
     assert.deepEqual(title.parent.props.style, f.styles.resetSuccessCard);
     assert.deepEqual(title.parent.parent.props.style, f.styles.resetSuccessBackdrop);
     const discard = f.button('Discard profile changes'), save = f.button('Save profile draft');

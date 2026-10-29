@@ -5,6 +5,7 @@ const journey = require("./service-journey");
 const { syncAppointmentQueue } = require("./queue-routes");
 const { isHomeServiceAppointment } = require("./appointment-mode");
 const { transactionWithLiveSnapshot } = require("./realtime-transaction");
+const { queuePush, registerDevice, createPushDispatcher } = require("./appointment-push");
 
 const DEFAULT_SERVICES = [
   "Check-Up Bata-Matanda", "Complete Laboratory", "Digital X-Ray", "ECG", "2D Echo",
@@ -314,6 +315,7 @@ function notifyApprovedDestination(root, appointment, destination, now) {
       : `Your ${appointment.serviceName || appointment.reason || "clinic"} appointment is approved. The clinic will send your destination before your visit.`,
     isRead: false, read: false, createdAt: timestamp, updatedAt: timestamp,
   };
+  if (isHomeServiceAppointment(appointment)) queuePush(root, root.notifications[id], Object.keys(root.appointments || {}).find(key => root.appointments[key] === appointment) || appointment.id, "approved", now);
 }
 
 function patientHasPendingAppointment(root, userId) {
@@ -356,7 +358,9 @@ function createBooking(root, input, actor, now) {
   const { slot, date, time } = assertBookable(root, serviceName, input.scheduledAt, now, "", homeService);
   const name = patientName(root, uid, input.patientName);
   const email = clean(root.users?.[uid]?.email || (actor.isStaff ? input.email : actor.email), 254);
-  const contact = clean(input.contactNumber || root.patientProfiles?.[uid]?.phone || "", 40);
+  const profile = root.patientProfiles?.[uid] || root.profiles?.[uid] || {};
+  const contact = clean(input.contactNumber || profile.contactNumber || profile.contactPhone || profile.mobileNumber || profile.phone || "", 40);
+  const homeAddress = clean(input.homeServiceAddress || profile.address || [profile.houseNumber, profile.street, profile.village, profile.barangay, profile.city, profile.province, profile.zipCode].filter(Boolean).join(", "), 1000);
   const timestamp = new Date(now).toISOString();
   const ref = `APT-${crypto.createHash("sha256").update(id).digest("hex").slice(0, 12).toUpperCase()}`;
   const appointment = {
@@ -368,6 +372,7 @@ function createBooking(root, input, actor, now) {
     timeSlotId: slot.id, serviceSlotKey: serviceKey(serviceName), slotReservation: true,
     appointmentNumber: ref, ref, status: "pending", appointmentStatus: "pending", paymentStatus: "unpaid",
     notes: clean(input.notes, 2000), doctor: clean(input.doctor || "Clinic team"),
+    homeServiceAddress: homeService ? homeAddress : "",
     bookingSource: actor.isStaff ? "desktop" : "mobile", booking_source: actor.isStaff ? "desktop" : "mobile",
     source: actor.isStaff ? "desktop" : "mobile", createdAt: timestamp, updatedAt: timestamp,
     visitType: homeService ? "home_service" : "clinic",
@@ -530,17 +535,17 @@ function hasAttendedVisit(root, appointment, recordId, date) {
 function dueAppointmentEvent(root, appointment, recordId, now) {
   if (!appointment || typeof appointment !== "object" || appointment.deletedAt) return null;
   const status = String(appointment.status || appointment.appointmentStatus || "pending").toLowerCase();
-  if (!["pending", "reschedule_requested", "approved", "confirmed", "scheduled"].includes(status)) return null;
+  if (!["pending", "reschedule_requested", "approved", "confirmed", "scheduled", "on_the_way"].includes(status)) return null;
   const { start, date } = appointmentVisitTiming(appointment);
   const dayStart = Date.parse(`${date}T00:00:00+08:00`);
   if (!Number.isFinite(dayStart) || new Date(dayStart + 8 * 60 * 60 * 1000).toISOString().slice(0, 10) !== date) return null;
   if (hasAttendedVisit(root, appointment, recordId, date)) return null;
-  if (now >= dayStart + 24 * 60 * 60 * 1000) return { type: "expired", date, start };
-  if (!["approved", "confirmed", "scheduled"].includes(status) || !Number.isFinite(start)) return null;
+  if (now >= dayStart + 24 * 60 * 60 * 1000) return status === "on_the_way" ? null : { type: "expired", date, start };
+  if (!["approved", "confirmed", "scheduled", "on_the_way"].includes(status) || !Number.isFinite(start)) return null;
   if (now < start - APPOINTMENT_REMINDER_MS || now >= start) return null;
   const hash = crypto.createHash("sha256").update(`${recordId}:${start}`).digest("hex").slice(0, 24);
   const notificationId = `appointment_reminder_${hash}`;
-  return root.notifications?.[notificationId] ? null : { type: "reminder", date, start, notificationId };
+  return root.appointmentReminderReceipts?.[notificationId] || root.notifications?.[notificationId] ? null : { type: "reminder", date, start, notificationId };
 }
 
 function processDueAppointmentEvents(root, now) {
@@ -554,6 +559,8 @@ function processDueAppointmentEvents(root, now) {
     const userId = appointment.userId || appointment.patientUserId || appointment.patientId;
     const serviceName = clean(appointment.serviceName || appointment.reason || "clinic", 160);
     if (event.type === "reminder") {
+      root.appointmentReminderReceipts ||= {};
+      root.appointmentReminderReceipts[event.notificationId] = { recordId, scheduledAt: appointment.scheduledAt, createdAt: timestamp };
       const time = new Date(event.start).toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
       const destination = appointment.destinationFloor && appointment.destinationRoom
         ? ` Destination: ${appointment.destinationFloor} – ${appointment.destinationRoom}.`
@@ -562,9 +569,12 @@ function processDueAppointmentEvents(root, now) {
       root.notifications[event.notificationId] = {
         id: event.notificationId, userId, type: "appointment", referenceType: "appointment", referenceId,
         title: "Appointment starts soon",
-        message: `Your ${serviceName} appointment starts today at ${time}. Please arrive on time and check in at the clinic.${destination}`,
+        message: isHomeServiceAppointment(appointment)
+          ? `Your Alphastar home-service appointment is today at ${time}. Please prepare and keep your phone available.`
+          : `Your ${serviceName} appointment starts today at ${time}. Please arrive on time and check in at the clinic.${destination}`,
         isRead: false, read: false, createdAt: timestamp, updatedAt: timestamp,
       };
+      if (isHomeServiceAppointment(appointment)) queuePush(root, root.notifications[event.notificationId], recordId, "reminder", now);
       result.reminded.push(referenceId);
       continue;
     }
@@ -600,6 +610,7 @@ function updateBooking(root, id, input, actor, now, action) {
   if (!appointment) throw new BookingError("Appointment not found.", 404, "APPOINTMENT_NOT_FOUND");
   const owner = appointment.userId || appointment.patientUserId || appointment.patientId;
   if (!actor.isStaff && owner !== actor.uid) throw new BookingError("You cannot change this appointment.", 403, "BOOKING_FORBIDDEN");
+  if (input.expectedUpdatedAt && appointment.updatedAt !== input.expectedUpdatedAt) throw new BookingError("This appointment changed. Refresh before updating it.", 409, "APPOINTMENT_CONFLICT");
   if (!actor.isStaff && String(appointment.status || appointment.appointmentStatus || "").toLowerCase() === "expired") {
     throw new BookingError("This appointment has expired. Please book a new date.", 409, "APPOINTMENT_EXPIRED");
   }
@@ -616,10 +627,22 @@ function updateBooking(root, id, input, actor, now, action) {
       startTime: next.slot.startTime, endTime: next.slot.endTime, time: next.slot.startTime,
       timeSlotId: next.slot.id, status: "scheduled", appointmentStatus: "scheduled",
     });
+    delete appointment.requestedScheduledAt;
+    delete appointment.rescheduleAutoApproveAt;
+    delete appointment.onTheWayAt;
+    delete appointment.staffUpdate;
+    delete appointment.staffUpdatedAt;
   } else {
     const status = action === "cancel" ? "cancelled" : String(input.status || "").toLowerCase();
-    if (!["pending", "confirmed", "scheduled", "approved", "checked_in", "in_progress", "in_service", "in_consultation", "serving", "completed", ...RELEASED_STATUSES].includes(status)) throw new BookingError("Choose a valid appointment status.");
-    if (!actor.isStaff && ["completed", "checked_in", "in_progress", "in_service", "in_consultation", "serving"].includes(appointment.status)) throw new BookingError("Please contact clinic staff to change this appointment.", 409, "APPOINTMENT_LOCKED");
+    if (!["pending", "confirmed", "scheduled", "approved", "on_the_way", "checked_in", "in_progress", "in_service", "in_consultation", "serving", "completed", ...RELEASED_STATUSES].includes(status)) throw new BookingError("Choose a valid appointment status.");
+    if (!actor.isStaff && action !== "cancel") throw new BookingError("Only clinic staff can update appointment status.", 403, "BOOKING_FORBIDDEN");
+    if (!actor.isStaff && ["on_the_way", "completed", "checked_in", "in_progress", "in_service", "in_consultation", "serving"].includes(appointment.status)) throw new BookingError("Please contact clinic staff to change this appointment.", 409, "APPOINTMENT_LOCKED");
+    if (status === "on_the_way") {
+      if (!actor.isStaff || !["admin", "staff"].includes(actor.role) || !isHomeServiceAppointment(appointment)) throw new BookingError("Only authorized home-service staff can record departure.", 403, "BOOKING_FORBIDDEN");
+      if (previousStatus === "on_the_way") return appointment;
+      if (!["approved", "confirmed", "scheduled"].includes(previousStatus) || oldLocation.date !== philippineParts(now).date) throw new BookingError("Confirm this appointment first and record departure on its scheduled date.", 409, "APPOINTMENT_LOCKED");
+      appointment.onTheWayAt = new Date(now).toISOString();
+    }
     if (!previousActive && !RELEASED_STATUSES.has(status)) assertBookable(root, serviceName, appointment.scheduledAt, now, recordId, isHomeServiceAppointment(appointment));
     appointment.status = status;
     appointment.appointmentStatus = status;
@@ -635,6 +658,13 @@ function updateBooking(root, id, input, actor, now, action) {
   }
   appointment.updatedAt = new Date(now).toISOString();
   appointment.updatedBy = actor.uid;
+  if (appointment.status === "on_the_way" && previousStatus !== "on_the_way") {
+    const noticeId = `home_departure_${crypto.createHash("sha256").update(`${recordId}:${appointment.scheduledAt}`).digest("hex").slice(0, 24)}`;
+    root.notifications ||= {};
+    root.notifications[noticeId] ||= { id: noticeId, userId: owner, type: "appointment", referenceType: "appointment", referenceId: recordId,
+      title: "Staff on the way", message: "Our staff is on the way to your address. Please keep your phone available.", isRead: false, read: false, createdAt: appointment.updatedAt, updatedAt: appointment.updatedAt };
+    queuePush(root, root.notifications[noticeId], recordId, "on_the_way", now);
+  }
   if (actor.isStaff && isHomeServiceAppointment(appointment) && ["cancelled", "canceled"].includes(appointment.status) && !["cancelled", "canceled"].includes(previousStatus)) {
     appointment.cancelledAt = appointment.updatedAt;
     appointment.cancellationReason = appointment.decisionReason;
@@ -647,7 +677,26 @@ function updateBooking(root, id, input, actor, now, action) {
         message: `Clinic staff cancelled your ${serviceName} home-service appointment.${appointment.decisionReason ? ` Reason: ${appointment.decisionReason}.` : ""} View the appointment in Home Service History. You may book another available schedule.`,
         isRead: false, read: false, createdAt: appointment.updatedAt, updatedAt: appointment.updatedAt,
       };
+      queuePush(root, root.notifications[noticeId], recordId, "cancelled", now);
     }
+  }
+  if (!actor.isStaff && action === "cancel" && isHomeServiceAppointment(appointment) && !["cancelled", "canceled"].includes(previousStatus)) {
+    appointment.cancelledAt = appointment.updatedAt;
+    appointment.cancellationReason = appointment.decisionReason;
+    const noticeId = `patient_home_cancelled_${crypto.createHash("sha256").update(recordId).digest("hex").slice(0, 24)}`;
+    const reference = clean(appointment.appointmentNumber || appointment.ref || recordId);
+    const scheduledAt = Date.parse(appointment.scheduledAt || `${oldLocation.date}T${oldLocation.time}:00+08:00`);
+    const schedule = Number.isFinite(scheduledAt)
+      ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(scheduledAt)
+      : clean([oldLocation.date, oldLocation.time].filter(Boolean).join(" "));
+    root.notifications ||= {};
+    root.notifications[noticeId] = {
+      id: noticeId, userId: "desktop-staff", type: "appointment_cancelled", source: "mobile",
+      referenceType: "appointment", referenceId: recordId,
+      title: "Patient cancelled home-service appointment",
+      message: `${clean(appointment.patientName) || "A patient"} cancelled ${reference} for ${serviceName}${schedule ? ` scheduled for ${schedule}` : ""}.${appointment.cancellationReason ? ` Reason: ${appointment.cancellationReason}.` : ""} View Home Service History for details.`,
+      isRead: false, read: false, createdAt: appointment.updatedAt, updatedAt: appointment.updatedAt,
+    };
   }
   if (oldLocation.date) refreshBookings(root, serviceName, oldLocation.date, actor.uid, now, isHomeServiceAppointment(appointment));
   const newLocation = appointmentLocation(appointment);
@@ -657,10 +706,41 @@ function updateBooking(root, id, input, actor, now, action) {
   return appointment;
 }
 
+function staffAppointmentUpdate(root, id, input, actor, now) {
+  const { appointment, recordId } = resolveAppointment(root, id);
+  if (!actor.isStaff || !["admin", "staff"].includes(actor.role)) throw new BookingError("Only authorized staff can send updates.", 403, "BOOKING_FORBIDDEN");
+  if (!appointment || !isHomeServiceAppointment(appointment)) throw new BookingError("Home-service appointment not found.", 404, "APPOINTMENT_NOT_FOUND");
+  const requestId = validateId(input.requestId), message = clean(input.message, 501);
+  if (!message || message.length > 500) throw new BookingError("Enter an appointment update of 1–500 characters.");
+  const noticeId = `home_update_${crypto.createHash("sha256").update(`${recordId}:${requestId}`).digest("hex").slice(0, 24)}`;
+  const previous = root.notifications?.[noticeId];
+  if (previous) {
+    if (previous.message !== message) throw new BookingError("This update reference already contains another message.", 409, "APPOINTMENT_CONFLICT");
+    return { appointment, notification: previous };
+  }
+  if (appointment.deletedAt || appointment.deleted || !["approved", "confirmed", "scheduled", "on_the_way"].includes(appointment.status || appointment.appointmentStatus)) throw new BookingError("Only active confirmed home visits can receive an update.", 409, "APPOINTMENT_LOCKED");
+  if (input.expectedUpdatedAt && appointment.updatedAt !== input.expectedUpdatedAt) throw new BookingError("This appointment changed. Refresh before sending an update.", 409, "APPOINTMENT_CONFLICT");
+  const timestamp = new Date(now).toISOString();
+  const notification = { id: noticeId, userId: appointment.userId || appointment.patientUserId || appointment.patientId,
+    type: "appointment", referenceType: "appointment", referenceId: recordId, title: "Home-service appointment update", message,
+    isRead: false, read: false, createdAt: timestamp, updatedAt: timestamp };
+  root.notifications ||= {}; root.notifications[noticeId] = notification;
+  appointment.staffUpdate = message; appointment.staffUpdatedAt = timestamp; appointment.updatedAt = timestamp; appointment.updatedBy = actor.uid;
+  queuePush(root, notification, recordId, "update", now);
+  addAudit(root, noticeId, actor, "home_service_update", appointment, now);
+  return { appointment, notification };
+}
+
 function registerBookingRoutes(app, options) {
   const clock = options.now || Date.now;
   const getDatabase = options.getDatabase || require("firebase-admin/database").getDatabase;
   const getAuth = options.getAuth || require("firebase-admin/auth").getAuth;
+  let pushDispatcher;
+  async function dispatchPush() {
+    const firebaseApp = options.getFirebaseApp(); if (!firebaseApp) return;
+    pushDispatcher ||= createPushDispatcher({ database: getDatabase(firebaseApp), now: clock, ...(options.pushOptions || {}) });
+    return pushDispatcher.dispatch();
+  }
   async function legacyAppointments() {
     if (options.loadLegacyAppointments) {
       try {
@@ -725,6 +805,7 @@ function registerBookingRoutes(app, options) {
     });
     if (rejection) throw rejection;
     if (!transaction.committed || result === undefined) throw new BookingError("The schedule changed. Refresh and try again.", 409, "SCHEDULE_CONFLICT");
+    if (options.dispatchPush !== false) void dispatchPush().catch(() => {});
     return result;
   }
 
@@ -756,6 +837,7 @@ function registerBookingRoutes(app, options) {
 
   app.post("/api/booking/schedule", route(async (req, res) => {
     const { database, actor } = await context(req, true);
+    if (actor.role !== "admin") throw new BookingError("Only administrators can manage booking schedules.", 403, "BOOKING_FORBIDDEN");
     const result = await mutate(database, (root, now) => saveSchedule(root, req.body, actor, now));
     res.json({ ok: true, ...result });
   }));
@@ -794,7 +876,20 @@ function registerBookingRoutes(app, options) {
     }));
   }
 
+  app.post("/api/staff/appointments/:appointmentId/update", route(async (req, res) => {
+    const { database, actor } = await context(req, true);
+    const result = await mutate(database, (root, now) => staffAppointmentUpdate(root, req.params.appointmentId, req.body, actor, now));
+    res.json({ ok: true, ...result });
+  }));
+  app.post("/api/patient/push-device", route(async (req, res) => {
+    const { database, actor } = await context(req);
+    if (actor.isStaff) throw new BookingError("Sign in with your patient account.", 403, "BOOKING_FORBIDDEN");
+    const result = await mutate(database, (root, now) => registerDevice(root, actor.uid, req.body, now));
+    res.json(result);
+  }));
+
   return {
+    dispatchPush,
     async autoApproveDueReschedules() {
       const firebaseApp = options.getFirebaseApp();
       if (!firebaseApp) return [];
@@ -832,5 +927,5 @@ function registerBookingRoutes(app, options) {
 
 module.exports = {
   registerBookingRoutes,
-  __test: { BookingError, serviceKey, defaultSlots, validateSlots, listSlots, saveSchedule, createBooking, patientHasPendingAppointment, requestBookingReschedule, autoApproveExpiredRescheduleRequests, dueAppointmentEvent, processDueAppointmentEvents, updateBooking, appointmentLocation, matchingBookings, destinationForAppointment },
+  __test: { BookingError, serviceKey, defaultSlots, validateSlots, listSlots, saveSchedule, createBooking, patientHasPendingAppointment, requestBookingReschedule, autoApproveExpiredRescheduleRequests, dueAppointmentEvent, processDueAppointmentEvents, updateBooking, staffAppointmentUpdate, appointmentLocation, matchingBookings, destinationForAppointment },
 };

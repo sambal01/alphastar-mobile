@@ -6,7 +6,7 @@ import AppIcon from "./AppIcon";
 import { cardSurface, colors, layout } from "../theme/layout";
 import { BookingCalendar, clinicDate, loadBookingCalendar } from "../lib/booking";
 import type { Session } from "../lib/api";
-import { bookingCalendarDays, bookingDateLabel, isBookingDate, shiftBookingMonth } from "../lib/bookingDate";
+import { bookingCalendarDays, bookingDateLabel, bookingDayState, isBookingDate, shiftBookingMonth } from "../lib/bookingDate";
 
 export default function BookingDatePicker({ value, onChange, initiallyExpanded = true, style, session, service = "", excludedId = "", refreshKey = "", onValidity }: {
   value: string; onChange: (date: string) => void; initiallyExpanded?: boolean; style?: StyleProp<ViewStyle>;
@@ -46,20 +46,22 @@ export default function BookingDatePicker({ value, onChange, initiallyExpanded =
     const resumed = AppState.addEventListener("change", state => { if (state === "active") void refresh(); });
     return () => { disposed = true; clearInterval(timer); resumed.remove(); };
   }, [session?.uid, session?.idToken, service, visibleMonth, excludedId, refreshKey, retry, today]);
-  const selectedAvailable = !invalid && (!checksAvailability || !error && current?.days.some(day => day.date === value && day.status === "available") === true);
-  useEffect(() => { onValidity?.(selectedAvailable); }, [selectedAvailable, onValidity]);
+  const selectedDayState = bookingDayState(current?.days.find(day => day.date === value));
+  const selectedAvailable = !invalid && (!checksAvailability || !error && selectedDayState === "available");
+  const selectedUnavailable = !invalid && checksAvailability && Boolean(current) && selectedDayState !== "available";
+  useEffect(() => { onValidity?.(selectedAvailable); }, [value, selectedAvailable, onValidity]);
   const toggle = () => {
     if (!open) setMonth(!invalid ? value.slice(0, 7) : today.slice(0, 7));
     setOpen(!open);
   };
   return <View style={[styles.section, style]}>
-    <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={`Preferred date, ${bookingDateLabel(value)}`} accessibilityState={{ expanded: open }} style={[styles.field, open && styles.focused]}>
+    <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={`Preferred date, ${bookingDateLabel(value)}${selectedUnavailable ? ", unavailable" : ""}`} accessibilityState={{ expanded: open }} style={[styles.field, open && styles.focused, selectedUnavailable && styles.unavailable]}>
       <AppIcon name="calendar" size={21} color="#0f8f82" />
       <Text style={styles.value}>{bookingDateLabel(value)}</Text>
       <AppIcon name={open ? "chevron-up" : "chevron-down"} size={20} color="#52706a" />
     </Pressable>
-    <Text style={[styles.hint, invalid && styles.error]}>{invalid ? "Choose today or a future date for your visit." : open ? "Select a date to view available appointment times." : "Tap the date to choose another day."}</Text>
-    {checksAvailability && <Text style={styles.hint}>{error || (!current ? "Checking availability..." : "Up to 3 home-service patients per day. Gray dates are unavailable or full.")}</Text>}
+    {invalid && <Text style={[styles.hint, styles.error]}>Choose today or a future date for your visit.</Text>}
+    {checksAvailability && (Boolean(error) || !current) && <Text style={styles.hint}>{error || "Checking availability..."}</Text>}
     {!!error && <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)} style={styles.retry}><Text style={styles.retryText}>Retry availability</Text></Pressable>}
     {open && <View style={styles.calendar}>
       <View style={styles.heading}>
@@ -74,10 +76,15 @@ export default function BookingDatePicker({ value, onChange, initiallyExpanded =
         {bookingCalendarDays(visibleMonth).map((date, index) => <View key={date || `empty-${index}`} style={styles.cell}>
           {date && (() => {
             const day = current?.days.find(day => day.date === date);
-            const disabled = date < today || checksAvailability && (Boolean(error) || day?.status !== "available");
+            const dayState = bookingDayState(day);
+            const disabled = date < today || checksAvailability && (Boolean(error) || dayState !== "available");
             const selected = date === value && !disabled;
-            return <Pressable accessibilityRole="button" accessibilityLabel={bookingDateLabel(date) + (day?.status === "full" ? ", fully booked" : "")} accessibilityState={{ disabled, selected }} disabled={disabled}
-              onPress={() => { if (!disabled && date >= clinicDate()) { onChange(date); setOpen(false); } else setToday(clinicDate()); }}
+            return <Pressable accessibilityRole="button" accessibilityLabel={bookingDateLabel(date) + (dayState === "full" ? ", fully booked" : "")} accessibilityState={{ disabled, selected }} disabled={disabled}
+              onPress={() => {
+                const currentDate = clinicDate();
+                if (disabled || date < currentDate) { setToday(currentDate); return; }
+                if (date !== value) onChange(date);
+              }}
               style={[styles.day, date === today && styles.today, disabled && styles.unavailable, selected && styles.selected]}>
               <Text style={[styles.dayText, disabled && styles.past, selected && styles.selectedText]}>{Number(date.slice(-2))}</Text>
             </Pressable>;

@@ -56,6 +56,35 @@ test("live full-state changes invalidate a selected date and network failure nev
   assert.ok(f.tree.root.findAllByType("Text").some(node => node.props.children === "Retry availability"));
   await f.close();
 });
+
+test("date changes keep the same calendar open without another availability fetch or resetting the selected day", async () => {
+  const f = await fixture(undefined, { value: "2027-02-11" });
+  await f.resolve(0, calendar());
+  const heading = () => f.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === "Next month");
+  const field = () => f.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel?.startsWith("Preferred date"));
+  const originalHeading = heading();
+  const previousChecks = f.validities.length;
+  await act(() => f.day("2027-02-12").props.onPress());
+  await f.update({ value: "2027-02-12" });
+  assert.equal(field().props.accessibilityState.expanded, true);
+  assert.equal(heading(), originalHeading, "Date selection must not unmount and reopen the calendar");
+  assert.equal(f.day("2027-02-12").props.accessibilityState.selected, true);
+  assert.equal(f.validities.at(-1), true);
+  assert.equal(f.validities.length, previousChecks + 1, "A different available day must notify the parent to re-enable its date gate");
+  assert.equal(f.requests.length, 1, "The loaded month remains usable when only its selected day changes");
+  const selectedCount = f.selections.length;
+  await act(() => f.day("2027-02-12").props.onPress());
+  assert.equal(f.selections.length, selectedCount, "Tapping the selected day is a no-op");
+  await act(() => f.day("2027-02-13").props.onPress());
+  await f.update({ value: "2027-02-13" });
+  assert.equal(field().props.accessibilityState.expanded, true);
+  assert.equal(f.day("2027-02-13").props.accessibilityState.selected, true);
+  assert.equal(f.day("2027-02-10").props.disabled, true, "Full dates remain disabled");
+  assert.ok(!f.tree.root.findAllByType("Text").some(node => /Select a date to view|Up to 3 home-service|Gray dates/.test(String(node.props.children))));
+  await act(() => field().props.onPress());
+  assert.equal(field().props.accessibilityState.expanded, false, "Only an explicit header tap collapses the calendar");
+  await f.close();
+});
 test("month/service/session changes discard stale availability and pass canonical reschedule exclusions", async () => {
   const f = await fixture(undefined, { excludedId: "canonical-appointment" });
   assert.equal(f.requests[0].args[3], "canonical-appointment");
@@ -93,26 +122,27 @@ test("time availability is scoped to the current patient and rescheduled record"
 test("both booking and reschedule show three organized hours and immediately clear a selected hour when a refresh finds it booked", async () => {
   for (const variant of ["default", "reschedule"]) {
     const f = await fixture("components/ServiceTimeSlots.tsx", { selected: "07:00", variant });
-    const result = { serviceName: "ECG", date: "2027-02-10", serverNow: "2027-02-01T00:00:00+08:00", slots: [7, 8, 9].map(hour => ({
-      id: String(hour), startTime: "0" + hour + ":00", endTime: String(hour + 1).padStart(2, "0") + ":00",
+    const result = { serviceName: "ECG", date: "2027-02-10", serverNow: "2027-02-01T00:00:00+08:00", slots: [7, 9, 13].map(hour => ({
+      id: String(hour), startTime: String(hour).padStart(2, "0") + ":00", endTime: String(hour + 2).padStart(2, "0") + ":00",
       capacity: 1, bookedCount: 0, remaining: 1, closed: false, isBreak: false, status: "available",
     })) };
     await f.resolve(0, result);
-    let times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    let times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" to "));
     assert.equal(times.length, 3);
     assert.ok(times.every(node => flat(node.props.style).width === "100%"), "Hourly rows remain readable on a phone");
     assert.equal(f.validities.at(-1), true);
     await f.poll();
     await f.resolve(1, { ...result, slots: result.slots.map((slot, index) => index ? slot : { ...slot, bookedCount: 1, remaining: 0, status: "full" }) });
-    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" to "));
     assert.equal(times[0].props.disabled, true); assert.equal(times[0].props.accessibilityState.selected, false);
     assert.equal(flat(times[0].props.style).backgroundColor, "#d9dfe0", variant + " uses a clear booked gray");
     assert.equal(times[1].props.disabled, false); assert.equal(times[2].props.disabled, false);
     assert.equal(f.validities.at(-1), false); assert.equal(f.selections.at(-1), "");
     const count = f.selections.length; await act(() => times[0].props.onPress()); assert.equal(f.selections.length, count);
     assert.ok(f.tree.root.findAllByType("Text").some(node => node.props.children === "Already booked"));
+    assert.ok(!f.tree.root.findAllByType("Text").some(node => /One patient per time slot|Maximum three patients per day/.test(String(node.props.children))));
     await f.update({ selected: "" }); await f.poll(); await f.resolve(2, result);
-    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" AM to "));
+    times = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" to "));
     assert.equal(times[0].props.disabled, false, "Cancellation makes the hour available again after refresh");
     await f.close();
   }
@@ -124,4 +154,59 @@ test("the mobile slot state fails closed for zero remaining places or invalid ca
   assert.equal(booking.slotState({ ...base, remaining: 0 }, "2027-02-10", now), "full");
   assert.equal(booking.slotState({ ...base, capacity: NaN }, "2027-02-10", now), "unavailable");
   assert.equal(booking.slotState({ ...base, remaining: undefined }, "2027-02-10", now), "unavailable");
+});
+
+test("all reserved home-service windows show Fully Booked, including the afternoon slot", async () => {
+  const f = await fixture("components/ServiceTimeSlots.tsx");
+  await f.resolve(0, { serviceName: "ECG", date: "2027-02-10", dailyBookedCount: 3, dailyRemaining: 0, serverNow: "2027-02-01T00:00:00+08:00", slots: [7, 9, 13].map(hour => ({
+    id: String(hour), startTime: String(hour).padStart(2, "0") + ":00", endTime: String(hour + 2).padStart(2, "0") + ":00", capacity: 1, bookedCount: 1, remaining: 0, closed: false, isBreak: false, status: "full",
+  })) });
+  const choices = f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" to "));
+  assert.equal(choices.length, 3); assert.ok(choices.every(node => node.props.disabled));
+  assert.match(choices[2].props.accessibilityLabel, /1:00 PM to 3:00 PM/);
+  assert.ok(f.tree.root.findAllByType("Text").some(node => node.props.children === "Fully Booked"));
+  await f.close();
+});
+
+test("daily counts gray out full dates even when a stale status says available, without locking the date picker", async () => {
+  const f = await fixture();
+  const result = calendar();
+  result.days[9].status = "available";
+  result.days[11].remaining = undefined;
+  await f.resolve(0, result);
+  const full = f.day("2027-02-10"), unknown = f.day("2027-02-12");
+  assert.equal(full.props.disabled, true);
+  assert.match(full.props.accessibilityLabel, /fully booked/);
+  assert.equal(flat(full.props.style).backgroundColor, "#edf0f0");
+  assert.equal(unknown.props.disabled, true, "Missing counts must not permit a booking");
+  assert.equal(f.validities.at(-1), false);
+  const field = f.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel?.startsWith("Preferred date"));
+  assert.match(field.props.accessibilityLabel, /unavailable/);
+  assert.equal(flat(field.props.style).backgroundColor, "#edf0f0");
+  assert.ok(!field.props.disabled, "The patient can still open the calendar and choose another date");
+  assert.equal(f.day("2027-02-11").props.disabled, false, "The next available date is not blocked by a full day");
+  await f.close();
+});
+
+test("a full reschedule date disables every stale available time and clears its selection until the day is available again", async () => {
+  const f = await fixture("components/ServiceTimeSlots.tsx", { variant: "reschedule", selected: "07:00", dateAvailable: true });
+  const result = { serviceName: "ECG", date: "2027-02-10", serverNow: "2027-02-01T00:00:00+08:00", slots: [7, 9, 13].map(hour => ({
+    id: String(hour), startTime: String(hour).padStart(2, "0") + ":00", endTime: String(hour + 2).padStart(2, "0") + ":00",
+    capacity: 1, bookedCount: 0, remaining: 1, closed: false, isBreak: false, status: "available",
+  })) };
+  await f.resolve(0, result);
+  assert.equal(f.validities.at(-1), true);
+  await f.update({ dateAvailable: false });
+  const times = () => f.tree.root.findAllByType("Pressable").filter(node => node.props.accessibilityLabel?.includes(" to "));
+  assert.equal(times().length, 3);
+  assert.ok(times().every(node => node.props.disabled && !node.props.accessibilityState.selected && flat(node.props.style).backgroundColor === "#d9dfe0"));
+  assert.equal(f.validities.at(-1), false);
+  assert.equal(f.selections.at(-1), "");
+  const count = f.selections.length;
+  await act(() => times()[1].props.onPress());
+  assert.equal(f.selections.length, count, "Disabled times cannot be selected through direct callbacks");
+  await f.update({ selected: "", dateAvailable: true });
+  assert.ok(times().every(node => !node.props.disabled));
+  assert.equal(f.requests.length, 1, "Calendar validation does not refetch or flicker the time list");
+  await f.close();
 });

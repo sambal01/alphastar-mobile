@@ -15,6 +15,19 @@ function load(file, overrides = {}) {
 }
 const dates = load('lib/bookingDate.ts');
 
+test('day availability honors exhausted daily capacity and fails closed for invalid counts', () => {
+  const day = { status: 'available', capacity: 3, bookedCount: 0, remaining: 3 };
+  assert.equal(dates.bookingDayState(day), 'available');
+  assert.equal(dates.bookingDayState({ ...day, bookedCount: 3, remaining: 0 }), 'full');
+  assert.equal(dates.bookingDayState({ ...day, remaining: 0 }), 'full');
+  assert.equal(dates.bookingDayState({ ...day, status: 'full' }), 'full');
+  for (const invalid of [undefined, null, { ...day, capacity: NaN }, { ...day, bookedCount: -1 },
+    { ...day, remaining: undefined }, { ...day, remaining: 4 }, { ...day, bookedCount: 2 },
+    { ...day, status: 'unavailable' }, { ...day, status: 'unknown' }]) {
+    assert.equal(dates.bookingDayState(invalid), 'unavailable');
+  }
+});
+
 test('dates reject impossible and incomplete calendar dates', () => {
   for (const value of ['2026-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '2026-9-1', '', 'hello']) assert.equal(dates.isBookingDate(value), false, value);
   for (const value of ['2028-02-29', '2026-09-10', '2026-12-31']) assert.equal(dates.isBookingDate(value), true, value);
@@ -51,7 +64,7 @@ function pickerRuntime(value = '2026-09-10', initiallyExpanded) {
   };
 }
 
-test('picker blocks past days, selects a future day and closes', () => {
+test('picker blocks past days and keeps the calendar open after choosing a future day', () => {
   const r = pickerRuntime();
   let tree = r.render();
   assert.equal(tree.find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, true);
@@ -61,7 +74,8 @@ test('picker blocks past days, selects a future day and closes', () => {
   assert.equal(future.props.disabled, false);
   future.props.onPress();
   assert.equal(r.chosen(), '2026-09-12');
-  assert.equal(r.render().find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, false);
+  assert.equal(r.render().find(node => node.props?.accessibilityLabel?.startsWith('Preferred date')).props.accessibilityState.expanded, true);
+  assert.equal(r.render().find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2026-09-12')).props.accessibilityState.selected, true);
 });
 
 test('picker initially shows the future selected month and returns to it when reopened', () => {
@@ -97,6 +111,9 @@ test('picker can start collapsed and opens on its current selected date', () => 
   nextDay.props.onPress();
   tree = r.render();
   assert.equal(r.chosen(), '2027-01-11');
+  assert.equal(field(tree).props.accessibilityState.expanded, true);
+  field(tree).props.onPress();
+  tree = r.render();
   assert.equal(field(tree).props.accessibilityState.expanded, false);
   field(tree).props.onPress();
   assert.equal(r.render().find(node => node.props?.accessibilityLabel === dates.bookingDateLabel('2027-01-11')).props.accessibilityState.selected, true);

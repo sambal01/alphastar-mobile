@@ -28,6 +28,7 @@ for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
 assert.ok(end >= 0, 'APK ZIP directory missing');
 const count = bytes.readUInt16LE(end + 10);
 let offset = bytes.readUInt32LE(end + 16), bundle;
+const nativeModules = { notifications: false, securestore: false, print: false, sharing: false };
 for (let i = 0; i < count; i++) {
   assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
   const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
@@ -41,13 +42,30 @@ for (let i = 0; i < count; i++) {
     bundle = method === 0 ? bytes.subarray(start, start + size) : zlib.inflateRawSync(bytes.subarray(start, start + size), { maxOutputLength: 160 * 1024 * 1024 });
     assert.equal(bundle.length, fullSize);
   }
+  if (/^classes\d*\.dex$/.test(name)) {
+    const local = bytes.readUInt32LE(offset + 42), method = bytes.readUInt16LE(offset + 10);
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const packed = bytes.subarray(start, start + bytes.readUInt32LE(offset + 20));
+    const dex = method === 8 ? zlib.inflateRawSync(packed, { maxOutputLength: 160 * 1024 * 1024 }) : packed;
+    for (const module of Object.keys(nativeModules)) nativeModules[module] ||= dex.includes(Buffer.from('expo/modules/' + module + '/'));
+  }
   offset += 46 + nameLength + extraLength + commentLength;
 }
 assert.ok(bundle, 'JavaScript bundle missing');
+for (const [module, included] of Object.entries(nativeModules)) assert.ok(included, 'Native module missing from APK: ' + module);
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
-for (const text of ['Choose a date', 'Choose a time', 'Request reschedule', 'One patient per time slot. Booked times are gray.', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
-for (const text of ['You already have an active appointment', 'Confirm reschedule', 'Only one home-service appointment can be active at a time.', 'Wait for clinic staff to approve your request before proceeding.']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
+for (const text of ['Choose a date', 'Home-service time', 'Request reschedule', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
+for (const text of [
+  'Choose one service. Home visits run from 7:00 AM to 10:00 AM, with three patients per day across all services.',
+  'Select a date to view available appointment times.',
+  'Up to 3 home-service patients per day. Gray dates are unavailable or full.',
+  'One patient per time slot. Booked times are gray.',
+  'Maximum three patients per day across all home services. A full day is unavailable; choose another date.',
+  'Your request is pending staff approval. Wait for staff to approve it and coordinate your home visit and any payment before proceeding.',
+  'Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.',
+]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
+for (const text of ['You already have an active home-service appointment.', 'Go to your active appointment schedule', 'Request reschedule?', 'Wait for clinic staff to approve your request before proceeding.', 'Fully Booked', 'Our staff is on the way to your address. Please keep your phone available.', 'two-hour-v1']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
@@ -59,7 +77,7 @@ for (const relative of Object.keys(snapshot.files).filter(name => name === 'inde
   assert.equal(map.sourcesContent[matches[0].index], fs.readFileSync(path.join(root, relative), 'utf8'), 'Packaged source is stale: ' + relative);
   includedSources.push(relative);
 }
-for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts']) assert.ok(includedSources.includes(required));
+for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/RescheduleConfirmation.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts', 'src/lib/useAppointmentPush.ts']) assert.ok(includedSources.includes(required));
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
@@ -76,7 +94,7 @@ const checksum = `${sha256}  ${filename}\n`, sidecar = namedApk + '.sha256';
 if (fs.existsSync(sidecar)) assert.equal(fs.readFileSync(sidecar, 'utf8'), checksum);
 else fs.writeFileSync(sidecar, checksum, { flag: 'wx' });
 const report = { version, build, package: 'com.alphastar.mobile', filename, apk: namedApk, bytes: bytes.length, sha256, certificateSha256,
-  signatureVerified: true, certificateMatchesPrevious: true, manifestVerified: true, packagedBundleMatchesGeneratedBundle: true,
+  signatureVerified: true, certificateMatchesPrevious: true, manifestVerified: true, packagedBundleMatchesGeneratedBundle: true, nativeModules,
   sourceManifestFilesUnchanged: Object.keys(snapshot.files).length, includedSources, unusedSources,
   removedRescheduleIntroAbsent: true, developmentSigned: true, installedOnPhone: false, backendDeployed: false,
   previousApksPreserved: Object.keys(snapshot.previous).filter(name => name.endsWith('.apk')).length };

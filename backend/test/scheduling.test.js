@@ -306,6 +306,29 @@ function requestFixture(initial = seed(), legacy = {}, coldCache = null) {
   };
 }
 
+test("patient cancellation commits one staff alert with its appointment and rejects foreign owners", async () => {
+  const root = seed();
+  const appointment = booking.createBooking(root, input(), patient, NOW);
+  const fixture = requestFixture(root);
+  const request = (token = patient.uid) => fixture.request("post", "/api/booking/appointments/:appointmentId/cancel",
+    { reason: "Patient changed plans" }, token, { params: { appointmentId: appointment.appointmentNumber } });
+  const denied = await request("patient_b");
+  assert.equal(denied.status, 403);
+  assert.deepEqual(fixture.read(), root);
+  const results = await Promise.all([request(), request()]);
+  assert.ok(results.every(result => result.status === 200));
+  const saved = fixture.read();
+  const notices = Object.values(saved.notifications).filter(notice => notice.type === "appointment_cancelled" && notice.userId === "desktop-staff");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].referenceId, appointment.id);
+  assert.equal(notices[0].isRead, false);
+  assert.match(notices[0].message, /Saved Profile Name/);
+  assert.match(notices[0].message, /Patient changed plans/);
+  assert.equal(saved.appointments[appointment.id].status, "cancelled");
+  assert.equal(saved.appointments[appointment.id].cancelledAt, notices[0].createdAt);
+  assert.equal(Object.keys(saved.queueEntries || {}).length, 0);
+});
+
 test("cancel and complete succeed with an initially empty or partial transaction cache", async () => {
   for (const coldCache of [null, { users: { admin_a: { role: "admin" } } }]) {
     for (const action of [
@@ -411,7 +434,7 @@ test("legacy Firestore-only bookings count and import on a confirmed write witho
   const read = await fixture.request("get", "/api/booking/slots", {}, patient.uid, { query: { service: SERVICE, date: DAY } });
   assert.equal(read.body.slots[0].bookedCount, 1);
   assert.equal(fixture.read().appointments.legacy_only, undefined, "Availability reads do not migrate data");
-  const created = await fixture.request("post", "/api/booking/appointments", input("appointment_1", "08:00"));
+  const created = await fixture.request("post", "/api/booking/appointments", input("appointment_1", "09:00"));
   assert.equal(created.status, 201);
   assert.equal(fixture.read().appointments.legacy_only.id, "legacy_only");
   assert.equal(fixture.read().appointments.stale_copy.status, "cancelled");
@@ -466,7 +489,7 @@ test("patient reschedule requests use the booking API and retain the current res
   const response = await fixture.request(
     "post",
     "/api/booking/appointments/:appointmentId/reschedule",
-    { requestedScheduledAt: `${DAY}T08:00:00+08:00` },
+    { requestedScheduledAt: `${DAY}T09:00:00+08:00` },
     patient.uid,
     { params: { appointmentId: "appointment_1" } },
   );
@@ -476,7 +499,7 @@ test("patient reschedule requests use the booking API and retain the current res
   assert.equal(appointment.status, "reschedule_requested");
   assert.equal(appointment.appointmentStatus, "reschedule_requested");
   assert.equal(appointment.scheduledAt, new Date(`${DAY}T07:00:00+08:00`).toISOString());
-  assert.equal(appointment.requestedScheduledAt, new Date(`${DAY}T08:00:00+08:00`).toISOString());
+  assert.equal(appointment.requestedScheduledAt, new Date(`${DAY}T09:00:00+08:00`).toISOString());
   assert.equal(appointment.rescheduleAutoApproveAt, new Date(NOW + 15 * 60 * 1000).toISOString());
   assert.match(fixture.read().notifications.reschedule_request_appointment_1.message, /Approve or update it within 15 minutes/);
 
@@ -517,7 +540,7 @@ test("patient appointment aliases resolve to the canonical RTDB record for resch
   const rescheduled = await fixture.request(
     "post",
     "/api/booking/appointments/:appointmentId/reschedule",
-    { requestedScheduledAt: `${DAY}T08:00:00+08:00` },
+    { requestedScheduledAt: `${DAY}T09:00:00+08:00` },
     patient.uid,
     { params: { appointmentId: embeddedId } },
   );
@@ -547,7 +570,7 @@ test("an unanswered reschedule request is automatically approved after 15 minute
   const root = seed();
   save(root, booking.defaultSlots(DAY));
   const appointment = booking.createBooking(root, input(), patient, NOW);
-  booking.requestBookingReschedule(root, appointment.id, { requestedScheduledAt: `${DAY}T08:00:00+08:00` }, patient, NOW);
+  booking.requestBookingReschedule(root, appointment.id, { requestedScheduledAt: `${DAY}T09:00:00+08:00` }, patient, NOW);
 
   assert.deepEqual(booking.autoApproveExpiredRescheduleRequests(root, NOW + 14 * 60 * 1000), []);
   assert.equal(appointment.status, "reschedule_requested");
@@ -555,7 +578,7 @@ test("an unanswered reschedule request is automatically approved after 15 minute
   assert.deepEqual(booking.autoApproveExpiredRescheduleRequests(root, NOW + 15 * 60 * 1000), [appointment.id]);
   assert.equal(appointment.status, "scheduled");
   assert.equal(appointment.appointmentDate, DAY);
-  assert.equal(appointment.startTime, "08:00");
+  assert.equal(appointment.startTime, "09:00");
   assert.equal(appointment.requestedScheduledAt, undefined);
   assert.match(root.notifications[`reschedule_auto_approved_${appointment.id}`].message, /automatically approved after 15 minutes/);
 });
@@ -591,7 +614,7 @@ test("approved appointments receive one reminder during the hour before the visi
   assert.equal(reminders.length, 1);
   assert.equal(reminders[0].userId, patient.uid);
   assert.equal(reminders[0].referenceId, appointment.id);
-  assert.match(reminders[0].message, /check in at the clinic/i);
+  assert.match(reminders[0].message, /home-service appointment.*keep your phone available/i);
   assert.deepEqual(booking.processDueAppointmentEvents(root, NOW + 1), { reminded: [], expired: [] });
   assert.equal(Object.values(root.notifications).filter((item) => item.title === "Appointment starts soon").length, 1);
 });
@@ -671,7 +694,7 @@ test("checked-in appointments and appointments already in service never expire",
   }, admin, NOW, "decision");
   booking.updateBooking(root, checkedIn.id, { status: "checked_in" }, admin, NOW + 1, "decision");
 
-  const serving = booking.createBooking(root, input("appointment_2", "08:00"), { ...patient, uid: "patient_b" }, NOW);
+  const serving = booking.createBooking(root, input("appointment_2", "09:00"), { ...patient, uid: "patient_b" }, NOW);
   Object.assign(serving, { bookingSource: "desktop", booking_source: "desktop", source: "desktop", visitType: "clinic" });
   booking.updateBooking(root, serving.id, {
     status: "approved", destinationFloor: "2nd Floor", destinationRoom: "Lab",
@@ -726,7 +749,7 @@ test("patient reschedule requests reject already-approved legacy appointments", 
   const response = await fixture.request(
     "post",
     "/api/booking/appointments/:appointmentId/reschedule",
-    { requestedScheduledAt: `${DAY}T08:00:00+08:00` },
+    { requestedScheduledAt: `${DAY}T09:00:00+08:00` },
     patient.uid,
     { params: { appointmentId: "legacy_appointment" } },
   );

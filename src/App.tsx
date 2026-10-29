@@ -28,8 +28,8 @@ import {
 } from "./lib/chatPresentation";
 import { useKeyboardFormScroll } from "./lib/useKeyboardFormScroll";
 import { supportChatLayout } from "./lib/supportChatLayout";
-import { submittedSmpeHeaderLayout } from "./lib/smpeSubmittedHeader";
 import { usePatientDraft } from "./lib/usePatientDraft";
+import { useAppointmentPush } from "./lib/useAppointmentPush";
 import { useAuthenticatorNotice } from "./lib/useAuthenticatorNotice";
 import { patientDrafts } from "./lib/patientDrafts";
 import { patientNavigation, type PatientNavigation, type PatientScreen } from "./lib/patientNavigation";
@@ -475,15 +475,16 @@ function getClinicOpenStatus(now: Date) {
   // Philippine time is UTC+8, independent of the phone's time zone.
   const clinicNow = new Date(now.getTime() + 8 * 60 * 60 * 1000);
   const currentMinutes = clinicNow.getUTCHours() * 60 + clinicNow.getUTCMinutes();
-  const isSunday = clinicNow.getUTCDay() === 0;
   const openMinutes = 7 * 60;
-  const closeMinutes = (isSunday ? 16 : 17) * 60;
-  const isOpen = currentMinutes >= openMinutes && currentMinutes < closeMinutes;
+  const closeMinutes = 16 * 60;
+  const lunch = currentMinutes >= 12 * 60 && currentMinutes < 13 * 60;
+  const isOpen = currentMinutes >= openMinutes && currentMinutes < closeMinutes && !lunch;
 
   return {
     isOpen,
     label: isOpen
-      ? `Open now · 7:00 AM–${isSunday ? "4:00" : "5:00"} PM`
+      ? "Open now · 7:00 AM–12:00 NN / 1:00–4:00 PM"
+      : lunch ? "Lunch break · Opens at 1:00 PM"
       : currentMinutes < openMinutes
         ? "Closed now · Opens today at 7:00 AM"
         : "Closed now · Opens tomorrow at 7:00 AM",
@@ -496,21 +497,17 @@ function safeJsonForHtml(value: unknown) {
 
 function buildTawkChatHtml(
   config: TawkChatConfig,
-  patientName: string,
-  patientEmail: string,
+  patientId: string,
   patientIdentity: TawkPatientIdentity,
-  handoffSummary = "",
 ) {
+  const supportPatientId = patientId.trim().slice(0, 255) || patientIdentity.userId;
   const tawkIdentity = {
-    email: patientEmail.trim(),
     hash: patientIdentity.hash,
-    name: patientName.trim() || "Alphastar Patient",
+    name: supportPatientId,
     userId: patientIdentity.userId,
   };
   const handoffAttributes = {
-    // Tawk custom values are limited to 255 characters, with alphanumeric/dash keys.
-    "conversation-summary": handoffSummary.trim().slice(0, 255),
-    "support-channel": "Alphastar mobile app",
+    "patient-id": supportPatientId,
   };
 
   return `<!doctype html>
@@ -581,8 +578,7 @@ function buildTawkChatHtml(
       }
 
       function shareHandoffContext() {
-        var summary = ${safeJsonForHtml(handoffSummary.trim().slice(0, 255))};
-        if (!summary || handoffAttempted || !patientLoginReady || !widgetLoaded || startupFailed) return;
+        if (handoffAttempted || !patientLoginReady || !widgetLoaded || startupFailed) return;
         handoffAttempted = true;
 
         function handoffResult(error) {
@@ -597,7 +593,7 @@ function buildTawkChatHtml(
 
         try {
           if (typeof window.Tawk_API.addEvent === "function") {
-            window.Tawk_API.addEvent("alpha-star-mobile-ai-handoff", { summary: summary }, handoffResult);
+            window.Tawk_API.addEvent("alpha-star-mobile-support-opened", ${safeJsonForHtml(handoffAttributes)}, handoffResult);
           } else handoffResult(true);
         } catch (error) { handoffResult(true); }
       }
@@ -769,20 +765,8 @@ const clinicOffers = [
 
 const timeSlots = [
   ["07:00", "7:00 AM"],
-  ["08:00", "8:00 AM"],
   ["09:00", "9:00 AM"],
-  ["10:00", "10:00 AM"],
-  ["11:00", "11:00 AM"],
-  ["12:00", "12:00 PM"],
   ["13:00", "1:00 PM"],
-  ["14:00", "2:00 PM"],
-  ["15:00", "3:00 PM"],
-  ["16:00", "4:00 PM"],
-  ["17:00", "5:00 PM"],
-  ["18:00", "6:00 PM"],
-  ["19:00", "7:00 PM"],
-  ["20:00", "8:00 PM"],
-  ["21:00", "9:00 PM"],
 ] as const;
 
 const assistantWelcomeMessage =
@@ -973,7 +957,7 @@ function displayTimeFromValue(value: string) {
 
 function oneHourSlotLabel(value: string) {
   const [hour = 0, minute = 0] = value.split(":").map(Number);
-  const endHour = (hour + 1) % 24;
+  const endHour = (hour + 2) % 24;
   const endValue = `${String(endHour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
   return `${displayTimeFromValue(value)} - ${displayTimeFromValue(endValue)}`;
 }
@@ -1041,16 +1025,6 @@ function summarizeAppointmentForAssistant(appointment?: Appointment) {
     .filter(Boolean)
     .join("\n");
 }
-
-function buildTawkHistorySummary(messages: AssistantMessage[]) {
-  return messages
-    .slice(-8)
-    .map((message) => `${message.role === "patient" ? "Patient" : "Assistant"}: ${containsAssistantSecret(message.text) ? "[Private security code removed]" : message.text}`)
-    .join(" | ")
-    .replace(/\s+/g, " ")
-    .slice(0, 240);
-}
-
 
 const screenTitles: Record<Screen, string> = {
   schedule: "Appointment Schedule",
@@ -1137,6 +1111,7 @@ export default function App() {
   const pinUnlockAttemptRef = useRef(0);
   const [pinSuccess, setPinSuccess] = useState("");
   const [privacyCovered, setPrivacyCovered] = useState(AppState.currentState !== "active");
+  useAppointmentPush(session, () => { if (pinGate || privacyCovered) return; openScreen("notifications"); if (session) void refreshData(session, true); });
   const lastPatientActivityRef = useRef(Date.now());
   const lastPatientActivityPersistedRef = useRef(0);
   const lastRemoteActivityRef = useRef<{ at: number; uid: string }>({ at: 0, uid: "" });
@@ -1205,7 +1180,6 @@ export default function App() {
   const [tawkBubbleOpen, setTawkBubbleOpen] = useState(false);
   const [tawkPromptVisible, setTawkPromptVisible] = useState(false);
   const [tawkPromptMounted, setTawkPromptMounted] = useState(false);
-  const [humanSupportSummary, setHumanSupportSummary] = useState("");
   const [humanSupportBubbleOpen, setHumanSupportBubbleOpen] = useState(false);
   const [authError, setAuthError] = useState("");
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
@@ -1685,7 +1659,6 @@ export default function App() {
     setShowIntro(false);
     setTawkBubbleOpen(false);
     setHumanSupportBubbleOpen(false);
-    setHumanSupportSummary("");
     tawkBubbleProgress.stopAnimation();
     tawkBubbleProgress.setValue(0);
     setCancelTarget(null);
@@ -1861,12 +1834,11 @@ export default function App() {
     return () => subscription.remove();
   }, [screen, session?.uid]);
 
-  function openHumanSupport(summary = "") {
+  function openHumanSupport() {
     setTawkPromptVisible(false);
     tawkPromptProgress.stopAnimation();
     tawkPromptProgress.setValue(0);
     setTawkPromptMounted(false);
-    setHumanSupportSummary(summary);
     setTawkBubbleOpen(false);
     previousScreenRef.current = screen === "humanSupport" ? previousScreenRef.current : screen;
     setHumanSupportBubbleOpen(true);
@@ -2260,7 +2232,9 @@ export default function App() {
     if (nextScreen === "privacyPolicy" || nextScreen === "termsAndConditions" || (nextScreen === "chat" && screen !== "privacyPolicy" && screen !== "termsAndConditions")) {
       assistantPrivacyReturnRef.current = null;
     }
-    if (nextScreen !== screen) {
+    const keepBookingReturn = previousScreenRef.current === "appointments"
+      && ["schedule", "reschedule"].includes(screen) && ["schedule", "reschedule"].includes(nextScreen);
+    if (nextScreen !== screen && !keepBookingReturn) {
       previousScreenRef.current = screen;
     }
     if (nextScreen !== "records") {
@@ -2368,7 +2342,7 @@ export default function App() {
       setScheduleHistoryOpen(false);
       return;
     }
-    openScreen("profile");
+    openScreen(previousScreenRef.current === "appointments" ? "appointments" : "profile");
   }
 
   const signupPasswordChecks = useMemo(
@@ -3241,19 +3215,16 @@ export default function App() {
   async function submitAppointment() {
     if (!session || loading || bookingSubmissionRef.current) return;
     if (hasPendingPatientAppointment(data?.appointments || [])) {
-      Alert.alert(
-        "Active appointment",
-        "You already have an active appointment. View your schedule and wait for completion, or cancel it before booking again.",
-      );
+      Alert.alert("You already have an active appointment");
       return;
     }
     if (!appointmentForm.serviceName || appointmentForm.serviceIds?.length !== 1) {
-      Alert.alert("Select a service", "Please choose a service before booking.");
+      Alert.alert("Select a service");
       return;
     }
     const scheduledAt = toIso(appointmentForm.date, appointmentForm.time);
     if (!scheduledAt) {
-      Alert.alert("Invalid schedule", "Use date format YYYY-MM-DD and time HH:mm.");
+      Alert.alert("Choose a valid date and time");
       return;
     }
     bookingSubmissionRef.current = true;
@@ -3333,7 +3304,7 @@ export default function App() {
     if (!isPatientRescheduleAllowed(currentAppointment)) {
       setRescheduleTarget(null);
       openScreen("schedule");
-      Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
+      Alert.alert("Appointment already approved", "Contact staff to reschedule.");
       return;
     }
     const scheduledAt = isBookingDate(date) && date >= clinicDate() && time ? toIso(date, time) : null;
@@ -3349,7 +3320,7 @@ export default function App() {
       await refreshData(session);
       setRescheduleTarget(null);
       openScreen("schedule");
-      Alert.alert("Reschedule requested", "Clinic staff will review the new time.");
+      Alert.alert("Reschedule requested");
     } catch (error) {
       if (isStaleAppointmentError(error)) {
         await refreshData(session, true);
@@ -3367,7 +3338,7 @@ export default function App() {
   function beginReschedule(appointment: Appointment) {
     if (loading) return;
     if (!isPatientRescheduleAllowed(appointment)) {
-      Alert.alert("Appointment already approved", "This appointment has already been approved. You can cancel it, but only clinic staff can reschedule it.");
+      Alert.alert("Appointment already approved", "Contact staff to reschedule.");
       return;
     }
     setRescheduleTarget(appointment);
@@ -3379,7 +3350,7 @@ export default function App() {
     Keyboard.dismiss();
     setRescheduleTarget(null);
     const notificationReturn = scheduleNotificationReturnRef.current;
-    openScreen(notificationReturn && notificationReturn.patientId === session?.uid ? "schedule" : "profile");
+    openScreen((notificationReturn && notificationReturn.patientId === session?.uid) || previousScreenRef.current === "appointments" ? "schedule" : "profile");
   }
 
   useEffect(() => {
@@ -3525,7 +3496,7 @@ export default function App() {
 
     Alert.alert(
       "Remove all notifications?",
-      "This will clear all clinic notifications from your mobile app.",
+      "",
       [
         { style: "cancel", text: "Cancel" },
         {
@@ -4314,12 +4285,6 @@ export default function App() {
               >
                 {otpSentMessage ? "OTP sent" : "Password updated"}
               </Text>
-              <Text
-                allowFontScaling={false}
-                style={[styles.resetSuccessText]}
-              >
-                {otpSentMessage || resetSuccessMessage}
-              </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => { setResetSuccessMessage(""); setOtpSentMessage(""); }}
@@ -4347,15 +4312,10 @@ export default function App() {
                 allowFontScaling={false}
                 style={[styles.resetSuccessTitle]}
               >
-                Congrats!
-              </Text>
-              <Text
-                allowFontScaling={false}
-                style={[styles.resetSuccessText]}
-              >
-                {signupSuccessMessage}
+                Account created
               </Text>
               <Pressable
+                accessibilityRole="button"
                 onPress={finishSignupSuccess}
                 style={styles.resetSuccessButton}
               >
@@ -4378,10 +4338,7 @@ export default function App() {
           <View style={styles.resetSuccessBackdrop}>
             <View style={styles.resetSuccessCard}>
               <Text allowFontScaling={false} style={styles.resetSuccessTitle}>
-                Congrats!
-              </Text>
-              <Text allowFontScaling={false} style={styles.resetSuccessText}>
-                Your patient account is ready. Continue to sign in with Google.
+                Account ready
               </Text>
               {authError ? (
                 <Text accessibilityRole="alert" allowFontScaling={false} style={styles.authInlineError}>
@@ -4411,6 +4368,7 @@ export default function App() {
   const medicalHistoryReturnScreen = medicalHistoryReturnRef.current;
   const medicalHistoryDetailOpen = Boolean(medicalHistoryReturnScreen) && recordsResumeStep === 6;
   const scheduleReturnsToNotifications = scheduleNotificationReturnRef.current?.patientId === session.uid;
+  const scheduleReturnsToBooking = previousScreenRef.current === "appointments";
 
   return (
     <PatientPrivacyBoundary covered={patientCovered}>
@@ -4488,7 +4446,7 @@ export default function App() {
       {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "schedule" && styles.appointmentScheduleHeader, screen === "appointments" && styles.bookAppointmentHeader, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeFormHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeader]}>
           {screen !== "appointments" && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && <Pressable
-            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : "Back to Profile" : "Back to Home"}
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
             accessibilityState={{ disabled: screen === "reschedule" && loading }}
             disabled={screen === "reschedule" && loading}
@@ -4547,13 +4505,14 @@ export default function App() {
         <View style={styles.resetSuccessBackdrop}>
           <View style={styles.resetSuccessCard}>
             <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Appointment request sent</Text>
-            <Text allowFontScaling={false} style={styles.resetSuccessText}>Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.</Text>
-            <Pressable accessibilityRole="button" onPress={() => setAppointmentSuccessVisible(false)} style={styles.resetSuccessButton}>
-              <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>OK</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => { setAppointmentSuccessVisible(false); openScreen("notifications"); }} style={{ padding: 12, alignItems: "center" }}>
-              <Text style={styles.secondaryText}>View notifications</Text>
-            </Pressable>
+            <View style={styles.logoutConfirmActions}>
+              <Pressable accessibilityRole="button" onPress={() => setAppointmentSuccessVisible(false)} style={styles.logoutConfirmNoButton}>
+                <Text style={styles.logoutConfirmNoText}>Done</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => { setAppointmentSuccessVisible(false); openScreen("notifications"); }} style={styles.logoutConfirmYesButton}>
+                <Text style={styles.logoutConfirmYesText}>Notifications</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -4802,10 +4761,8 @@ export default function App() {
           <HumanSupport
             key={session.uid}
             chatHeight={fullChatAvailableHeight}
-            handoffSummary={humanSupportSummary}
             onBack={closeHumanSupport}
-            patientEmail={session.email}
-            patientName={patientName}
+            patientId={data?.profile?.patientNumber || session.uid}
             session={session}
             tawkConfig={tawkChatConfig}
           />
@@ -4845,10 +4802,8 @@ export default function App() {
                 <HumanSupport
                   key={session.uid}
                   chatHeight={humanSupportPanelLayout.height}
-                  handoffSummary={humanSupportSummary}
                   onBack={closeHumanSupport}
-                  patientEmail={session.email}
-                  patientName={patientName}
+                  patientId={data?.profile?.patientNumber || session.uid}
                   session={session}
                   tawkConfig={tawkChatConfig}
                 />
@@ -5000,18 +4955,15 @@ function PatientLogoutConfirmation({ visible, onCancel, onConfirm }: {
   return <Modal animationType="fade" transparent visible={visible} onRequestClose={onCancel}>
     <View style={styles.resetSuccessBackdrop}>
       <View style={styles.resetSuccessCard}>
-        <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Confirm logout</Text>
-        <Text allowFontScaling={false} style={styles.resetSuccessText}>
-          Are you sure you want to log out of your Alphastar account?
-        </Text>
+        <Text accessibilityRole="header" allowFontScaling={false} style={styles.resetSuccessTitle}>Log out?</Text>
         <View style={styles.logoutConfirmActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="No, stay logged in" onPress={onCancel}
             style={({ pressed }) => [styles.logoutConfirmNoButton, pressed && styles.logoutConfirmButtonPressed]}>
-            <Text allowFontScaling={false} style={styles.logoutConfirmNoText}>No</Text>
+            <Text allowFontScaling={false} style={styles.logoutConfirmNoText}>Cancel</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Yes, log out" onPress={onConfirm}
             style={({ pressed }) => [styles.logoutConfirmYesButton, pressed && styles.logoutConfirmButtonPressed]}>
-            <Text allowFontScaling={false} style={styles.logoutConfirmYesText}>Yes</Text>
+            <Text allowFontScaling={false} style={styles.logoutConfirmYesText}>Log out</Text>
           </Pressable>
         </View>
       </View>
@@ -5252,11 +5204,13 @@ function Appointments({
   onSubmit: () => void;
   onViewSchedule?: () => void;
 }) {
+  const bookingBlocked = hasPendingPatientAppointment(appointments);
   const [catalog, setCatalog] = useState<Array<{service_id:string;service_name:string;description?:string;price?:number|string;status:string}>>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
   const [catalogRetry, setCatalogRetry] = useState(0);
   useEffect(() => {
+    if (bookingBlocked) return;
     let live = true;
     let fetching = false;
     let shouldRetry = true;
@@ -5295,7 +5249,7 @@ function Appointments({
       if (state === "active" && shouldRetry) void loadCatalog();
     });
     return () => { live = false; clearInterval(retryTimer); appState.remove(); };
-  }, [session.uid, session.idToken, catalogRetry]);
+  }, [session.uid, session.idToken, catalogRetry, bookingBlocked]);
   const [slotValid, setSlotValid] = useState(false);
   const [calendarValid, setCalendarValid] = useState(false);
   const [step, setStep] = useState(initialStep);
@@ -5307,6 +5261,14 @@ function Appointments({
   const missingAddress = missingHomeAddressFields(profile);
   const [addressPromptVisible, setAddressPromptVisible] = useState(false);
   const [profileDetailsVisible, setProfileDetailsVisible] = useState(false);
+  useEffect(() => {
+    if (!bookingBlocked) return;
+    setStep(0);
+    setSlotValid(false);
+    setCalendarValid(false);
+    setAddressPromptVisible(false);
+    setProfileDetailsVisible(false);
+  }, [bookingBlocked]);
   const profileDetailsBackRequestRef = useRef<(() => void) | null>(null);
   const profileDetailsKeyboard = useKeyboardFormScroll(`booking-profile:${profileDetailsVisible}`);
   const profileDetailsScrollRef = profileDetailsKeyboard.scrollRef;
@@ -5315,9 +5277,9 @@ function Appointments({
   const selectedService = catalog.find(service => service.service_id === selectedServiceId);
   const hasSelectedService = form.serviceIds?.length === 1 && selectedService?.service_name === form.serviceName;
   const dateValid = isBookingDate(form.date) && form.date >= clinicDate();
-  const canContinue = step === 0 ? hasSelectedService : step === 1 ? dateValid && calendarValid : step === 2 ? slotValid && Boolean(form.time) : true;
+  const canContinue = !bookingBlocked && (step === 0 ? hasSelectedService : step === 1 ? dateValid && calendarValid : step === 2 ? slotValid && Boolean(form.time) : true);
   const canOpenStep = (index: number) => {
-    if (busy) return false;
+    if (busy || bookingBlocked) return false;
     if (index <= step) return true;
     if (!hasSelectedService) return false;
     if (index >= 2 && (!dateValid || step === 1 && !calendarValid)) return false;
@@ -5358,6 +5320,7 @@ function Appointments({
   const serviceLayout = `${serviceCardWidth}:${fontScale}`;
   const serviceCardHeight = Math.ceil(Math.max(58, ...Object.values(serviceTextSizes)
     .filter(size => size.layout === serviceLayout).map(size => size.height + 24)));
+  const visibleStep = bookingBlocked ? 0 : step;
   const bookingHeading = <>
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.2} style={styles.bookingTitle}>Alphastar Home Service</Text>
         <View style={styles.bookingSteps}>
@@ -5365,25 +5328,36 @@ function Appointments({
             key={label}
             accessibilityRole="button"
             accessibilityLabel={`Step ${index + 1}: ${label}`}
-            accessibilityState={{ selected: index === step, disabled: !canOpenStep(index) }}
+            accessibilityState={{ selected: index === visibleStep, disabled: !canOpenStep(index) }}
             disabled={!canOpenStep(index)}
             onPress={() => requestStep(index)}
             style={({ pressed }) => [styles.bookingStep, pressed && { opacity: 0.7 }]}
           >
-            {index < steps.length - 1 && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.bookingStepConnector, index < step && styles.bookingStepConnectorActive]} />}
-            <View style={[styles.bookingStepDot, index <= step && styles.bookingStepActive]}><Text maxFontSizeMultiplier={1.2} style={[styles.bookingStepNumber, index <= step && styles.bookingStepNumberActive]}>{index + 1}</Text></View>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.2} style={[styles.bookingStepLabel, index === step && styles.bookingStepLabelActive]}>{label}</Text>
+            {index < steps.length - 1 && <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.bookingStepConnector, index < visibleStep && styles.bookingStepConnectorActive]} />}
+            <View style={[styles.bookingStepDot, index <= visibleStep && styles.bookingStepActive]}><Text maxFontSizeMultiplier={1.2} style={[styles.bookingStepNumber, index <= visibleStep && styles.bookingStepNumberActive]}>{index + 1}</Text></View>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.2} style={[styles.bookingStepLabel, index === visibleStep && styles.bookingStepLabelActive]}>{label}</Text>
           </Pressable>)}
         </View>
-        <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>
-        <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes (optional)", "Review appointment"][step]}</Text>
+        {!bookingBlocked && <>
+          <Text accessibilityLiveRegion="polite" style={[styles.bookingIntro, { marginBottom: 8 }]}>Step {step + 1} of 5 · {steps[step]}</Text>
+          <Text accessibilityRole="header" style={styles.bookingLabel}>{["Select a service", "Preferred date", "Available time", "Notes (optional)", "Review appointment"][step]}</Text>
+        </>}
   </>;
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      {hasPendingPatientAppointment(appointments) ? <View style={[styles.bookingPanel, { padding: 20, gap: 14 }]}>
-        <Text accessibilityRole="header" style={styles.bookingLabel}>You already have an active appointment</Text>
-        <Text style={styles.muted}>Only one home-service appointment can be active at a time. Wait for it to be completed, or cancel it before booking again.</Text>
-        <Pressable accessibilityRole="button" onPress={onViewSchedule} style={styles.primaryButton}><Text style={styles.primaryText}>View my schedule</Text></Pressable>
+      {bookingBlocked ? <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
+        {bookingHeading}
+        <ScrollView style={styles.bookingScroll} contentContainerStyle={styles.bookingActiveContent} showsVerticalScrollIndicator={false}>
+          <Text accessibilityLiveRegion="polite" style={styles.bookingActiveText}>You already have an active home-service appointment.</Text>
+          <Pressable accessibilityRole="link" onPress={onViewSchedule} style={styles.bookingActiveLink}>
+            <Text style={styles.bookingActiveLinkText}>Go to your active appointment schedule</Text>
+          </Pressable>
+        </ScrollView>
+        <View style={styles.bookingActiveFooter}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Next" accessibilityState={{ disabled: true }} disabled style={[styles.bookingNextButton, styles.bookingInactiveNext]}>
+            <Text style={styles.bookingInactiveNextText}>Next</Text>
+          </Pressable>
+        </View>
       </View> : <>
       <View style={[styles.bookingPanel, { flex: 1, minHeight: 0, paddingTop: 12, paddingBottom: 12 }]}>
         {step !== 3 && bookingHeading}
@@ -5391,7 +5365,6 @@ function Appointments({
         {/* Let Notes scroll past its heading when the keyboard leaves little room. */}
         {step === 3 && bookingHeading}
         {step === 0 && <>
-        <Text style={styles.bookingFooter}>Choose one service. Home visits run from 7:00 AM to 10:00 AM, with three patients per day across all services.</Text>
         {catalogLoading && !catalog.length ? <View accessibilityLiveRegion="polite" style={[styles.bookingServicesStatus, styles.bookingServicesStatusFill]}>
           <ActivityIndicator accessibilityLabel="Loading services" color="#0f8f82" size="small" />
           <Text style={styles.bookingServicesStatusText}>Loading...</Text>
@@ -5460,7 +5433,6 @@ function Appointments({
           <Text style={styles.bookingLabel}>Schedule</Text><Text style={styles.cardMain}>{formatDate(toIso(form.date, form.time) || undefined)}</Text>
           <Text style={styles.bookingLabel}>Home-service address</Text><Text style={styles.cardMain}>{profile.address || "Profile address"}</Text>
           <Text style={styles.bookingLabel}>Notes</Text><Text style={styles.cardMain}>{form.notes.trim() || "No notes added"}</Text>
-          <Text style={styles.bookingFooter}>Your request is pending staff approval. Wait for staff to approve it and coordinate your home visit and any payment before proceeding.</Text>
           {!slotValid && <Text style={styles.bookingFooter}>Your selected time is being checked or is no longer available. Go back to Time to choose an available slot.</Text>}
         </View>}
         </ScrollView>
@@ -5481,22 +5453,19 @@ function Appointments({
       >
         <View style={styles.resetSuccessBackdrop}>
           <View style={[styles.resetSuccessCard, styles.bookingAddressPromptCard]}>
-            <Text allowFontScaling={false} style={[styles.resetSuccessTitle, styles.bookingAddressPromptTitle]}>Complete the requirements below</Text>
-            <Text allowFontScaling={false} style={styles.resetSuccessText}>
-              Please complete the required address fields below before continuing with your home-service appointment.
-            </Text>
-            {missingAddress.length > 0 ? <View style={styles.bookingAddressPromptFieldList}>
+            <Text accessibilityRole="header" allowFontScaling={false} style={[styles.resetSuccessTitle, styles.bookingAddressPromptTitle]}>Complete your address</Text>
+            {missingAddress.length > 0 ? <ScrollView style={{ flexGrow: 0, alignSelf: "stretch" }} contentContainerStyle={styles.bookingAddressPromptFieldList} showsVerticalScrollIndicator={false}>
               {missingAddress.map((field) => <View key={field} style={styles.bookingAddressMissingRow}>
                 <Text allowFontScaling={false} style={styles.bookingAddressPromptBullet}>•</Text>
-                <Text allowFontScaling={false} style={styles.bookingAddressPromptFieldText}>{field}: Please fill in this field.</Text>
+                <Text allowFontScaling={false} style={styles.bookingAddressPromptFieldText}>{field}</Text>
               </View>)}
-            </View> : null}
+            </ScrollView> : null}
             <View style={styles.bookingAddressPromptActions}>
               <Pressable accessibilityRole="button" onPress={closeAddressPrompt} style={styles.bookingAddressLaterButton}>
-                <Text allowFontScaling={false} style={styles.bookingAddressLaterText}>Maybe later</Text>
+                <Text allowFontScaling={false} style={styles.bookingAddressLaterText}>Cancel</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={openProfileDetails} style={styles.bookingAddressGoButton}>
-                <Text allowFontScaling={false} style={styles.bookingAddressGoText}>Go to Profile details</Text>
+                <Text allowFontScaling={false} style={styles.bookingAddressGoText}>Edit address</Text>
               </Pressable>
             </View>
           </View>
@@ -5974,6 +5943,7 @@ function ChoiceField({
               <AppIcon name="x" size={19} color="#0f766e" />
             </Pressable>
           </View>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
           {options.map((option) => <Pressable
             key={option}
             accessibilityRole="button"
@@ -5984,6 +5954,7 @@ function ChoiceField({
             <Text style={[styles.recordChoiceOptionText, option === value && styles.recordChoiceOptionTextSelected]}>{option}</Text>
             {option === value && <AppIcon name="check" size={17} color="#0f766e" />}
           </Pressable>)}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -6032,9 +6003,6 @@ function Records({
   const initialPersonal = useMemo(() => ({
     age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
   }), [profile?.contactNumber, profile?.email, profile?.phone]);
-  const { width: recordViewportWidth } = useWindowDimensions();
-  const [submittedHeaderWidth, setSubmittedHeaderWidth] = useState<number | null>(null);
-  const submittedHeaderLayout = submittedSmpeHeaderLayout(submittedHeaderWidth ?? recordViewportWidth - 50);
   const emptyHistory = useMemo(
     () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
     [],
@@ -6114,6 +6082,7 @@ function Records({
           "smpe",
           record.medicalRecordId || "",
           record.status || "",
+          String(record.status || "").trim().toLowerCase() === "approved" ? "Completed" : record.status || "Pending Review",
           formatDate(record.submittedAt || record.recordedAt),
           record.staffRemarks || "",
           ...personalBackgroundFields.map(([key, label]) => `${label} ${record.personalBackground?.[key] || ""}`),
@@ -6314,13 +6283,64 @@ function Records({
     }
   };
 
+  const renderHistoryCard = (record: MedicalRecord) => {
+    const status = String(record.status || "Pending Review").trim();
+    const approved = status.toLowerCase() === "approved";
+    const rejected = status.toLowerCase() === "rejected";
+    const correction = status.toLowerCase() === "needs correction";
+    const label = approved ? "Completed" : status.toLowerCase() === "pending review" ? "Pending Review" : status;
+    return <View key={record.id} style={[styles.recordStatusCard, styles.recordSubmittedCard]}>
+      <View style={styles.recordSubmittedHeader}>
+        <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>Student Medical &amp; Physical Examination</Text>
+        <View style={[styles.recordSubmittedBadge,
+          approved && styles.recordStatusBadgeApproved, rejected && styles.recordStatusBadgeRejected, correction && styles.recordStatusBadgeCorrection]}>
+          <Text style={[styles.recordDetailStatus,
+            approved && styles.recordStatusTextApproved, rejected && styles.recordStatusTextRejected, correction && styles.recordStatusTextCorrection]}>{label}</Text>
+        </View>
+      </View>
+      <View style={styles.recordSubmittedPanel}>
+        <Text style={styles.recordSubmittedPanelTitle}>Submission details</Text>
+        <View style={styles.recordSubmittedMetaCopy}>
+          <Text style={styles.recordSubmittedMetaLabel}>Submitted on</Text>
+          <Text style={styles.recordSubmittedMetaValue}>{formatDate(record.submittedAt || record.recordedAt)}</Text>
+        </View>
+        {!!record.medicalRecordId && <View style={styles.recordSubmittedMetaCopy}>
+          <Text style={styles.recordSubmittedMetaLabel}>Record ID</Text>
+          <Text selectable style={styles.recordSubmittedMetaValue}>{record.medicalRecordId}</Text>
+        </View>}
+      </View>
+      {!!record.staffRemarks && <View style={styles.recordStatusRemarksPanel}>
+        <Text style={styles.recordStatusRemarksLabel}>Staff remarks</Text>
+        <Text style={styles.recordStatusRemarks}>{record.staffRemarks}</Text>
+      </View>}
+      <View style={styles.recordSubmittedActions}>
+        <Pressable accessibilityRole="button"
+          accessibilityLabel={`View SMPE Record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityHint="Opens this saved medical record"
+          onPress={() => viewSubmittedRecord(record)}
+          style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed]}>
+          <Text style={styles.medicalHistoryRecordsButtonText}>View record</Text>
+        </Pressable>
+        {approved && <Pressable accessibilityRole="button"
+          accessibilityLabel={`Print your SMPE record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityHint="Opens the phone's print screen. You can also save the form as a PDF."
+          accessibilityState={{ busy: printingRecordId === record.id, disabled: printingRecordId !== null }}
+          disabled={printingRecordId !== null} onPress={() => printSubmittedRecord(record)}
+          style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed, printingRecordId !== null && styles.disabled]}>
+          <Text style={styles.medicalHistoryRecordsButtonText}>{printingRecordId === record.id ? "Opening..." : "Print / PDF"}</Text>
+          {printingRecordId === record.id && <ActivityIndicator size="small" color="#0f766e" />}
+        </Pressable>}
+      </View>
+    </View>;
+  };
+
   if (statusOnly) {
     const showingSubmittedDetails = step === 6;
     const submittedPersonal: Partial<NonNullable<MedicalRecord["personalBackground"]>> = statusRecord?.personalBackground || {};
     return <>
     <ScrollView
       ref={historyScrollRef}
-      contentContainerStyle={[styles.recordStatusContent, statusRecord && !showingSubmittedDetails && !medicalHistorySearchQuery && styles.recordSubmittedContent]}
+      contentContainerStyle={[styles.recordStatusContent, !showingSubmittedDetails && submittedMedicalRecords.length > 0 && styles.recordSubmittedContent]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       style={styles.recordScrollView}
@@ -6347,22 +6367,7 @@ function Records({
         <Text style={styles.recordSubmittedDetailValue}>This SMPE record is not available right now. Use the back arrow to return to Medical History.</Text>
       </View> : medicalHistorySearchQuery ? <>
         <Text style={styles.recordListSectionTitle}>Matching medical history</Text>
-        {medicalHistorySearchResults.length ? medicalHistorySearchResults.map((record) => <Pressable
-          accessibilityHint="Opens this saved medical record"
-          accessibilityRole="button"
-          key={record.id}
-          onPress={() => viewSubmittedRecord(record)}
-          style={({ pressed }) => [styles.recordListItem, pressed && styles.recordListEditCuePressed]}
-        >
-          <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordListLogo} />
-          <View style={styles.recordListCopy}>
-            <Text numberOfLines={2} style={styles.recordListTitle}>Student Medical &amp; Physical Examination</Text>
-            <Text numberOfLines={2} style={styles.recordListText}>{formatDate(record.submittedAt || record.recordedAt)}{record.medicalRecordId ? ` · ${record.medicalRecordId}` : ""}</Text>
-          </View>
-          <View style={[styles.recordDetailStatusBadge, record.status === "Approved" && styles.recordStatusBadgeApproved, record.status === "Rejected" && styles.recordStatusBadgeRejected, record.status === "Needs Correction" && styles.recordStatusBadgeCorrection]}>
-            <Text numberOfLines={1} style={[styles.recordDetailStatus, record.status === "Approved" && styles.recordStatusTextApproved, record.status === "Rejected" && styles.recordStatusTextRejected, record.status === "Needs Correction" && styles.recordStatusTextCorrection]}>{record.status || "Pending Review"}</Text>
-          </View>
-        </Pressable>) : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical history matches that search.</Text></View>}
+        {medicalHistorySearchResults.length ? medicalHistorySearchResults.map(renderHistoryCard) : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical history matches that search.</Text></View>}
       </> : statusRecord || submittedMedicalRecords.length ? <>
         {showingSubmittedDetails && statusRecord ? <View style={[styles.recordStatusCard, styles.recordSubmittedDetailsCard]}>
           <Image accessibilityLabel="Alphastar Clinic logo" source={profileLogoImage} resizeMode="contain" style={styles.recordSubmittedDetailLogo} />
@@ -6390,85 +6395,7 @@ function Records({
           />
         </View> : <>
           <Text accessibilityRole="header" style={styles.recordSubmittedTitle}>Submitted Forms ({statusSummaryRecords.length})</Text>
-          {statusSummaryRecords.map(record => {
-            const pendingReview = !record.status || record.status === "Pending Review";
-            const approved = String(record.status || "").trim().toLowerCase() === "approved";
-            return <View key={record.id} style={[styles.recordStatusCard, styles.recordSubmittedCard]}>
-              <Pressable
-                accessibilityLabel={`View SMPE Record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
-                accessibilityHint="Opens this saved record for reading without printing"
-                accessibilityRole="button"
-                onPress={() => viewSubmittedRecord(record)}
-                style={({ pressed }) => [styles.recordSubmittedOverview, pressed && styles.recordSubmittedOverviewPressed]}
-              >
-              <View onLayout={event => {
-                const width = event.nativeEvent.layout.width;
-                if (width > 0) setSubmittedHeaderWidth(current => Math.abs((current ?? 0) - width) > 0.5 ? width : current);
-              }} style={[styles.recordSubmittedHeader, { gap: submittedHeaderLayout.gap }]}>
-                <View style={[styles.recordSubmittedHeading, { gap: submittedHeaderLayout.gap }]}>
-                  <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={[styles.recordSubmittedLogo, { height: submittedHeaderLayout.logoSize, width: submittedHeaderLayout.logoSize }]} />
-                  <Text
-                    accessibilityLabel="Student Medical & Physical Examination"
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
-                    numberOfLines={2}
-                    allowFontScaling={false}
-                    style={[styles.recordStatusCardTitle, styles.recordSubmittedCardTitle, { fontSize: submittedHeaderLayout.titleFontSize, lineHeight: submittedHeaderLayout.titleLineHeight }]}
-                  >{"Student Medical &\nPhysical Examination"}</Text>
-                </View>
-                <View style={[
-                  styles.recordDetailStatusBadge, styles.recordSubmittedBadge,
-                  { width: submittedHeaderLayout.badgeWidth, gap: submittedHeaderLayout.badgeGap, paddingHorizontal: submittedHeaderLayout.badgePadding },
-                  pendingReview && styles.recordSubmittedBadgePending,
-                  record.status === "Approved" && styles.recordStatusBadgeApproved,
-                  record.status === "Rejected" && styles.recordStatusBadgeRejected,
-                  record.status === "Needs Correction" && styles.recordStatusBadgeCorrection,
-                ]}>
-                  {pendingReview && <AppIcon name="clock" size={submittedHeaderLayout.clockSize} color="#a86c12" />}
-                  <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={1} style={[
-                    styles.recordDetailStatus, styles.recordSubmittedBadgeText,
-                    { fontSize: submittedHeaderLayout.badgeFontSize, lineHeight: submittedHeaderLayout.badgeLineHeight },
-                    pendingReview && styles.recordSubmittedTextPending,
-                    record.status === "Approved" && styles.recordStatusTextApproved,
-                    record.status === "Rejected" && styles.recordStatusTextRejected,
-                    record.status === "Needs Correction" && styles.recordStatusTextCorrection,
-                  ]}>{record.status || "Pending Review"}</Text>
-                </View>
-              </View>
-              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.recordSubmittedDivider} />
-              <View style={styles.recordSubmittedMetaRow}>
-                <AppIcon name="calendar" size={26} color="#0f8f82" style={styles.recordSubmittedMetaIcon} />
-                <View style={styles.recordSubmittedMetaCopy}>
-                  <Text style={styles.recordSubmittedMetaLabel}>Submitted On</Text>
-                  <Text style={styles.recordSubmittedMetaValue}>{formatDate(record.submittedAt || record.recordedAt)}</Text>
-                </View>
-              </View>
-              {record.medicalRecordId && <View style={styles.recordSubmittedMetaRow}>
-                <AppIcon name="file-text" size={26} color="#0f8f82" style={styles.recordSubmittedMetaIcon} />
-                <View style={styles.recordSubmittedMetaCopy}>
-                  <Text style={styles.recordSubmittedMetaLabel}>Record ID</Text>
-                  <Text selectable style={styles.recordSubmittedMetaValue}>{record.medicalRecordId}</Text>
-                </View>
-              </View>}
-              {record.staffRemarks && <View style={styles.recordStatusRemarksPanel}>
-                <Text style={styles.recordStatusRemarksLabel}>Staff remarks</Text>
-                <Text style={styles.recordStatusRemarks}>{record.staffRemarks}</Text>
-              </View>}
-              </Pressable>
-              <Pressable
-                accessibilityLabel={`${approved ? "Print your SMPE record" : "View your SMPE record"}${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
-                accessibilityHint={approved ? "Opens the phone's print screen. You can also save the form as a PDF." : "Shows this saved SMPE form inside Alphastar without opening the phone's print screen"}
-                accessibilityRole="button"
-                accessibilityState={{ busy: approved && printingRecordId === record.id, disabled: approved && printingRecordId !== null }}
-                disabled={approved && printingRecordId !== null}
-                onPress={() => approved ? printSubmittedRecord(record) : viewSubmittedRecord(record)}
-                style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed, approved && printingRecordId !== null && styles.disabled]}
-              >
-                <Text style={styles.medicalHistoryRecordsButtonText}>{printingRecordId === record.id ? "Opening print preview..." : approved ? "Print your SMPE record" : "View SMPE Record"}</Text>
-                {printingRecordId === record.id ? <ActivityIndicator size="small" color="#ffffff" /> : <AppIcon name={approved ? "printer" : "arrow-right"} size={22} color="#ffffff" />}
-              </Pressable>
-            </View>;
-          })}
+          {statusSummaryRecords.map(renderHistoryCard)}
         </>}
       </> : <>
         <Text accessibilityRole="header" style={styles.medicalHistoryEmptySectionTitle}>Submitted forms (0)</Text>
@@ -6583,13 +6510,14 @@ function Records({
       <View style={styles.resetSuccessBackdrop}>
         <View style={styles.resetSuccessCard}>
           <Text allowFontScaling={false} style={styles.resetSuccessTitle}>{lastSubmitWasEdit ? "Changes saved" : "Medical record submitted"}</Text>
-          <Text allowFontScaling={false} style={styles.resetSuccessText}>{lastSubmitWasEdit ? "Your updated Student Medical & Physical Examination was saved and sent for staff review. You can check its notification now or stay on Medical Records." : "Your Student Medical & Physical Examination was saved and sent for staff review. You can check its notification now or stay on Medical Records."}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { setMedicalRecordSuccessVisible(false); onOpenNotifications(); }} style={styles.resetSuccessButton}>
-            <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>Go to Notifications</Text>
-          </Pressable>
-          <Pressable accessibilityHint="Closes this message without undoing your submission" accessibilityRole="button" onPress={() => setMedicalRecordSuccessVisible(false)} style={styles.recordSuccessCancelButton}>
-            <Text allowFontScaling={false} style={styles.secondaryText}>Cancel</Text>
-          </Pressable>
+          <View style={styles.logoutConfirmActions}>
+            <Pressable accessibilityHint="Closes this message without undoing your submission" accessibilityRole="button" onPress={() => setMedicalRecordSuccessVisible(false)} style={styles.logoutConfirmNoButton}>
+              <Text style={styles.logoutConfirmNoText}>Done</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { setMedicalRecordSuccessVisible(false); onOpenNotifications(); }} style={styles.logoutConfirmYesButton}>
+              <Text style={styles.logoutConfirmYesText}>Notifications</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -7695,7 +7623,6 @@ function ProfileDetailsForm({
       <View style={styles.resetSuccessBackdrop}>
         <View style={styles.resetSuccessCard}>
           <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Profile saved</Text>
-          <Text allowFontScaling={false} style={styles.resetSuccessText}>{savedMessage}</Text>
           <Pressable accessibilityRole="button" onPress={() => setSavedMessage("")} style={styles.resetSuccessButton}>
             <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>OK</Text>
           </Pressable>
@@ -7705,13 +7632,12 @@ function ProfileDetailsForm({
     <Modal animationType="fade" transparent visible={leaveConfirmVisible} onRequestClose={cancelLeaving}>
       <View style={styles.resetSuccessBackdrop}>
         <View style={styles.resetSuccessCard}>
-          <Text allowFontScaling={false} style={styles.resetSuccessTitle}>Unsaved changes</Text>
-          <Text allowFontScaling={false} style={styles.resetSuccessText}>Would you like to save your changes as a draft before leaving? A draft stays on this device and does not update your saved profile.</Text>
+          <Text accessibilityRole="header" allowFontScaling={false} style={styles.resetSuccessTitle}>Save draft before leaving?</Text>
           <View style={styles.logoutConfirmActions}>
             <Pressable accessibilityRole="button" accessibilityLabel="Discard profile changes" accessibilityState={{ disabled: leaving }} disabled={leaving}
               onPress={() => { void leaveProfile(false); }}
               style={({ pressed }) => [styles.logoutConfirmNoButton, styles.profileDraftConfirmButton, pressed && styles.logoutConfirmButtonPressed]}>
-              <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={[styles.logoutConfirmNoText, styles.profileDraftConfirmText]}>Discard changes</Text>
+              <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={[styles.logoutConfirmNoText, styles.profileDraftConfirmText]}>Discard</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Save profile draft" accessibilityState={{ disabled: leaving }} disabled={leaving}
               onPress={() => { void leaveProfile(true); }}
@@ -7840,7 +7766,6 @@ function ProfileLocationField({
             />
             {manualEntry ? (
               <View style={styles.profileLocationManualWrap}>
-                <Text allowFontScaling={false} style={styles.profileLocationManualHint}>Enter the location name as it appears in your address.</Text>
                 <PrimaryButton label={`Use “${query.trim() || "location"}”`} onPress={selectManual} buttonStyle={styles.profileLocationManualButton} />
               </View>
             ) : (
@@ -7962,7 +7887,7 @@ function Chat({
   onOpenBooking: () => void;
   onOpenAppPage: (page: "appointments" | "records" | "queue" | "schedule" | "securitySettings" | "medical-history") => void;
   onOpenMedicalRecordEditor: (conversation: AssistantConversationState) => void;
-  onOpenHumanSupport: (handoffSummary: string) => void;
+  onOpenHumanSupport: () => void;
   onOpenPrivacyPolicy: (conversation: AssistantConversationState, page?: "privacyPolicy" | "termsAndConditions") => void;
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
@@ -7990,7 +7915,7 @@ function Chat({
   const [bookingStep, setBookingStep] = useState<AssistantBookingStep>(initialConversation?.bookingStep ?? "idle");
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
-  const [pendingHandoffSummary, setPendingHandoffSummary] = useState(initialConversation?.pendingHandoffSummary ?? "");
+  const pendingHandoffSummary = "";
   const [composerText, setComposerText] = useState(initialConversation?.composerText ?? "");
   const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(initialConversation?.welcomeTopicsReady ?? false);
   const [messages, setMessages] = useState<AssistantMessage[]>(() => initialConversation?.messages ?? [
@@ -8223,9 +8148,9 @@ function Chat({
       queueAssistantMessage(
         replyForLanguage(
           language,
-          "Please choose an available one-hour time slot.",
-          "Pumili po ng available one-hour time slot.",
-          "Please choose po ng available one-hour time slot.",
+          "Please choose an available home-service time slot.",
+          "Pumili po ng available na home-service time slot.",
+          "Please choose po ng available na home-service time slot.",
         ),
         assistantTimeActions(nextDraft.preferredDate),
       );
@@ -8280,9 +8205,9 @@ function Chat({
     );
   }
 
-  function showAppointmentStatus(language = assistantLanguage) {
+  function showAppointmentStatus(language = assistantLanguage, preparedMessage = false) {
     lastStatusTopicRef.current = "appointment";
-    const copy = assistantAppointmentReply(appointments);
+    const copy = assistantAppointmentReply(appointments, preparedMessage);
 
     queueAssistantMessage(
       replyForLanguage(
@@ -8292,10 +8217,11 @@ function Chat({
       ),
       [
         { id: "open-schedule", kind: "quick", label: "Open Appointment Schedule" },
+        ...(!preparedMessage && appointments.length ? [{ id: "prepare-schedule", kind: "quick" as const, label: "Prepare schedule message" }] : []),
         { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "staff", kind: "staff", label: "Talk to Agent Support" },
       ],
-      undefined, { topic: "appointment-status" },
+      undefined, { topic: "appointment-status", ...(preparedMessage ? { feedback: false } : {}) },
     );
   }
 
@@ -8376,9 +8302,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nThese are the hours published on the clinic website. Holiday hours and service schedules may differ; please confirm with staff before visiting.",
-        "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–5:00 PM\nLinggo: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nIto ang nakalathalang oras sa clinic website. Maaaring mag-iba sa holiday at depende sa serbisyo; pakikumpirma muna sa staff bago pumunta.",
-        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nIto po ang hours published on the clinic website. Holiday hours and service schedules may differ; please confirm with staff bago pumunta.",
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM and 1–3 PM. Holiday hours and service schedules may differ; please confirm with staff before visiting.",
+        "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nLinggo: 7:00 AM–12:00 NN at 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM at 1–3 PM. Maaaring mag-iba sa holiday at depende sa serbisyo; pakikumpirma muna sa staff bago pumunta.",
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break po: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM at 1–3 PM. Holiday hours and service schedules may differ; please confirm with staff bago pumunta.",
       ),
       [
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
@@ -8546,12 +8472,10 @@ function Chat({
     ], undefined, { topic });
   }
 
-  function startStaffHandoff(handoffMessages = messages) {
+  function startStaffHandoff() {
     setBookingStep("idle");
-    const summary = buildTawkHistorySummary(handoffMessages);
-    setPendingHandoffSummary(summary);
     queueAssistantMessage(
-      "Would you like me to connect you with an Alphastar Clinic staff member?",
+      "Would you like me to connect you with an Alphastar Clinic staff member? Only your patient ID is shared automatically. You choose what to type and send.",
       [
         { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
         { id: "continue-ai", kind: "quick", label: "Continue with AlphaStar Assistant" },
@@ -8560,7 +8484,6 @@ function Chat({
   }
 
   function handleUnknown(language: AssistantLanguage) {
-    setPendingHandoffSummary(buildTawkHistorySummary(messages));
     queueAssistantMessage(
       replyForLanguage(language,
         "I don't have a reliable answer for that yet. I can help with AlphaStar services, clinic hours, booking, your schedule, records, or login and address steps. Try a specific question such as 'How do I book?' or choose a topic. You can also ask clinic staff.",
@@ -8623,7 +8546,7 @@ function Chat({
 
 
     if (topic === "staff") {
-      startStaffHandoff(handoffSeed ? [...messages, handoffSeed] : messages);
+      startStaffHandoff();
       return;
     }
     if (["account-help", "profile-help", "identity", "reschedule", "cancel", "prices", "results", "preparation"].includes(topic)) {
@@ -8680,6 +8603,10 @@ function Chat({
     }
     if (topic === "appointment-status") {
       showAppointmentStatus(language);
+      return;
+    }
+    if (topic === "schedule-message") {
+      showAppointmentStatus(language, true);
       return;
     }
     if (topic === "requirements") {
@@ -8839,7 +8766,7 @@ function Chat({
     if (bookingStep === "timeSlot") {
       const timeSlot = matchingTimeSlot(text);
       if (!timeSlot) {
-        queueAssistantMessage("Please choose one of the available one-hour time slots.", assistantTimeActions(bookingDraft.preferredDate));
+        queueAssistantMessage("Please choose one of the available home-service time slots.", assistantTimeActions(bookingDraft.preferredDate));
         return;
       }
       askBookingStep("summary", { ...bookingDraft, timeSlot }, language);
@@ -8978,6 +8905,7 @@ function Chat({
 
     const language = assistantLanguage;
     const patientMessage = appendPatientMessage(assistantActionLabel(action.label, language));
+    if (action.id === "prepare-schedule") { showAppointmentStatus(language, true); return; }
     const actionTopics: Partial<Record<string, ClinicAssistantTopic>> = {
       about: "about", app: "app", "how-to-book": "booking-guide", "about-records": "records-guide",
       "terms-and-conditions": "terms", "security-help": "security", "pin-help": "pin-help", "authenticator-help": "authenticator-help", "authenticator-recovery": "authenticator-recovery",
@@ -9078,25 +9006,23 @@ function Chat({
     }
 
     if (action.id === "connect-human") {
-      const summary = pendingHandoffSummary || buildTawkHistorySummary([...messages, patientMessage]);
       queueAssistantMessage(
         "Opening AlphaStar Agent Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.",
         undefined,
         180,
       );
-      const timer = setTimeout(() => onOpenHumanSupport(summary), 260);
+      const timer = setTimeout(() => onOpenHumanSupport(), 260);
       assistantTimersRef.current.push(timer);
       return;
     }
 
     if (action.id === "continue-ai") {
-      setPendingHandoffSummary("");
       queueAssistantMessage("No problem. We can continue here. What would you like help with?", assistantQuickActions);
       return;
     }
 
     if (action.kind === "staff") {
-      startStaffHandoff([...messages, patientMessage]);
+      startStaffHandoff();
       return;
     }
 
@@ -9243,18 +9169,14 @@ function Chat({
 
 function HumanSupport({
   chatHeight,
-  handoffSummary,
   onBack,
-  patientEmail,
-  patientName,
+  patientId,
   session,
   tawkConfig,
 }: {
   chatHeight: number;
-  handoffSummary: string;
   onBack: () => void;
-  patientEmail: string;
-  patientName: string;
+  patientId: string;
   session: Session;
   tawkConfig: TawkChatConfig;
 }) {
@@ -9269,9 +9191,9 @@ function HumanSupport({
   const [reloadKey, setReloadKey] = useState(0);
   const tawkHtml = useMemo(
     () => patientIdentity
-      ? buildTawkChatHtml(tawkConfig, patientName, patientEmail, patientIdentity, handoffSummary)
+      ? buildTawkChatHtml(tawkConfig, patientId, patientIdentity)
       : "",
-    [handoffSummary, patientEmail, patientIdentity, patientName, tawkConfig],
+    [patientId, patientIdentity, tawkConfig],
   );
 
   useEffect(() => {
@@ -9365,7 +9287,7 @@ function HumanSupport({
           ) : patientIdentity ? (
             <>
               <WebView
-                key={`${tawkConfig.embedUrl}-${patientIdentity.userId}-${reloadKey}-${handoffSummary}`}
+                key={`${tawkConfig.embedUrl}-${patientIdentity.userId}-${reloadKey}-${patientId}`}
                 domStorageEnabled
                 javaScriptEnabled
                 originWhitelist={["http://*", "https://*"]}
@@ -9476,7 +9398,7 @@ function AssistantBubble({
       </View>}
       <View style={styles.assistantMessageContent}>
         <View style={[styles.assistantBubble, isPatient && styles.assistantPatientBubble, isSystem && styles.assistantSystemBubble]}>
-          <Text allowFontScaling={false} style={[styles.assistantMessageText, isPatient && styles.assistantPatientText, isSystem && styles.assistantSystemText]}>
+          <Text selectable={!isPatient && !message.greetingName} allowFontScaling={false} style={[styles.assistantMessageText, isPatient && styles.assistantPatientText, isSystem && styles.assistantSystemText]}>
             {message.greetingName ? <>
               {"Hello, "}<Text style={styles.assistantPatientName}>{tagalog ? "Pasyente" : "Patient"}</Text>
               {tagalog ? "! Ako ang Alphastar Help Bot. Pumili sa ibaba o i-type ang tanong mo. Tutulungan kita sa mga hakbang." : "! I’m the Alphastar Help Bot. Choose a topic below or type your question. I’m here to guide you."}
@@ -10056,6 +9978,13 @@ const styles = StyleSheet.create({
   },
   activeAppointmentNoticeText: { ...typography.bodySmall, color: "#214c44" },
   activeAppointmentNoticeLink: { ...typography.buttonSmall, color: "#0f766e", textDecorationLine: "underline", marginTop: 4 },
+  bookingActiveContent: { flexGrow: 1, paddingTop: 24, paddingBottom: 20, gap: 8 },
+  bookingActiveText: { ...typography.body, color: "#315c54", textAlign: "center", flexShrink: 1 },
+  bookingActiveLink: { alignSelf: "stretch", minHeight: 44, paddingVertical: 10, paddingHorizontal: 4, justifyContent: "center" },
+  bookingActiveLinkText: { ...typography.buttonSmall, color: "#0f766e", textAlign: "center", textDecorationLine: "underline" },
+  bookingActiveFooter: { flexShrink: 0, alignItems: "flex-end", paddingTop: 8 },
+  bookingInactiveNext: { backgroundColor: "#e2e8e5", alignItems: "center", minHeight: 44, height: 44 },
+  bookingInactiveNextText: { ...typography.button, color: "#61746d", textAlign: "center" },
   bookingNextButton: {
     alignSelf: "flex-end",
     width: 112,
@@ -10115,16 +10044,11 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   bookingAddressPromptTitle: {
+    ...popup.title,
     alignSelf: "stretch",
-    fontSize: sf(34),
-    lineHeight: sf(42),
-    marginBottom: sy(14),
-    textAlign: "center",
   },
   bookingAddressPromptActions: {
-    flexDirection: "row",
-    gap: 10,
-    width: "100%",
+    ...popup.actions,
   },
   bookingAddressLaterButton: {
     alignItems: "center",
@@ -10148,7 +10072,7 @@ const styles = StyleSheet.create({
     borderColor: "#18b6a8",
     borderRadius: 12,
     borderWidth: 1.5,
-    flex: 1.2,
+    flex: 1,
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: 7,
@@ -13432,16 +13356,16 @@ const styles = StyleSheet.create({
   medicalHistoryEmptyTitle: { ...typography.sectionLarge, color: colors.text, textAlign: "center" },
   medicalHistoryEmptyText: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: 10, maxWidth: 500 },
   medicalHistoryEmptyLink: { ...typography.medium, color: colors.accent, textDecorationLine: "underline" },
-  medicalHistoryRecordsButtonPressed: { backgroundColor: "#0b766b", borderColor: "#0b766b", transform: [{ scale: 0.97 }] },
-  medicalHistoryRecordsButtonText: { ...typography.button, color: "#ffffff", flexShrink: 1, textAlign: "center" },
+  medicalHistoryRecordsButtonPressed: { backgroundColor: "#e7f8f2", borderColor: "#0f8f82" },
+  medicalHistoryRecordsButtonText: { ...typography.buttonSmall, color: "#0f766e", flexShrink: 1, textAlign: "center" },
   recordStatusHeader: { alignItems: "center", flexDirection: "row", gap: 12 },
   recordStatusLogo: { alignItems: "center", backgroundColor: "transparent", height: 68, justifyContent: "center", width: 68 },
   recordStatusLogoImage: { height: 64, width: 64 },
   recordStatusHeaderCopy: { flex: 1, minWidth: 0 },
   recordStatusCardTitle: { ...typography.section, color: "#173f3c", flexShrink: 1, fontSize: 16, lineHeight: 22 },
   recordSubmittedTitle: { ...typography.section, color: "#173f3c", marginBottom: 16 },
-  recordSubmittedContent: { paddingHorizontal: 12 },
-  recordSubmittedCard: { gap: 20, marginBottom: 16, padding: 12 },
+  recordSubmittedContent: { paddingHorizontal: 18 },
+  recordSubmittedCard: { borderColor: "#0f8f82", borderRadius: 14, borderWidth: 2, gap: 14, marginBottom: 16, padding: 18 },
   recordSubmittedOverview: { gap: 20 },
   recordSubmittedOverviewPressed: { opacity: 0.85 },
   recordSubmittedDetailsCard: { gap: 18, padding: 16 },
@@ -13449,11 +13373,11 @@ const styles = StyleSheet.create({
   recordSubmittedDetailRow: { borderBottomColor: "#e4eeeb", borderBottomWidth: 1, gap: 4, paddingVertical: 10 },
   recordSubmittedDetailLabel: { ...typography.bodySmall, color: "#66807a", flexShrink: 1, textAlign: "left" },
   recordSubmittedDetailValue: { ...typography.body, color: "#173f3c", flexShrink: 1, textAlign: "left" },
-  recordSubmittedHeader: { alignItems: "center", flexDirection: "row", flexWrap: "nowrap" },
+  recordSubmittedHeader: { alignItems: "flex-start", gap: 8 },
   recordSubmittedHeading: { alignItems: "center", flex: 1, flexDirection: "row", minWidth: 0 },
   recordSubmittedLogo: { backgroundColor: "transparent", flexShrink: 0 },
-  recordSubmittedCardTitle: { flex: 1, includeFontPadding: false, minWidth: 0 },
-  recordSubmittedBadge: { alignItems: "center", alignSelf: "center", borderRadius: 999, flexDirection: "row", flexShrink: 0, justifyContent: "center", minHeight: 26, paddingVertical: 4 },
+  recordSubmittedCardTitle: { ...typography.section, color: "#214c44", flexShrink: 1, minWidth: 0, width: "100%" },
+  recordSubmittedBadge: { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: "#e7f8f2", borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5 },
   recordSubmittedBadgeText: { includeFontPadding: false, minWidth: 0 },
   recordSubmittedBadgePending: { backgroundColor: "#fff3cf", borderColor: "#f4dc9e" },
   recordSubmittedTextPending: { color: "#a86c12" },
@@ -13463,7 +13387,10 @@ const styles = StyleSheet.create({
   recordSubmittedMetaCopy: { flex: 1, minWidth: 0 },
   recordSubmittedMetaLabel: { ...typography.bodySmall, color: "#637b74", marginBottom: 3 },
   recordSubmittedMetaValue: { ...typography.button, color: "#173f3c", flexShrink: 1 },
-  recordSubmittedButton: { alignItems: "center", backgroundColor: "#0f8f82", borderColor: "#0f8f82", borderRadius: 16, borderWidth: 1, flexDirection: "row", gap: 10, justifyContent: "center", minHeight: 52, paddingHorizontal: 12, paddingVertical: 12 },
+  recordSubmittedPanel: { backgroundColor: "#f4fbf9", borderColor: "#d6eee8", borderWidth: 1, borderRadius: 14, padding: 12, gap: 12 },
+  recordSubmittedPanelTitle: { ...typography.buttonSmall, color: "#55746c", letterSpacing: 0.4, textTransform: "uppercase" },
+  recordSubmittedActions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  recordSubmittedButton: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#d6e9e3", borderRadius: 12, borderWidth: 1, flexDirection: "row", flexGrow: 1, flexBasis: 120, gap: 8, justifyContent: "center", minHeight: 48, paddingHorizontal: 12, paddingVertical: 12 },
   recordStatusRemarksPanel: { backgroundColor: "#fffaf0", borderColor: "#f0e1b9", borderRadius: 12, borderWidth: 1, padding: 12 },
   recordStatusRemarksLabel: { ...typography.buttonSmall, color: "#7a5a1a", marginBottom: 4 },
   recordStatusRemarks: { ...typography.bodySmall, color: "#5d4037", lineHeight: 19 },

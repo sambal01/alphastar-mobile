@@ -86,19 +86,18 @@ test('unlock sends no request before digit six, clears invalid input, and retain
 });
 test('success is an explicit OK popup after parent confirms storage', async () => {
   const f = await fixture({ successMessage: 'Your account was created successfully.', onSuccess() {} });
-  assert.match(f.text(), /Congratulations/); assert.match(f.text(), /OK/);
-  assert.match(f.text(), /AlphaStar logo/); assert.doesNotMatch(f.text(), /✓/);
+  assert.match(f.text(), /PIN saved/); assert.match(f.text(), /OK/);
+  assert.doesNotMatch(f.text(), /Congratulations|created successfully|AlphaStar logo/);
   await f.enter('123456'); assert.equal(f.calls.length, 0);
   await f.close();
 });
 
-test('recovery success uses the branded popup and Continue calls the parent PIN-login action', async () => {
+test('recovery success uses a simple PIN reset popup and Continue calls the parent PIN-login action', async () => {
   let continued = 0;
   const f = await fixture({ recoveryFlow: true, successMessage: 'Your PIN was successfully changed.',
     onSuccess() { continued++; } });
   try {
-    assert.match(f.text(), /Congratulations/); assert.match(f.text(), /AlphaStar logo/);
-    assert.match(f.text(), /Your PIN was successfully changed/);
+    assert.match(f.text(), /PIN reset/); assert.doesNotMatch(f.text(), /Congratulations|Your PIN was successfully changed|AlphaStar logo/);
     const button = f.tree.root.findAllByType('Button').find(n =>
       n.findAllByType('Text').some(t => t.props.children === 'Continue'));
     assert.ok(button);

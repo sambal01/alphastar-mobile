@@ -4724,24 +4724,29 @@ app.patch("/api/staff/profile", async (req, res) => {
 });
 
 const bookingRoutes = registerBookingRoutes(app, { getFirebaseApp: firebaseAdminApp });
-const rescheduleApprovalSweep = setInterval(() => {
-  bookingRoutes.autoApproveDueReschedules().catch((error) => {
-    console.error("Automatic reschedule approval failed:", error.message || error);
+// Only the running server starts workers; imports of its helpers stay inert.
+if (require.main === module) {
+  const rescheduleApprovalSweep = setInterval(() => {
+    bookingRoutes.autoApproveDueReschedules().catch((error) => {
+      console.error("Automatic reschedule approval failed:", error.message || error);
+    });
+  }, 10 * 1000);
+  rescheduleApprovalSweep.unref?.();
+  void bookingRoutes.autoApproveDueReschedules().catch((error) => {
+    console.error("Initial automatic reschedule approval check failed:", error.message || error);
   });
-}, 10 * 1000);
-rescheduleApprovalSweep.unref?.();
-void bookingRoutes.autoApproveDueReschedules().catch((error) => {
-  console.error("Initial automatic reschedule approval check failed:", error.message || error);
-});
-const appointmentScheduleSweep = setInterval(() => {
-  bookingRoutes.processDueAppointments().catch((error) => {
-    console.error("Automatic appointment reminder/expiry check failed:", error.message || error);
+  const appointmentScheduleSweep = setInterval(() => {
+    bookingRoutes.processDueAppointments().catch((error) => {
+      console.error("Automatic appointment reminder/expiry check failed:", error.message || error);
+    });
+    bookingRoutes.dispatchPush().catch(() => {});
+  }, 60 * 1000);
+  appointmentScheduleSweep.unref?.();
+  void bookingRoutes.processDueAppointments().catch((error) => {
+    console.error("Initial appointment reminder/expiry check failed:", error.message || error);
   });
-}, 60 * 1000);
-appointmentScheduleSweep.unref?.();
-void bookingRoutes.processDueAppointments().catch((error) => {
-  console.error("Initial appointment reminder/expiry check failed:", error.message || error);
-});
+  void bookingRoutes.dispatchPush().catch(() => {});
+}
 registerQueueRoutes(app, { getFirebaseApp: firebaseAdminApp });
 registerSmpeRoutes(app);
 registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });

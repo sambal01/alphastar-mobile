@@ -35,7 +35,7 @@ function renderNotice(notice, width = 320, rejectLink = false) {
 }
 
 test('privacy and terms have one content revision, unique readable sections, and safe reference/contact links', () => {
-  assert.equal(LEGAL_NOTICES_UPDATED, 'October 12, 2026');
+  assert.equal(LEGAL_NOTICES_UPDATED, 'October 29, 2026');
   for (const notice of [privacyPolicyNotice, termsAndConditionsNotice]) {
     assert.equal(notice.updatedAt, LEGAL_NOTICES_UPDATED);
     assert.ok(notice.introduction.length > 60);
@@ -60,7 +60,8 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.match(sections.security, /ten minutes/);
   assert.match(sections.security, /Google manages the Google account password/);
   assert.match(sections.chat, /like\/dislike feedback/);
-  assert.match(sections.chat, /name, email, identifier, and a short conversation summary/);
+  assert.match(sections.chat, /shares your patient identifier/);
+  assert.match(sections.chat, /does not automatically share your name, email, booking reference or Help Bot transcript/);
   assert.match(sections.records, /outside the app's access controls/);
   assert.ok(privacyPolicyNotice.sections.find(section => section.id === 'choices').links.some(link => link.url === 'https://privacy.gov.ph/data-privacy-act/'));
 });

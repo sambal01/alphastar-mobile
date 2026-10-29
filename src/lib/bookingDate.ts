@@ -25,3 +25,12 @@ export function bookingDateLabel(value: string): string {
     ? new Date(`${value}T00:00:00Z`).toLocaleDateString("en-PH", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" })
     : "Choose a date";
 }
+
+export function bookingDayState(day?: { status: string; capacity: number; bookedCount: number; remaining: number } | null): "available" | "full" | "unavailable" {
+  if (!day || !Number.isSafeInteger(day.capacity) || day.capacity < 1 ||
+    !Number.isSafeInteger(day.bookedCount) || day.bookedCount < 0 ||
+    !Number.isSafeInteger(day.remaining) || day.remaining < 0 || day.remaining > day.capacity ||
+    day.status === "unavailable") return "unavailable";
+  if (day.status === "full" || day.bookedCount >= day.capacity || day.remaining === 0) return "full";
+  return day.status === "available" && day.remaining <= day.capacity - day.bookedCount ? "available" : "unavailable";
+}

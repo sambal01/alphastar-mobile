@@ -33,14 +33,16 @@ export default function RescheduleAppointment({ session, appointment, appointmen
   const setDate = (date: string) => setDraft(current => ({ ...current, date }));
   const setTime = (time: string) => setDraft(current => ({ ...current, time }));
   const [slotValid, setSlotValid] = useState(false);
+  const [calendarValid, setCalendarValid] = useState(false);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const submitting = useRef(false);
   const serviceName = appointment.serviceName || "";
   const dateValid = isBookingDate(date) && date >= clinicDate();
-  const canSubmit = !busy && Boolean(serviceName) && dateValid && Boolean(time) && slotValid;
-  const selectionReady = dateValid && Boolean(time) && slotValid;
+  const canSubmit = !busy && Boolean(serviceName) && dateValid && calendarValid && Boolean(time) && slotValid;
+  const selectionReady = dateValid && calendarValid && Boolean(time) && slotValid;
   const nextAction = !serviceName ? "Contact the clinic to update this appointment."
     : !dateValid ? "Choose today or a future date."
+    : !calendarValid ? "Choose an available date."
     : !time ? "Select an available time to continue."
     : !slotValid ? "Checking your selected time..."
     : "Review your new schedule, then send your request.";
@@ -49,7 +51,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
     ? scheduled.toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" })
     : "To be confirmed";
   const currentTime = Number.isFinite(scheduled.getTime())
-    ? scheduled.toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" })
+    ? scheduled.toLocaleTimeString("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }) + (appointment.endTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(appointment.endTime) ? ` – ${slotTimeLabel(appointment.endTime)}` : "")
     : "To be confirmed";
 
   async function submit() {
@@ -107,8 +109,8 @@ export default function RescheduleAppointment({ session, appointment, appointmen
           <View style={styles.summaryHeading}>
             <View style={styles.summaryIcon}><AppIcon name="calendar" size={23} color={colors.accent} /></View>
             <View style={styles.flexCopy}>
-              <Text style={styles.label}>Current appointment</Text>
-              <Text style={styles.service}>{serviceName || "Clinic appointment"}</Text>
+              <Text style={styles.label}>Home-service appointment</Text>
+              <Text style={styles.service}>{serviceName || "Home service"}</Text>
             </View>
           </View>
           <View style={styles.currentSchedule}>
@@ -130,7 +132,9 @@ export default function RescheduleAppointment({ session, appointment, appointmen
               initiallyExpanded={false}
               style={styles.datePicker}
               value={date}
+              onValidity={setCalendarValid}
               onChange={nextDate => {
+                setCalendarValid(false);
                 setSlotValid(false);
                 setTime("");
                 setDate(nextDate);
@@ -140,9 +144,9 @@ export default function RescheduleAppointment({ session, appointment, appointmen
           <View style={styles.section}>
             <View style={styles.sectionHeading}>
               <View style={styles.step}><Text style={styles.stepText}>2</Text></View>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>Choose a time</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Home-service time</Text>
             </View>
-            <Text style={styles.timeHint}>{bookingDateLabel(date)} · Philippine time</Text>
+            <Text style={styles.timeHint}>{bookingDateLabel(date)}</Text>
             {serviceName ? (
               <ServiceTimeSlots
                 key={date}
@@ -152,6 +156,7 @@ export default function RescheduleAppointment({ session, appointment, appointmen
                 service={serviceName}
                 date={date}
                 selected={time}
+                dateAvailable={calendarValid}
                 refreshKey={appointments.map(item => `${item.id}:${item.status}:${item.updatedAt}`).join("|")}
                 onSelect={setTime}
                 onValidity={setSlotValid}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import AppIcon from "./AppIcon";
@@ -9,6 +9,7 @@ import { patientPin } from "../lib/patientPin";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 import { cardSurface, colors, headerDividerShadow } from "../theme/layout";
 import { typography } from "../theme/typography";
+import { popup } from "../theme/popup";
 import AuthenticatorSettings, { type AuthenticatorChangeHandler } from "./AuthenticatorSettings";
 
 type Page = "menu" | "pin" | "password" | "passwordOtp" | "authenticator";
@@ -255,11 +256,10 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
       </ScrollView>
     </KeyboardAvoidingView>}
     <PatientModal visible={Boolean(success)} transparent animationType="fade" onRequestClose={menu}>
-      <View style={s.backdrop}><View style={s.successCard}>
-        <Image accessibilityLabel="AlphaStar logo" source={require("../../assets/alphastarlogo.png")} resizeMode="contain" style={s.logo} />
-        <Text style={s.passwordTitle}>Congratulations!</Text><Text style={s.successText}>{success}</Text>
-        {!!warning && <Text style={s.passwordHelp}>{warning}</Text>}
-        <Pressable accessibilityRole="button" style={s.primary} onPress={menu}><Text style={s.primaryText}>Continue</Text></Pressable>
+      <View style={popup.backdrop}><View accessibilityViewIsModal style={popup.card}>
+        <Text accessibilityRole="header" style={popup.title}>{page === "pin" ? "PIN updated" : "Password updated"}</Text>
+        {!!warning && <Text accessibilityRole="alert" style={popup.copy}>{warning}</Text>}
+        <Pressable accessibilityRole="button" style={[popup.button, popup.primary, { flex: 0 }]} onPress={menu}><Text style={[popup.buttonText, popup.primaryText]}>Done</Text></Pressable>
       </View></View>
     </PatientModal>
   </SafeAreaView>;
@@ -291,5 +291,4 @@ const s = StyleSheet.create({
   passwordPrimary: { backgroundColor: "#18b6a8", borderRadius: 16, minHeight: 58 }, passwordPrimaryText: { fontFamily: "Poppins_600SemiBold", fontWeight: "normal" },
   passwordHelp: { fontFamily: "Inter_400Regular", fontSize: 12, lineHeight: 19, color: colors.muted, marginTop: 14 }, error: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 20, color: colors.danger, marginTop: 12 }, primary: { minHeight: 52, width: "100%", marginTop: 20, backgroundColor: "#15b4a8", borderRadius: 16, alignItems: "center", justifyContent: "center", padding: 14 }, primaryText: { fontFamily: "Inter_700Bold", fontSize: 16, color: "white", textAlign: "center" },
   otpBody: { width: "100%", maxWidth: 440, alignItems: "center", paddingTop: 24 }, otpHero: { width: 80, height: 80, borderRadius: 40, backgroundColor: "#e6fff4", alignItems: "center", justifyContent: "center", marginBottom: 22 }, otpTitle: { color: "#123e36", fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 35, textAlign: "center" }, otpHint: { color: colors.muted, fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 24, textAlign: "center", marginTop: 12, marginBottom: 26 }, otpLabel: { color: colors.text, fontFamily: "Inter_600SemiBold", fontSize: 16, marginBottom: 12 }, codeRow: { flexDirection: "row", gap: 7, position: "relative", minHeight: 52 }, codeCell: { height: 52, borderRadius: 10, backgroundColor: "#ffffffb8", borderWidth: 1, borderColor: "#c7dfd7", alignItems: "center", justifyContent: "center" }, codeCellActive: { borderColor: colors.accent, borderWidth: 1.5 }, codeDigit: { color: "#164d43", fontFamily: "Inter_700Bold", fontSize: 20 }, codeInput: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, color: "transparent", backgroundColor: "transparent", padding: 0, fontSize: 1 }, otpTimer: { color: colors.muted, fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 14 }, resend: { minHeight: 48, justifyContent: "center", marginTop: 12 },
-  backdrop: { flex: 1, backgroundColor: "#123e3670", padding: 24, alignItems: "center", justifyContent: "center" }, successCard: { width: "100%", maxWidth: 360, backgroundColor: "white", borderRadius: 24, padding: 24, alignItems: "center" }, logo: { width: 84, height: 84, marginBottom: 14 }, successText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 23, color: colors.muted, textAlign: "center", marginTop: 10 },
 });

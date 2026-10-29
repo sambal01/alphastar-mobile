@@ -15,7 +15,7 @@ export type PatientLegalNotice = {
 
 // Update this date only when the notice changes, not every time the app opens.
 // Clinic review is required before release. See docs/patient-legal-notices.md.
-export const LEGAL_NOTICES_UPDATED = "October 12, 2026";
+export const LEGAL_NOTICES_UPDATED = "October 29, 2026";
 const clinicEmail = { label: "Email Alphastar Clinic", url: "mailto:info@alphastarlabclinic.com" };
 
 export const privacyPolicyNotice: PatientLegalNotice = {
@@ -66,11 +66,11 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "chat", title: "Chat With Us and Agent Support",
-      body: "The Help Bot uses built-in guides, not a generative AI service. It can use the account information supplied to the chat for supported status features. English/Tagalog choices, messages, timestamps, and like/dislike feedback are kept in that chat's app memory; feedback is not automatically sent to clinic staff. If you choose to connect to Agent Support, your account name, email, identifier, and a short conversation summary may be shared with tawk.to to provide context. Messages you send there are handled by that support service. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
+      body: "The Help Bot uses built-in guides, not a generative AI service. It can use the account information supplied to the chat for supported status features. English/Tagalog choices, messages, timestamps, and like/dislike feedback are kept in that chat's app memory; feedback is not automatically sent to clinic staff. My Schedule can prepare a message using your loaded home-service details and booking reference; you review, copy and send it yourself. If you choose to connect to Agent Support, the app shares your patient identifier using an authenticated tawk.to session. It does not automatically share your name, email, booking reference or Help Bot transcript. Messages you choose to send there are handled by that support service. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
     },
     {
       id: "records", title: "Medical forms, printing, and notifications",
-      body: "Submitted SMPE forms are stored for clinic review. Pending, approved, or other review labels describe the form's status; they are not a diagnosis or a promise of clinical clearance. If you print or save a record using your phone's print tools, the resulting copy is outside the app's access controls. Keep it private. The app also displays service notifications; removing a notification does not remove the underlying appointment or medical record.",
+      body: "Submitted SMPE forms are stored for clinic review. Pending, approved, or other review labels describe the form's status; they are not a diagnosis or a promise of clinical clearance. If you print or save a record using your phone's print tools, the resulting copy is outside the app's access controls. Keep it private. With your device notification permission, home-service reminders and staff updates can be sent through Expo and Google FCM or Apple APNs, using a device push token, account identifier and notification content. Delivery depends on connectivity and provider configuration. Notifications remain available in the app; removing one does not remove the underlying appointment or medical record. Device registrations are updated on sign-in and session cleanup; offline sign-out cannot immediately revoke a registration already saved remotely.",
     },
     {
       id: "retention", title: "Retention, logout, and deletion requests",

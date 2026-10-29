@@ -5,9 +5,10 @@ const { isHomeServiceAppointment } = require("./appointment-mode");
 module.exports.create = function ({ BookingError, serviceKey, normalizeService, requireDate, validateSlots, appointmentLocation, consumesCapacity }) {
   const DAILY_CAPACITY = 3;
   const SLOT_CAPACITY = 1;
-  const defaultSlots = () => [7, 8, 9].map(hour => ({
-    id: `${String(hour).padStart(2, "0")}00-${String(hour + 1).padStart(2, "0")}00`,
-    startTime: `${String(hour).padStart(2, "0")}:00`, endTime: `${String(hour + 1).padStart(2, "0")}:00`,
+  const POLICY = "two-hour-v1";
+  const defaultSlots = () => [7, 9, 13].map(hour => ({
+    id: `${String(hour).padStart(2, "0")}00-${String(hour + 2).padStart(2, "0")}00`,
+    startTime: `${String(hour).padStart(2, "0")}:00`, endTime: `${String(hour + 2).padStart(2, "0")}:00`,
     capacity: SLOT_CAPACITY, isBreak: false, closed: false,
   }));
   function minutes(value) {
@@ -37,11 +38,12 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
   function configuredSlots(saved) {
     if (!saved) return defaultSlots();
     const rows = Object.values(saved.slots || {});
-    // Saved copies of the previous default adopt the new hourly layout at
-    // read time. Do not rewrite schedules or shorten any existing appointment.
-    if (rows.length === 1 && rows[0].startTime === "07:00" && rows[0].endTime === "10:00" &&
-      Number(rows[0].capacity) === DAILY_CAPACITY && !rows[0].closed && !rows[0].isBreak) return defaultSlots();
-    return rows;
+    return defaultSlots().map(slot => {
+      const matching = rows.find(row => row.startTime === slot.startTime && row.endTime === slot.endTime);
+      const closed = !rows.length || (saved.homeServicePolicy === POLICY ? !matching || matching.closed || matching.isBreak
+        : rows.some(row => (row.closed || row.isBreak) && minutes(row.startTime) < minutes(slot.endTime) && minutes(row.endTime) > minutes(slot.startTime)));
+      return { ...slot, closed: Boolean(closed) };
+    });
   }
   function bookings(root, date, excludedId = "") {
     return Object.entries(root.appointments || {}).filter(([id, item]) =>
@@ -60,6 +62,7 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
       return { ...slot, capacity, bookedCount, remaining, status: slot.closed || slot.isBreak || expired ? "unavailable" : remaining === 0 ? "full" : "available" };
     });
     return { serviceName, date, mode: "home_service", revision: Number(saved?.revision || 0), serverNow: new Date(now).toISOString(),
+      homeServicePolicy: POLICY, timeZone: "Asia/Manila", clinicHours: [["07:00", "12:00"], ["13:00", "16:00"]],
       dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, patientActiveLimit: 1, singleService: true, dailyBookedCount, dailyRemaining, slots };
   }
   function calendar(root, serviceName, month, now, excludedId = "") {
@@ -72,7 +75,7 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
       const remaining = Math.min(info.dailyRemaining, info.slots.filter(slot => slot.status === "available").length);
       return { date, status, bookedCount: info.dailyBookedCount, remaining, capacity: DAILY_CAPACITY };
     });
-    return { serviceName, month, dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, patientActiveLimit: 1, singleService: true, serverNow: new Date(now).toISOString(), days };
+    return { serviceName, month, homeServicePolicy: POLICY, timeZone: "Asia/Manila", dailyCapacity: DAILY_CAPACITY, slotCapacity: SLOT_CAPACITY, patientActiveLimit: 1, singleService: true, serverNow: new Date(now).toISOString(), days };
   }
   function assertBookable(root, service, scheduledAt, now, excludedId = "") {
     if (typeof scheduledAt !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(scheduledAt) || !Number.isFinite(Date.parse(scheduledAt))) throw new BookingError("Choose a valid appointment time with its timezone.");
@@ -92,6 +95,11 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
     const current = config(root, serviceName, date), revision = Number(input.revision);
     if (!Number.isSafeInteger(revision) || revision < 0 || revision !== Number(current?.revision || 0)) throw new BookingError("This schedule changed. Reload before saving.", 409, "SCHEDULE_CONFLICT");
     const slots = validateSlots(input.slots);
+    for (const slot of slots) {
+      if (!defaultSlots().some(window => window.id === slot.id) || slot.capacity !== 1 || slot.isBreak) {
+        throw new BookingError("Home visits use 7–9 AM, 9–11 AM and 1–3 PM only, with one patient per slot.");
+      }
+    }
     const active = bookings(root, date).filter(([, item]) => normalizeService(item.serviceName || item.reason) === normalizeService(serviceName));
     const count = slot => active.filter(([, item]) => overlaps(item, slot)).length;
     for (const slot of slots) {
@@ -99,12 +107,10 @@ module.exports.create = function ({ BookingError, serviceKey, normalizeService, 
       if (booked > slot.capacity || slot.isBreak && booked) throw new BookingError("Keep existing reservations or move/cancel them before changing this time.", 409, "SLOT_HAS_BOOKINGS");
       if (slot.capacity > DAILY_CAPACITY && !(slot.closed && slot.capacity === booked)) throw new BookingError("Home-service capacity is at most 3 patients per day.");
     }
-    for (const old of configuredSlots(current)) {
-      if (count(old) && !slots.some(slot => slot.id === old.id)) slots.push({ ...old, capacity: Math.max(Number(old.capacity), count(old)), closed: true, isBreak: false });
-    }
+    for (const old of defaultSlots()) if (!slots.some(slot => slot.id === old.id)) slots.push({ ...old, closed: true });
     const validated = validateSlots(slots);
     root.homeServiceSlotSchedules ||= {}; root.homeServiceSlotSchedules[date] ||= {};
-    root.homeServiceSlotSchedules[date][serviceKey(serviceName)] = { configured: true, serviceName, date, slots: validated, revision: revision + 1, updatedAt: new Date(now).toISOString(), updatedBy: actor.uid };
+    root.homeServiceSlotSchedules[date][serviceKey(serviceName)] = { configured: true, homeServicePolicy: POLICY, serviceName, date, slots: validated, revision: revision + 1, updatedAt: new Date(now).toISOString(), updatedBy: actor.uid };
     return listSlots(root, serviceName, date, now);
   }
   return { DAILY_CAPACITY, defaultSlots, listSlots, calendar, assertBookable, saveSchedule, bookings };

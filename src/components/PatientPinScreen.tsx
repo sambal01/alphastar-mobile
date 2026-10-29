@@ -171,13 +171,7 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
       </ScrollView>
       <Modal transparent animationType="fade" visible={Boolean(successMessage)} onRequestClose={onSuccess}>
         <View style={popup.backdrop}><View accessibilityViewIsModal style={[popup.card, { alignItems: "center" }]}>
-          <Image
-            accessibilityLabel="AlphaStar logo"
-            resizeMode="contain"
-            source={require("../../assets/alphastarlogo.png")}
-            style={s.successLogo}
-          />
-          <Text style={popup.title}>Congratulations!</Text><Text style={popup.copy}>{successMessage}</Text>
+          <Text accessibilityRole="header" style={popup.title}>{recoveryFlow ? "PIN reset" : "PIN saved"}</Text>
           <Pressable onPress={onSuccess} accessibilityRole="button" style={[popup.button, popup.primary, { flex: 0, alignSelf: "stretch" }]}><Text style={[popup.buttonText, popup.primaryText]}>{recoveryFlow ? "Continue" : "OK"}</Text></Pressable>
         </View></View>
       </Modal>
@@ -221,7 +215,6 @@ const s = StyleSheet.create({
   exitText: { color: "#526e66", fontFamily: "Inter_400Regular", fontSize: 14, textAlign: "center" },
   backdrop: { flex: 1, backgroundColor: "#123e3670", justifyContent: "center", alignItems: "center", padding: 24 },
   card: { width: "100%", maxWidth: 360, backgroundColor: "white", borderRadius: 24, padding: 24, alignItems: "center" },
-  successLogo: { width: 84, height: 84, marginBottom: 14 },
   success: { marginVertical: 18, color: "#526e66", fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 23, textAlign: "center" },
   ok: { backgroundColor: "#15b4a8", borderRadius: 18, padding: 16, alignItems: "center", width: "100%" },
   okText: { fontFamily: "Inter_700Bold", fontSize: 17, color: "white" },

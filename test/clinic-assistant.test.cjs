@@ -145,3 +145,31 @@ test('security guidance distinguishes credentials and never promises a two-facto
   assert.match(assistantSecurityGuides['authenticator-help'].english, /Protection stays OFF until the server confirms/);
   for (const guide of Object.values(assistantSecurityGuides)) { assert.ok(guide.english.length > 50); assert.ok(guide.tagalog.length > 50); }
 });
+
+test('home-service references use saved public IDs and never invent a reference from a database key', () => {
+  for (const field of ['appointmentNumber', 'ref', 'referenceId']) {
+    const reply = assistantAppointmentReply([{ id: 'internal-key', [field]: 'APT-SAVED-123', status: 'pending' }], true);
+    assert.match(reply.english, /Reference ID: APT-SAVED-123/);
+    assert.match(reply.english, /Prepared message — not sent/);
+    assert.match(reply.tagalog, /hindi pa naipapadala/);
+    assert.doesNotMatch(reply.english, /internal-key/);
+  }
+  assert.match(assistantAppointmentReply([{ id: 'APT-LEGACY', status: 'approved' }]).english, /Reference ID: APT-LEGACY/);
+  assert.match(assistantAppointmentReply([{ id: 'internal-key', status: 'pending' }], true).english, /Reference ID: Not available/);
+  assert.doesNotMatch(assistantAppointmentReply([], true).english, /Prepared message/);
+  assert.match(assistantAppointmentReply([{ id: 'x', deleted: true }], true).english, /No appointment request/);
+  assert.equal(resolve('Prepare a message about my appointment'), 'schedule-message');
+  assert.equal(resolve('Write a message to staff about my home-service schedule'), 'schedule-message');
+});
+
+test('schedule references preserve current versus requested dates and exclude deleted and clinic records', () => {
+  const result = assistantAppointmentReply([
+    { id: 'internal-key', ref: 'APT-RESCHEDULE', status: 'reschedule_requested', scheduledAt: '2099-10-20T01:00:00Z', requestedScheduledAt: '2099-10-22T00:00:00Z' },
+    { id: 'deleted-key', ref: 'APT-DELETED', deletedAt: '2099-01-01', status: 'pending' },
+    { id: 'clinic-key', ref: 'APT-CLINIC', visitType: 'clinic', status: 'pending' },
+  ]);
+  assert.match(result.english, /Current schedule:.*9:00 AM/);
+  assert.match(result.english, /Requested new schedule:.*8:00 AM/);
+  assert.match(result.english, /Reference ID: APT-RESCHEDULE/);
+  assert.doesNotMatch(result.english, /APT-DELETED|APT-CLINIC|Confirmed schedule/);
+});
