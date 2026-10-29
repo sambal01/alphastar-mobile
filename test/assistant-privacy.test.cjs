@@ -71,6 +71,8 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   const openedUrls = [];
   const openedAppPages = [];
   const alerts = [];
+  const clipboardCopies = [];
+  let autoSavedConversation, clearChatRequests = 0;
   let bookingOpens = 0;
   let bookingSubmissions = 0;
   let supportOpens = 0;
@@ -121,6 +123,8 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     clinicDate: () => today,
     Linking: { async openURL(url) { openedUrls.push(url); } },
     Alert: { alert(...args) { alerts.push(args); } },
+    blankSupportMessage: () => ({ topic: '', comments: '', reviewed: false }),
+    SupportMessageForm: 'SupportMessageForm', Clipboard: { async setStringAsync(value) { clipboardCopies.push(value); } },
     KeyboardAvoidingView: 'KeyboardAvoidingView', View: 'View', Text: 'Text',
     ScrollView: 'ScrollView', TextInput: 'TextInput', Pressable: 'Pressable',
     ActivityIndicator: 'ActivityIndicator', AssistantBubble: 'AssistantBubble',
@@ -139,6 +143,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     onOpenAppPage(page) { openedAppPages.push(page); },
     onOpenBooking() { bookingOpens++; },
     onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: (value, page) => { savedConversation = value; savedLegalPage = page; },
+    onConversationChange: value => { autoSavedConversation = value; }, onClearHistory: () => { clearChatRequests++; },
   };
   function render() {
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -187,6 +192,8 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     bookingSubmissions: () => bookingSubmissions,
     supportOpens: () => supportOpens,
     supportArguments,
+    clipboardCopies, autoSavedConversation: () => { render(); return autoSavedConversation; },
+    clearChatRequests: () => clearChatRequests,
     timers,
     intervals,
     appStateListeners,
@@ -238,7 +245,7 @@ function navigationHarness(screen = 'dashboard') {
       Object.assign(context, pendingState);
     },
     chatInitialConversations() {
-      const inputs = findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'Chat')
+      const inputs = findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'SavedChat')
         .map(node => node.attributes.properties.find(attribute => attribute.name?.getText(ast) === 'initialConversation'));
       return inputs.map(input => {
         assert.ok(input, 'Every Chat presentation needs its resume state');
@@ -246,7 +253,7 @@ function navigationHarness(screen = 'dashboard') {
       });
     },
     chatBookingCallbacks() {
-      return findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'Chat')
+      return findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'SavedChat')
         .map(node => {
           const input = node.attributes.properties.find(attribute => attribute.name?.getText(ast) === 'onOpenBooking');
           assert.ok(input, 'Every Chat presentation needs its booking navigation callback');
@@ -254,7 +261,7 @@ function navigationHarness(screen = 'dashboard') {
         });
     },
     chatAppPageCallbacks() {
-      return findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'Chat')
+      return findNodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'SavedChat')
         .map(node => {
           const input = node.attributes.properties.find(attribute => attribute.name?.getText(ast) === 'onOpenAppPage');
           assert.ok(input, 'Every Chat presentation needs its app-page navigation callback');
@@ -431,7 +438,9 @@ test('the main menu appears after the matching two-second opening intro', () => 
     { id: 'privacy-policy', label: 'Privacy Policy' },
     { id: 'terms-and-conditions', label: 'Terms and Conditions' },
     { id: 'security-help', label: 'PIN and Authenticator Help' },
+    { id: 'support-message', label: 'Prepare a Support Message' },
     { id: 'staff', label: 'Talk to Agent Support' },
+    { id: 'clear-chat-history', label: 'Clear Chat' },
   ]);
   assert.equal(menu.find(action => action.id === 'staff').kind, 'staff');
   chat.action(menu.find(action => action.id === 'about'));
@@ -1125,4 +1134,44 @@ test('one timestamp clock pauses in the background, resumes once, and cleans up 
   assert.equal(chat.intervals.size, 0);
   assert.equal(chat.appStateListeners.size, 0);
   assert.equal(chat.timers.size, 0);
+});
+
+test('Prepare a Support Message opens the reference-style form and prepares a copyable draft without sending it', async () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' });
+  chat.action({ id: 'support-message', kind: 'quick', label: 'Prepare a Support Message' });
+  const form = () => chat.render().find(node => node.type === 'SupportMessageForm');
+  assert.ok(form());
+  form().props.onChange({ topic: 'app', comments: 'The app does not open.', reviewed: true });
+  assert.equal(chat.autoSavedConversation().supportDraft.comments, 'The app does not open.');
+  form().props.onPrepare('Hello, Alphastar staff.\nThe app does not open.'); chat.runReplies();
+  assert.equal(form(), undefined);
+  const prepared = chat.messages().at(-1); assert.match(prepared.text, /Prepared message \(not sent\)/);
+  const copy = prepared.actions.find(action => action.kind === 'copy'); assert.equal(chat.clipboardCopies.length, 0);
+  chat.action(copy); await Promise.resolve();
+  assert.deepEqual(chat.clipboardCopies, ['Hello, Alphastar staff.\nThe app does not open.']);
+  assert.equal(chat.supportOpens(), 0); assert.equal(chat.bookingSubmissions(), 0); assert.equal(chat.openedUrls.length, 0);
+  chat.unmount();
+});
+
+test('automatic conversation snapshots include pending replies and restore them exactly once', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' });
+  chat.send('What are the clinic hours?');
+  const pending = chat.autoSavedConversation();
+  assert.equal(pending.messages.at(-1).role, 'assistant'); assert.match(pending.messages.at(-1).text, /Monday|hours|Sunday/);
+  const id = pending.messages.at(-1).id; chat.unmount();
+  const restored = chatHarness(pending); restored.runReplies();
+  assert.equal(restored.messages().filter(message => message.id === id).length, 1);
+  restored.action({ id: 'clear-chat-history', kind: 'quick', label: 'Clear Chat' });
+  assert.equal(restored.clearChatRequests(), 1); restored.unmount();
+});
+
+test('saved support-form drafts survive legal-page snapshots and cancel does not transmit or remove chat messages', () => {
+  const chat = chatHarness({ ...conversation(), bookingStep: 'idle' });
+  chat.action({ id: 'support-message', kind: 'quick', label: 'Prepare a Support Message' });
+  chat.render().find(node => node.type === 'SupportMessageForm').props.onChange({ topic: 'smpe', comments: 'How can I check the form status?', reviewed: false });
+  const saved = chat.snapshot(); assert.equal(saved.supportFormOpen, true); chat.unmount();
+  const restored = chatHarness(saved), form = restored.render().find(node => node.type === 'SupportMessageForm');
+  assert.equal(form.props.draft.topic, 'smpe'); const count = restored.messages().length; form.props.onCancel();
+  assert.equal(restored.render().some(node => node.type === 'SupportMessageForm'), false);
+  assert.equal(restored.messages().length, count); assert.equal(restored.supportOpens(), 0); restored.unmount();
 });

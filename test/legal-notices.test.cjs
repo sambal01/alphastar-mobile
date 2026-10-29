@@ -59,9 +59,12 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.match(sections.purposes, /not blanket consent/);
   assert.match(sections.security, /ten minutes/);
   assert.match(sections.security, /Google manages the Google account password/);
-  assert.match(sections.chat, /like\/dislike feedback/);
-  assert.match(sections.chat, /shares your patient identifier/);
-  assert.match(sections.chat, /does not automatically share your name, email, booking reference or Help Bot transcript/);
+  assert.match(sections.chat, /saved encrypted on this device, separately for each patient account/);
+  assert.match(sections.chat, /no automatic expiry and remains after logout/);
+  assert.match(sections.chat, /Clear Chat/);
+  assert.match(sections.chat, /only your patient identifier is shared automatically/);
+  assert.match(sections.chat, /Your name, email, booking reference and Help Bot transcript are not automatically shared/);
+  assert.match(sections.chat, /not backed up or synchronized to another device/);
   assert.match(sections.records, /outside the app's access controls/);
   assert.ok(privacyPolicyNotice.sections.find(section => section.id === 'choices').links.some(link => link.url === 'https://privacy.gov.ph/data-privacy-act/'));
 });

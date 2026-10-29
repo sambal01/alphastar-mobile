@@ -269,7 +269,6 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
         {!!appointment.requestedScheduledAt && status === "reschedule_requested" && <Text style={styles.detail}>Requested new time: {dateLabel(appointment.requestedScheduledAt)}</Text>}
         {!!appointment.decisionReason && <Text style={styles.detail}>{appointment.decisionReason}</Text>}
         {status === "on_the_way" && <Text accessibilityLiveRegion="polite" style={styles.detail}>Our staff is on the way to your address. Please keep your phone available.</Text>}
-        {!!appointment.staffUpdate && <Text selectable accessibilityLiveRegion="polite" style={styles.detail}>Staff update: {appointment.staffUpdate}</Text>}
         {(canReschedule || canCancel) && <View style={styles.actions}>
           {canReschedule && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Reschedule ${appointment.serviceName || "appointment"}`} onPress={() => onReschedule(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.actionText}>Reschedule</Text></Pressable>}
           {canCancel && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Cancel ${appointment.serviceName || "appointment"}`} onPress={() => onCancel(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.cancelText}>Cancel</Text></Pressable>}

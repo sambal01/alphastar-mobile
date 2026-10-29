@@ -241,7 +241,8 @@ test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-boun
     'expo-crypto': aes, 'expo-secure-store': { WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only',
       getItemAsync: async key => secure.get(key), setItemAsync: async (key, value, options) => { assert.equal(options.keychainAccessible, 'device-only'); secure.set(key, value); } },
     'react-native': { Platform: { OS: 'android' } }, './patientDraftStore': { createPatientDraftStore } };
-  const first = load('src/lib/patientDrafts.ts', imports).patientDrafts;
+  const encrypted = load('src/lib/patientDrafts.ts', imports);
+  const first = encrypted.patientDrafts;
   first.save('one', 'smpe', { notes: 'Sensitive medical details with Unicode: José' }); await first.flush();
   const [entryKey, raw] = [...disk.data][0];
   assert.ok(!raw.includes('Sensitive')); assert.ok(!raw.includes('José')); assert.equal(secure.size, 1);
@@ -249,6 +250,14 @@ test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-boun
   assert.equal((await next.read('one', 'smpe')).notes, 'Sensitive medical details with Unicode: José');
   disk.data.set(entryKey.replace('3:one.', '3:two.'), raw);
   assert.equal(await next.read('two', 'smpe'), undefined, 'Moving encrypted data to another UID fails authentication');
+  const chatKey = 'alphastar.patient-chat.v1.3:one';
+  await encrypted.encryptedPatientStorage.write(chatKey, JSON.stringify({ message: 'Private saved conversation José' }));
+  assert.ok(!disk.data.get(chatKey).includes('Private saved conversation'));
+  assert.match(await encrypted.encryptedPatientStorage.read(chatKey), /Private saved conversation José/);
+  disk.data.set(chatKey.replace('3:one', '3:two'), disk.data.get(chatKey));
+  await assert.rejects(encrypted.encryptedPatientStorage.read(chatKey.replace('3:one', '3:two')));
+  await first.clearAccount('one');
+  assert.ok(disk.data.has(chatKey), 'Draft cleanup on logout does not remove the separately saved chat');
   imports['react-native'].Platform.OS = 'web';
   const web = load('src/lib/patientDrafts.ts', imports).patientDrafts;
   const before = disk.data.size; web.save('web', 'profile', { private: 'web text' }); await web.flush();

@@ -6,7 +6,7 @@ export type ClinicAssistantTopic =
   | "appointment-status" | "schedule-message" | "status-update" | "home-service" | "license" | "parking"
   | "services" | "hours" | "about" | "app" | "book" | "greeting" | "thanks"
   | "terms" | "security" | "pin-help" | "authenticator-help" | "authenticator-recovery" | "records-status"
-  | "faq" | "unknown";
+  | "support-message" | "faq" | "unknown";
 
 function normalizedQuestion(input: string): string {
   return input.toLowerCase().normalize("NFKC")
@@ -57,6 +57,7 @@ export function resolveClinicAssistantTopic(
 
   // "Help" alone is not a request for a human. Explicit handoff remains available.
   if (/\b(?:prepare|write|draft|gumawa)\b.*\b(?:message|mensahe)\b/.test(text) && /\b(?:appointment|schedule|booking|home[- ]service)\b/.test(text)) return "schedule-message";
+  if (/\b(?:prepare|write|draft|gumawa|ihanda)\b.*\b(?:support|message|mensahe)\b/.test(text)) return "support-message";
   if (/\b(?:talk|speak|connect|chat|contact|want|need|get)\b.*\b(?:human|staff|agent|representative|receptionist|support|someone|clinic)\b|\b(?:human|staff|agent|representative|receptionist)\b.*\b(?:available|online)\b|\b(?:kausap|makakausap|kakausap)\b|\b(?:phone number|telephone|contact number|hotline)\b.*\b(?:clinic|alpha[ -]?star)\b|\b(?:clinic|alpha[ -]?star)\b.*\b(?:phone|contact number|hotline)\b/.test(text) || /^(?:(?:a|an|the) )?(?:human|staff|agent|representative|receptionist|support|human support|agent support)(?: please| po)?$/.test(shortFollowup)) return "staff";
 
   // Security topics precede broad account, cancel, profile and app words.

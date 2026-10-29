@@ -17,6 +17,10 @@ import WorkspaceIcon from "./components/WorkspaceIcon";
 import ChatLauncherIcon from "./components/ChatLauncherIcon";
 import ChatTranslationIcon from "./components/ChatTranslationIcon";
 import ChatTypingIndicator from "./components/ChatTypingIndicator";
+import SupportMessageForm from "./components/SupportMessageForm";
+import { blankSupportMessage, type SupportMessageDraft } from "./lib/supportMessage";
+import { usePatientChatHistory } from "./lib/usePatientChatHistory";
+import * as Clipboard from "expo-clipboard";
 import { assistantFeedbackTopic, assistantRecoveryActions, assistantSimplerExplanation } from "./lib/chatFeedback";
 import { privacyPolicyNotice, termsAndConditionsNotice, type PatientLegalNotice } from "./lib/legalNotices";
 import { createHelpPromptCycle } from "./lib/helpPromptCycle";
@@ -301,7 +305,7 @@ type AssistantAction =
     }
   | {
       id: string;
-      kind: "service";
+      kind: "service" | "copy";
       label: string;
       value: string;
     }
@@ -349,7 +353,7 @@ type AssistantBookingDraft = {
   timeSlot: string;
 };
 
-type AssistantConversationState = {
+export type AssistantConversationState = {
   assistantLanguage: AssistantLanguage;
   languagePinned?: boolean;
   feedback?: Record<string, ChatFeedback>;
@@ -363,6 +367,8 @@ type AssistantConversationState = {
   messages: AssistantMessage[];
   pendingHandoffSummary: string;
   welcomeTopicsReady: boolean;
+  supportDraft?: SupportMessageDraft;
+  supportFormOpen?: boolean;
 };
 
 type AssistantAppointmentRequest = {
@@ -779,7 +785,9 @@ const assistantQuickActions: AssistantAction[] = [
   { id: "privacy-policy", kind: "quick", label: "Privacy Policy" },
   { id: "terms-and-conditions", kind: "quick", label: "Terms and Conditions" },
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
+  { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
   { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+  { id: "clear-chat-history", kind: "quick", label: "Clear Chat" },
 ];
 
 const assistantAppActions: AssistantAction[] = [
@@ -3432,6 +3440,18 @@ export default function App() {
       }
     }
 
+    if (targetScreen === "schedule" && (
+      String(notification.id || "").startsWith("home_update_") ||
+      /^home[-\s]+service appointment update$/i.test(String(notification.title || "").trim().replace(/\s+/g, " "))
+    )) {
+      Alert.alert(
+        "Appointment update",
+        String(notification.message || "").trim() || "No message provided.",
+        [{ style: "cancel", text: "Close" }],
+      );
+      return;
+    }
+
     if (targetScreen === "schedule") {
       scheduleNotificationReturnRef.current = session && screen === "notifications"
         ? {
@@ -4737,8 +4757,9 @@ export default function App() {
         {screen === "privacyPolicy" && <PrivacyPolicy />}
         {screen === "termsAndConditions" && <TermsAndConditions />}
         {screen === "chat" && (
-          <Chat
+          <SavedChat
             key={session.uid}
+            patientId={session.uid}
             activeQueue={activeQueue}
             appointments={data?.appointments || []}
             chatHeight={Math.max(240, fullChatAvailableHeight - tawkHeaderHeight)}
@@ -4824,8 +4845,9 @@ export default function App() {
                   },
                 ]}
               >
-                <Chat
+                <SavedChat
                   key={session.uid}
+                  patientId={session.uid}
                   activeQueue={activeQueue}
                   appointments={data?.appointments || []}
                   chatHeight={Math.max(0, tawkBubblePanelHeight - tawkHeaderHeight - 2)}
@@ -7858,6 +7880,27 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
   );
 }
 
+function SavedChat({ patientId, ...props }: React.ComponentProps<typeof Chat> & { patientId: string }) {
+  const history = usePatientChatHistory(patientId, props.initialConversation);
+  const [errorHeight, setErrorHeight] = useState(0);
+  const clear = () => Alert.alert("Clear this chat?", "This removes this patient's saved Help Bot conversation from this device.", [
+    { text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: () => { void history.clear(); } },
+  ]);
+  return <View style={{ height: props.chatHeight + tawkHeaderHeight, width: "100%" }}>
+    {!!history.error && <View style={styles.chatHistoryError} onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}>
+      <Text accessibilityRole="alert" style={styles.chatHistoryErrorText}>{history.error}</Text>
+      <Pressable accessibilityRole="button" onPress={history.retry} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Retry</Text></Pressable>
+      {!history.ready && <Pressable accessibilityRole="button" onPress={clear} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Clear Chat</Text></Pressable>}
+    </View>}
+    {history.ready ? <Chat {...props} key={`${patientId}:${history.revision}`} chatHeight={Math.max(0, props.chatHeight - (history.error ? errorHeight : 0))}
+      initialConversation={history.value} onConversationChange={history.save} onClearHistory={clear} />
+      : <View style={styles.assistantIntro}>
+        {!history.error && <ActivityIndicator accessibilityLabel="Opening saved chat" color="#0d847b" />}
+        <Pressable accessibilityRole="button" onPress={props.onBack} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Close</Text></Pressable>
+      </View>}
+  </View>;
+}
+
 function Chat({
   activeQueue,
   appointments,
@@ -7873,6 +7916,8 @@ function Chat({
   onOpenPrivacyPolicy,
   onRefreshAppointments,
   onSubmitAppointment,
+  onConversationChange,
+  onClearHistory,
   patientEmail,
   patientName,
   patientPhone,
@@ -7891,6 +7936,8 @@ function Chat({
   onOpenPrivacyPolicy: (conversation: AssistantConversationState, page?: "privacyPolicy" | "termsAndConditions") => void;
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
+  onConversationChange?: (conversation: AssistantConversationState) => void;
+  onClearHistory?: () => void;
   patientEmail: string;
   patientName: string;
   patientPhone: string;
@@ -7898,6 +7945,7 @@ function Chat({
   const scrollRef = useRef<ScrollView | null>(null);
   const assistantTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const pendingAssistantMessagesRef = useRef<AssistantMessage[]>([]);
+  const supportFormOffsetRef = useRef(0);
   const localizedReplyRef = useRef<{ text: string; copy: AssistantLocalizedCopy } | null>(null);
   const browseReplyDelayRef = useRef(420);
   const languagePinnedRef = useRef(initialConversation?.languagePinned ?? false);
@@ -7918,6 +7966,8 @@ function Chat({
   const pendingHandoffSummary = "";
   const [composerText, setComposerText] = useState(initialConversation?.composerText ?? "");
   const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(initialConversation?.welcomeTopicsReady ?? false);
+  const [supportFormOpen, setSupportFormOpen] = useState(initialConversation?.supportFormOpen ?? false);
+  const [supportDraft, setSupportDraft] = useState<SupportMessageDraft>(() => initialConversation?.supportDraft ?? blankSupportMessage());
   const [messages, setMessages] = useState<AssistantMessage[]>(() => initialConversation?.messages ?? [
     {
       ...makeAssistantMessage(
@@ -7961,9 +8011,12 @@ function Chat({
   useEffect(() => {
     // Keep the welcome explanation visible until the patient starts chatting.
     if (!messages.some((message) => message.role === "patient")) return;
-    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    const timer = setTimeout(() => {
+      if (supportFormOpen) scrollRef.current?.scrollTo({ y: supportFormOffsetRef.current, animated: true });
+      else scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
     return () => clearTimeout(timer);
-  }, [messages, isTyping]);
+  }, [messages, isTyping, supportFormOpen]);
 
   useEffect(() => {
     const latestAppointment = appointments[0];
@@ -8013,6 +8066,31 @@ function Chat({
     if (previous === null || previous === currentQueueSummary) return;
     setMessages((current) => [...current, makeAssistantMessage("system", "Queue update:\n" + currentQueueSummary)]);
   }, [currentQueueSummary]);
+
+  function captureConversation(extraMessages: AssistantMessage[] = []): AssistantConversationState {
+    return {
+      assistantLanguage, ...(languagePinnedRef.current ? { languagePinned: true } : {}),
+      ...(Object.keys(feedbackRef.current).length ? { feedback: feedbackRef.current } : {}),
+      bookingDraft, bookingStep, composerText, latestAppointment: latestAppointmentRef.current,
+      lastQueueSummary: lastQueueSummaryRef.current, lastStatusTopic: lastStatusTopicRef.current,
+      ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
+      messages: [...messages, ...extraMessages, ...pendingAssistantMessagesRef.current], pendingHandoffSummary, welcomeTopicsReady,
+      ...(supportFormOpen || supportDraft.topic || supportDraft.comments ? { supportFormOpen, supportDraft } : {}),
+    };
+  }
+  useEffect(() => { onConversationChange?.(captureConversation()); },
+    [messages, composerText, assistantLanguage, bookingDraft, bookingStep, welcomeTopicsReady, feedback, isTyping, supportFormOpen, supportDraft, onConversationChange]);
+
+  function openSupportForm() { setBookingStep("idle"); setSupportFormOpen(true); }
+  function prepareSupportComment(message: string) {
+    setSupportFormOpen(false); setSupportDraft(blankSupportMessage());
+    appendPatientMessage(assistantLanguage === "english" ? "Prepare message" : "Gumawa ng message");
+    queueAssistantMessage(`${assistantLanguage === "english" ? "Prepared message (not sent)" : "Handang message (hindi pa naipadala)"}\n\n${message}`, [
+      { id: `copy-support:${assistantMessageId()}`, kind: "copy", label: "Copy message", value: message },
+      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
+    ], undefined, { feedback: false });
+  }
 
   function showQueueStatus() {
     lastStatusTopicRef.current = "queue";
@@ -8477,6 +8555,7 @@ function Chat({
     queueAssistantMessage(
       "Would you like me to connect you with an Alphastar Clinic staff member? Only your patient ID is shared automatically. You choose what to type and send.",
       [
+        { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
         { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
         { id: "continue-ai", kind: "quick", label: "Continue with AlphaStar Assistant" },
       ],
@@ -8549,6 +8628,7 @@ function Chat({
       startStaffHandoff();
       return;
     }
+    if (topic === "support-message") { openSupportForm(); return; }
     if (["account-help", "profile-help", "identity", "reschedule", "cancel", "prices", "results", "preparation"].includes(topic)) {
       showClinicHelp(topic, language);
       return;
@@ -8853,6 +8933,14 @@ function Chat({
   function dispatchAssistantAction(action: AssistantAction) {
     if (isSubmittingBooking) return;
 
+    if (action.id === "clear-chat-history") { onClearHistory?.(); return; }
+    if (action.kind === "copy") {
+      void Clipboard.setStringAsync(action.value).then(() => Alert.alert("Message copied", "Not sent. Paste and send it in your chosen support channel."))
+        .catch(() => Alert.alert("Unable to copy", "Select the prepared message to copy it manually."));
+      return;
+    }
+    if (action.id === "support-message") { appendPatientMessage(assistantActionLabel(action.label, assistantLanguage)); openSupportForm(); return; }
+
     if (action.id.startsWith("feedback-explain:")) {
       const messageId = action.id.slice("feedback-explain:".length);
       const original = messages.find(message => message.id === messageId && message.role === "assistant");
@@ -8899,6 +8987,7 @@ function Chat({
         messages: [...messages, ...pendingAssistantMessagesRef.current],
         pendingHandoffSummary,
         welcomeTopicsReady,
+        ...(supportFormOpen || supportDraft.topic || supportDraft.comments ? { supportFormOpen, supportDraft } : {}),
       }, action.id === "open-terms-and-conditions" ? "termsAndConditions" : "privacyPolicy");
       return;
     }
@@ -8936,6 +9025,7 @@ function Chat({
         messages: [...messages, patientMessage, ...pendingAssistantMessagesRef.current],
         pendingHandoffSummary,
         welcomeTopicsReady,
+        ...(supportFormOpen || supportDraft.topic || supportDraft.comments ? { supportFormOpen, supportDraft } : {}),
       });
       return;
     }
@@ -9124,6 +9214,10 @@ function Chat({
               onFeedback={handleFeedback}
             />
           ))}
+          {supportFormOpen && <SupportMessageForm draft={supportDraft} language={assistantLanguage}
+            disabled={isTyping || isSubmittingBooking} onChange={setSupportDraft} onPrepare={prepareSupportComment}
+            onLayout={offset => { supportFormOffsetRef.current = offset; }}
+            onCancel={() => { setSupportFormOpen(false); setSupportDraft(blankSupportMessage()); }} />}
           {isTyping && <TypingIndicator language={assistantLanguage} />}
         </ScrollView> : <View style={styles.assistantIntro} accessibilityRole="progressbar" accessibilityLabel={assistantLanguage === "english" ? "Opening Alphastar Help Bot" : "Binubuksan ang Alphastar Help Bot"}>
           <ActivityIndicator size="large" color="#0d847b" />
@@ -11133,6 +11227,10 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingHorizontal: 14,
   },
+  chatHistoryError: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 8, backgroundColor: "#fff7ed" },
+  chatHistoryErrorText: { ...typography.bodySmall, flex: 1, color: "#9a3412" },
+  chatHistoryControl: { minHeight: 44, justifyContent: "center", padding: 8 },
+  chatHistoryControlText: { ...typography.semibold, color: "#0d847b", fontSize: 13 },
   assistantScreen: {
     backgroundColor: "#ffffff",
     borderRadius: 0,

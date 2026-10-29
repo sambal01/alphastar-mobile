@@ -8,4 +8,10 @@ Staff home-service cancellation atomically stores the cancelled status, cancella
 
 Opening an appointment notification selects History for a terminal current record, otherwise the active schedule. Current owned records take priority over an older notice's wording. History opened from Notifications returns directly to Notifications with one Back; its own Back returns to the original page without loops. Direct Profile → Schedule → History navigation keeps the normal history-to-schedule Back step. Other patients' notifications cannot be opened or marked read.
 
+## Staff appointment comments
+
+The current mobile source treats `home_update_*` notices (or the existing `Home-service appointment update` title) as saved staff comments. Tapping one marks only that patient's notice read and opens its own message in the shared simple popup. Close or Android Back dismisses the popup without leaving Notifications. An older comment retains its own text even if a newer update exists or the appointment has since ended. Approval, cancellation and other appointment notices retain the schedule/history flow above.
+
+Appointment Schedule and History no longer repeat `staffUpdate` as an inline paragraph. The saved appointment field and notification records are preserved, and current status/On the Way indicators remain visible. This client-only change needs a newly built APK before it appears in installed apps; it does not modify or backfill server records.
+
 Tests use synthetic data and isolated local HTTP/database fixtures. No live appointment is cancelled to verify the release. Publication requires a new signed APK and a separately verified website update; existing installed apps are not remotely replaced.

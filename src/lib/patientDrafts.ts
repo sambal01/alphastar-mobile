@@ -22,8 +22,8 @@ function getKey() {
 
 // Never fall back to plaintext PII in AsyncStorage/localStorage. On web or a
 // device storage failure, the store retains drafts in memory for this session.
-export const patientDrafts = createPatientDraftStore({
-  async read(key) {
+export const encryptedPatientStorage = {
+  async read(key: string) {
     if (Platform.OS === "web") return null;
     const encrypted = await AsyncStorage.getItem(key);
     if (!encrypted) return null;
@@ -32,13 +32,14 @@ export const patientDrafts = createPatientDraftStore({
     });
     return new TextDecoder().decode(bytes);
   },
-  async write(key, value) {
+  async write(key: string, value: string) {
     if (Platform.OS === "web") return;
     const sealed = await aesEncryptAsync(new TextEncoder().encode(value), await getKey(), {
       additionalData: new TextEncoder().encode(key),
     });
     await AsyncStorage.setItem(key, await sealed.combined("base64"));
   },
-  async remove(key) { if (Platform.OS !== "web") await AsyncStorage.removeItem(key); },
+  async remove(key: string) { if (Platform.OS !== "web") await AsyncStorage.removeItem(key); },
   async keys() { return Platform.OS === "web" ? [] : AsyncStorage.getAllKeys(); },
-});
+};
+export const patientDrafts = createPatientDraftStore(encryptedPatientStorage);

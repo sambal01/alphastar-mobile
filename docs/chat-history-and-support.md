@@ -1,0 +1,11 @@
+# Chat With Us: saved history and support draft
+
+The installed Android app saves Help Bot messages, replies (including replies waiting on the typing animation), timestamps, language, feedback, composer text and support-form drafts on this device. Each authenticated patient uses a separate UID-bound record. It does not synchronize chats across devices, send transcripts to staff, or copy Tawk.to agent conversations into the Help Bot.
+
+Storage reuses the existing native AES-GCM adapter and device-only SecureStore key. The full storage key is authenticated data, preventing encrypted records being moved between patient accounts. No automatic expiry or message-count truncation is applied. Logout clears the visible chat/session and ordinary form drafts, but intentionally retains encrypted chat for that patient's next sign-in. Clear Chat removes only the current patient's history and invalidates stale saves. Clearing app data/reinstalling or losing the encryption key may prevent recovery.
+
+Hydration finishes before a new Chat component mounts, so an initial welcome cannot overwrite saved history. Closing or backgrounding flushes pending state. Read/write failures show Retry; corrupt/unreadable history is not silently replaced. Unsupported web storage does not fall back to a plaintext transcript. Security values recognized by the existing credential filter are removed before history persistence; sensitive clinical information should not be entered into the bot.
+
+Prepare a Support Message uses the reference's white card, outlined topic selector and comment field, privacy-review checkbox and teal Prepare message action. Changing the topic/comment resets review. Preparation validates obvious private/security values and creates a reviewable, copyable message only. It does not send email, open an agent, book anything, or add the draft to Tawk.to automatically. Agent Support still shares only the authenticated patient identifier automatically.
+
+Run `node --test test/chat-history.test.cjs test/support-message.test.cjs test/patient-drafts.test.cjs test/assistant-privacy.test.cjs test/legal-notices.test.cjs`. Layout verification uses the real React Native Web form at phone/tablet widths and writes only offline synthetic previews. These are local source changes and require a new APK to reach installed apps.

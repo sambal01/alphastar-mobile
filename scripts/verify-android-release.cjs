@@ -28,7 +28,7 @@ for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
 assert.ok(end >= 0, 'APK ZIP directory missing');
 const count = bytes.readUInt16LE(end + 10);
 let offset = bytes.readUInt32LE(end + 16), bundle;
-const nativeModules = { notifications: false, securestore: false, print: false, sharing: false };
+const nativeModules = { notifications: false, securestore: false, print: false, sharing: false, crypto: false, clipboard: false };
 for (let i = 0; i < count; i++) {
   assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
   const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
@@ -67,6 +67,7 @@ for (const text of [
 ]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
 for (const text of ['You already have an active home-service appointment.', 'Go to your active appointment schedule', 'Request reschedule?', 'Wait for clinic staff to approve your request before proceeding.', 'Fully Booked', 'Our staff is on the way to your address. Please keep your phone available.', 'two-hour-v1']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
+for (const text of ['Appointment update', 'Prepare a Support Message', 'Message for staff', 'What is it about?', 'What do you need help with?', 'Prepared message (not sent)', 'Copy message', 'Clear Chat', 'alphastar.patient-chat.v1.']) assert.ok(bundle.includes(Buffer.from(text)), 'Saved chat/support/update feature missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];
@@ -79,6 +80,7 @@ for (const relative of Object.keys(snapshot.files).filter(name => name === 'inde
 }
 for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/RescheduleConfirmation.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts', 'src/lib/useAppointmentPush.ts']) assert.ok(includedSources.includes(required));
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
+for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
   if (!fs.existsSync(destination)) {

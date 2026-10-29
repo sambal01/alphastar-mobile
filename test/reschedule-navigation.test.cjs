@@ -36,6 +36,7 @@ const pendingAppointment = {
 function runtime() {
   const requests = [];
   const refreshes = [];
+  const notificationReads = [];
   const alerts = [];
   const errors = [];
   const context = {
@@ -57,7 +58,7 @@ function runtime() {
     isNotificationRead: notification => Boolean(notification.isRead),
     notificationTargetScreen: notification => notification.targetScreen || 'schedule',
     navLabels: {}, screenTitles: { schedule: 'Appointment Schedule' },
-    async markPatientNotificationsRead() {},
+    async markPatientNotificationsRead(...args) { notificationReads.push(args); },
     async requestReschedule(...args) {
       requests.push(args);
       if (context.requestError) throw context.requestError;
@@ -76,7 +77,7 @@ function runtime() {
   evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'notificationOpensAppointmentHistory', 'closeNotificationScreen',
     'submitReschedule', 'isPatientRescheduleAllowed', 'toIso']
     .map(functionCode).join('\n'), context);
-  return { context, requests, refreshes, alerts, errors };
+  return { context, requests, refreshes, notificationReads, alerts, errors };
 }
 
 test('booking link opens the active Schedule and Back returns to Book Appointment, including rescheduling', () => {
@@ -196,6 +197,58 @@ function openScheduleNotification(r, origin = 'dashboard', notice = {}) {
   r.context.openNotification({ id: 'notice-1', isRead: true, type: 'appointment_pending', title: 'Appointment update', ...notice });
   assert.equal(r.context.screen, 'schedule');
 }
+
+test('staff appointment comments open a simple popup, mark only that notice read and stay in Notifications', async () => {
+  const r = runtime();
+  r.context.screen = 'profile'; r.context.openScreen('notifications');
+  const notice = { id: 'home_update_message-one', userId: 'patient-1', type: 'appointment', referenceType: 'appointment',
+    referenceId: 'record-1', title: 'Home-service appointment update', message: 'Our team is delayed by 15 minutes. Please keep your phone available.' };
+  r.context.data.notifications = [notice, { id: 'other-notice', userId: 'patient-1', isRead: false }];
+  r.context.openNotification(notice);
+  assert.equal(r.context.screen, 'notifications'); assert.equal(r.context.previousScreenRef.current, 'profile');
+  assert.equal(r.context.scheduleNotificationReturnRef.current, null); assert.equal(r.context.scheduleHistoryOpen, false);
+  assert.equal(r.alerts.length, 1); assert.equal(r.alerts[0][0], 'Appointment update'); assert.equal(r.alerts[0][1], notice.message);
+  assert.equal(r.alerts[0][2].length, 1); assert.equal(r.alerts[0][2][0].text, 'Close');
+  assert.equal(r.alerts[0][2][0].style, 'cancel'); assert.equal(r.alerts[0][2][0].onPress, undefined, 'Closing cannot navigate away');
+  assert.equal(r.context.data.notifications[0].isRead, true); assert.equal(r.context.data.notifications[0].read, true);
+  assert.equal(r.context.data.notifications[1].isRead, false);
+  assert.equal(r.notificationReads.length, 1); assert.equal(r.notificationReads[0][0].uid, 'patient-1');
+  assert.equal(r.notificationReads[0][1].length, 1); assert.equal(r.notificationReads[0][1][0].id, notice.id);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(r.context.screen, 'notifications'); r.context.closeNotificationScreen(); assert.equal(r.context.screen, 'profile');
+});
+
+test('each saved staff comment keeps its own text even after another update, cancellation or completion', () => {
+  for (const status of ['approved', 'cancelled', 'completed']) {
+    const r = runtime(); r.context.screen = 'notifications';
+    r.context.data.appointments[0] = { ...r.context.data.appointments[0], status, staffUpdate: 'A newer comment.' };
+    for (const [id, message] of [['one', 'First saved comment.'], ['two', 'Second saved comment.\nPlease keep your phone available.']]) {
+      r.context.openNotification({ id: `home_update_${id}`, userId: 'patient-1', isRead: true,
+        referenceId: 'record-1', type: 'appointment', title: 'Home-service appointment update', message });
+      assert.equal(r.alerts.at(-1)[1], message); assert.equal(r.context.screen, 'notifications');
+      assert.equal(r.context.scheduleHistoryOpen, false);
+    }
+    assert.equal(r.notificationReads.length, 0, 'Reopening read comments does not write another read receipt');
+  }
+});
+
+test('legacy staff update titles open comments but ordinary appointment notices still open the saved schedule', () => {
+  const r = runtime(); r.context.screen = 'notifications';
+  for (const title of ['Home-service appointment update', 'HOME SERVICE APPOINTMENT UPDATE']) {
+    r.context.openNotification({ id: 'legacy-id', userId: 'patient-1', isRead: true, type: 'appointment', title, message: 'Saved staff comment.' });
+    assert.equal(r.alerts.at(-1)[1], 'Saved staff comment.'); assert.equal(r.context.screen, 'notifications');
+  }
+  r.context.openNotification({ id: 'ordinary-id', userId: 'patient-1', isRead: true, type: 'appointment', title: 'Appointment update', message: 'Appointment approved.' });
+  assert.equal(r.context.screen, 'schedule'); assert.equal(r.alerts.length, 2);
+});
+
+test('another patient or a signed-out session cannot open or acknowledge a staff comment', () => {
+  const r = runtime(); r.context.screen = 'notifications';
+  const notice = { id: 'home_update_private', userId: 'another-patient', type: 'appointment', title: 'Home-service appointment update', message: 'Private comment.' };
+  r.context.openNotification(notice);
+  r.context.session = null; r.context.openNotification({ ...notice, userId: 'patient-1' });
+  assert.equal(r.alerts.length, 0); assert.equal(r.notificationReads.length, 0); assert.equal(r.context.screen, 'notifications');
+});
 
 test('notification rescheduling returns through Schedule and Notifications without losing the original page', () => {
   for (const origin of ['dashboard', 'profile']) {

@@ -24,6 +24,8 @@ const TAGALOG_LABELS: Record<string, string> = {
   "About Alphastar": "Tungkol sa Alphastar", "About the App": "Tungkol sa App",
   "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Agent Support": "Kausapin ang Support",
   "Prepare schedule message": "Ihanda ang mensahe tungkol sa schedule",
+  "Prepare a Support Message": "Gumawa ng Message para sa Staff",
+  "Copy message": "Kopyahin ang message", "Clear Chat": "Burahin ang Chat",
   "Terms and Conditions": "Mga Tuntunin at Kundisyon", "View Terms and Conditions": "Basahin ang Terms and Conditions",
   "PIN and Authenticator Help": "Tulong sa PIN at Authenticator", "Forgot PIN": "Nakalimutang PIN",
   "Authenticator Setup and Sign-in": "Pag-setup at Sign-in sa Authenticator", "Lost Authenticator or Recovery Codes": "Nawalang Authenticator o Recovery Codes",
@@ -133,5 +135,5 @@ export function assistantRequestedLanguage(input: string): ChatLanguage | undefi
 }
 
 export function assistantNavigates(actionId: string) {
-  return ["book", "open-records", "open-queue", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
+  return ["book", "open-records", "open-queue", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human", "clear-chat-history"].includes(actionId);
 }

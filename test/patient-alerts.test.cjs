@@ -30,3 +30,12 @@ test('app-owned dialogs share the logout theme and reschedule never bypasses the
  for(const file of ['src/components/CancelAppointmentDialog.tsx','src/components/RescheduleConfirmation.tsx','src/components/PatientPinScreen.tsx']){const source=fs.readFileSync(file,'utf8');assert.match(source,/theme\/popup/);assert.match(source,/PatientModal as Modal/);}
  for(const style of ['resetSuccessBackdrop','resetSuccessCard','recordChoiceModal','recordDateModalBackdrop','profileLocationBackdrop','profileLocationModal'])assert.match(app,new RegExp(style+': \\{\\s*\\.\\.\\.popup\\.'));
 });
+
+test('staff appointment comments keep their full text in the shared scrollable popup and Close dismisses it',async()=>{
+ const f=await fixture(),message='Our team is delayed.\n'+('Please keep your phone available. '.repeat(15)).slice(0,465);
+ await act(()=>alerts.Alert.alert('Appointment update',message,[{text:'Close',style:'cancel'}]));
+ assert.equal(f.tree.root.findAllByType('Scroll').length,1);
+ assert.ok(f.tree.root.findAllByType('Text').some(node=>node.props.children===message));
+ const button=f.tree.root.findByType('Button');assert.equal(button.findByType('Text').props.children,'Close');
+ await act(()=>button.props.onPress());assert.equal(f.tree.toJSON(),null);await f.close();
+});

@@ -74,6 +74,20 @@ async function fixture(overrides = {}) {
   };
 }
 
+test('appointment schedule and history omit staff comments while retaining schedule and current status', async () => {
+  const appointments = [
+    { ...upcoming, status: 'on_the_way', scheduledAt: '2026-10-30T01:00:00Z', staffUpdate: 'Private saved staff comment.' },
+    { ...complete, staffUpdate: 'Older saved staff comment.' },
+  ];
+  const f = await fixture({ appointments });
+  assert.doesNotMatch(f.text(), /Private saved staff comment|Staff update:/);
+  assert.match(f.text(), /Upcoming consultation|Our staff is on the way/);
+  await f.tapHistory(); assert.match(f.text(), /Completed consultation/);
+  assert.doesNotMatch(f.text(), /Older saved staff comment|Staff update:/);
+  assert.equal(appointments[0].staffUpdate, 'Private saved staff comment.', 'Saved data is preserved');
+  await f.close();
+});
+
 test('history icon opens history immediately without a loading screen or timer', async () => {
   const f = await fixture();
   assert.match(f.text(), /Upcoming consultation/);
