@@ -20,9 +20,9 @@ The backend stores summaries under `humanChats` and text transcripts under `huma
 
 The four-event **Alphastar Human Chat** webhook is saved in Tawk.to. The receiver is live on the existing Render mobile backend at commit `2087fa0`; its signing secret is server-only. Live, non-writing checks verified matching signatures, rejection of unsigned requests, guest-input validation and staff authentication. All 313 backend tests passed. No real patient messages or records were used.
 
-The desktop inbox and local backend changes are on their existing GitHub `main` branches. This workstation has the non-secret receiver-readiness flag enabled. Fully exit and reopen the desktop app to load its updated main-process handler and local backend; a window reload is insufficient. Unrelated TV/queue working-tree changes were preserved and excluded from these chat commits.
+The desktop inbox and local backend changes are on their existing GitHub `main` branches. This workstation has the non-secret receiver-readiness flag enabled. The desktop was fully restarted and its new local chat routes are loaded; a window reload alone is insufficient for other installations. Unrelated TV/queue working-tree changes were preserved and excluded from these chat commits.
 
-Android `1.0.64` / build `65` is built and verified with the existing development certificate. Website chat sources are on GitHub, but Render has not automatically deployed them; publication of the website and new download is awaiting Manual Deploy approval. Physical-phone installation and an actual visitor-to-staff chat/transcript test remain unverified.
+Android `1.0.64` / build `65` is built and verified with the existing development certificate. The website and new download are live at commit `0e47c92`, Render deployment `dep-dbjlafflk1mc739je59g`, following the user's Manual Deploy approval. The custom-domain Android-emulated touch download returned exactly 96,879,333 bytes with SHA-256 `7b097c537fe52b2022b5fc5ce8d0ae1d64cbe76d7a165adc6cc8a0e50873423b`; version labels, filename, content type and range requests passed. The live unknown-answer handoff opens the name/email/consent form without loading Tawk or submitting details. Physical-phone installation and an actual visitor-to-staff message, reply and completed-transcript test remain unverified.
 
 ## Configuration and release checklist
 
