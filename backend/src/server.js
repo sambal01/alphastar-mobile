@@ -9,6 +9,7 @@ const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
 const { registerSmpeRoutes, submitSmpe, mutateSmpe } = require("./smpe-routes");
 const { registerSyncRoutes } = require("./sync-routes");
+const { registerHumanChatRoutes } = require("./human-chat");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
 const { createPatientAccountPin, registerPatientAccountPinRoutes } = require("./patient-account-pin");
 const { registerPatientPasswordChangeRoutes } = require("./patient-password-change");
@@ -110,7 +111,7 @@ const dataFile = path.resolve(
 );
 
 app.use(cors());
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "10mb", verify(req, _res, buffer) { if (req.path === "/api/support/tawk/webhook") req.rawBody = buffer; } }));
 app.use((req, res, next) => {
   const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
   const localHost = ["localhost", "127.0.0.1", "::1"].includes(req.hostname);
@@ -3593,8 +3594,11 @@ app.get("/api/patient-support/tawk-identity", async (req, res) => {
   try {
     const actor = await patientActorFromRequest(req);
     const hash = crypto.createHmac("sha256", tawkApiKey).update(actor.uid).digest("hex");
+    const db = getDatabase(firebaseAdminApp());
+    const [user, profile] = await Promise.all([db.ref(`users/${actor.uid}`).get(), db.ref(`patientProfiles/${actor.uid}`).get()]);
+    const name = sanitizePlainText(profile.val()?.fullName || user.val()?.fullName || user.val()?.name || user.val()?.publicId || "Patient", 255);
     res.set("Cache-Control", "no-store");
-    return res.json({ hash, userId: actor.uid });
+    return res.json({ hash, userId: actor.uid, name, email: actor.email });
   } catch (error) {
     return sendError(res, error);
   }
@@ -4750,6 +4754,7 @@ if (require.main === module) {
 registerQueueRoutes(app, { getFirebaseApp: firebaseAdminApp });
 registerSmpeRoutes(app);
 registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });
+registerHumanChatRoutes(app, { getFirebaseApp: firebaseAdminApp });
 
 app.post("/api/staff/appointments", async (req, res) => {
   const actor = actorFromRequest(req);

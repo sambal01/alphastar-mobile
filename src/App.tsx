@@ -509,7 +509,8 @@ function buildTawkChatHtml(
   const supportPatientId = patientId.trim().slice(0, 255) || patientIdentity.userId;
   const tawkIdentity = {
     hash: patientIdentity.hash,
-    name: supportPatientId,
+    name: patientIdentity.name?.trim().slice(0, 255) || supportPatientId,
+    ...(patientIdentity.email ? { email: patientIdentity.email.trim().slice(0, 255) } : {}),
     userId: patientIdentity.userId,
   };
   const handoffAttributes = {
@@ -8557,10 +8558,10 @@ function Chat({
   function startStaffHandoff() {
     setBookingStep("idle");
     queueAssistantMessage(
-      "Would you like me to connect you with an Alphastar Clinic staff member? Only your patient ID is shared automatically. You choose what to type and send.",
+      "Chat with clinic staff? Your account name, email and patient ID are shared with Tawk.to. You choose what to send. Staff availability may vary.",
       [
         { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
-        { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
+        { id: "connect-human", kind: "quick", label: "Chat with staff" },
         { id: "continue-ai", kind: "quick", label: "Continue with AlphaStar Assistant" },
       ],
     );
@@ -8572,7 +8573,7 @@ function Chat({
         "I don't have a reliable answer for that yet. I can help with AlphaStar services, clinic hours, booking, your schedule, records, or login and address steps. Try a specific question such as 'How do I book?' or choose a topic. You can also ask clinic staff.",
         "Wala pa akong maaasahang sagot diyan. Makakatulong ako sa AlphaStar services, oras, booking, schedule, records, login, at address. Subukang magtanong nang mas tiyak, gaya ng 'Paano mag-book?', o pumili ng topic. Maaari ring magtanong sa clinic staff."),
       [
-        { id: "connect-human", kind: "quick", label: "Connect to Agent Support" },
+        { id: "connect-human", kind: "quick", label: "Chat with staff" },
         { id: "main-menu", kind: "quick", label: "Show Clinic Topics" },
       ],
     );
@@ -9101,7 +9102,7 @@ function Chat({
 
     if (action.id === "connect-human") {
       queueAssistantMessage(
-        "Opening AlphaStar Agent Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.",
+        "Opening staff chat with your account name, email and patient ID. Type and send your concern there. Your Help Bot conversation is not shared. Staff may be offline.",
         undefined,
         180,
       );

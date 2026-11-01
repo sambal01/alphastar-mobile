@@ -318,3 +318,13 @@ test('support login retains signed account isolation without name, email, bookin
   assert.equal(fallback.logins[0].data.name, fallback.identity.userId);
   assert.deepEqual(fallback.attributes, [{ 'patient-id': fallback.identity.userId }]);
 });
+
+test('staff chat uses the server-signed patient name and email without sharing bot or booking content', () => {
+  const identity = { userId: 'patient-test-a', hash: 'c'.repeat(64), name: 'Synthetic Patient', email: 'synthetic@example.test' };
+  const page = authenticatedPage({ identity, summary: 'Private appointment APT-SECRET' });
+  page.api.onChatMaximized();
+  assert.deepEqual(page.logins[0].data, identity);
+  assert.deepEqual(page.attributes, [{ 'patient-id': 'PAT-TEST-001' }]);
+  assert.doesNotMatch(page.html, /APT-SECRET|conversation-summary/);
+  assert.doesNotMatch(page.messages.join('\n'), /synthetic@example.test|Synthetic Patient/);
+});

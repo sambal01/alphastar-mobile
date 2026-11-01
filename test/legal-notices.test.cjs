@@ -35,7 +35,7 @@ function renderNotice(notice, width = 320, rejectLink = false) {
 }
 
 test('privacy and terms have one content revision, unique readable sections, and safe reference/contact links', () => {
-  assert.equal(LEGAL_NOTICES_UPDATED, 'October 29, 2026');
+  assert.equal(LEGAL_NOTICES_UPDATED, 'November 1, 2026');
   for (const notice of [privacyPolicyNotice, termsAndConditionsNotice]) {
     assert.equal(notice.updatedAt, LEGAL_NOTICES_UPDATED);
     assert.ok(notice.introduction.length > 60);
@@ -62,8 +62,9 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.match(sections.chat, /saved encrypted on this device, separately for each patient account/);
   assert.match(sections.chat, /no automatic expiry and remains after logout/);
   assert.match(sections.chat, /Clear Chat/);
-  assert.match(sections.chat, /only your patient identifier is shared automatically/);
-  assert.match(sections.chat, /Your name, email, booking reference and Help Bot transcript are not automatically shared/);
+  assert.match(sections.chat, /your account name, email and patient identifier are shared/);
+  assert.match(sections.chat, /Your booking reference and Help Bot transcript are not automatically shared/);
+  assert.match(sections.chat, /authorized clinic staff/);
   assert.match(sections.chat, /not backed up or synchronized to another device/);
   assert.match(sections.records, /outside the app's access controls/);
   assert.ok(privacyPolicyNotice.sections.find(section => section.id === 'choices').links.some(link => link.url === 'https://privacy.gov.ph/data-privacy-act/'));

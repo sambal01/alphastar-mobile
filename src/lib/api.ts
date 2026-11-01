@@ -156,6 +156,8 @@ export async function changePatientAccountPin(session: Session, pin: string, cha
 export type TawkPatientIdentity = {
   hash: string;
   userId: string;
+  name?: string;
+  email?: string;
 };
 
 export function loadTawkPatientIdentity(session: Session): Promise<TawkPatientIdentity> {
