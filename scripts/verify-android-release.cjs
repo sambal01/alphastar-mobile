@@ -68,6 +68,7 @@ for (const text of [
 for (const text of ['You already have an active home-service appointment.', 'Go to your active appointment schedule.', 'Request reschedule?', 'Wait for clinic staff to approve your request before proceeding.', 'Fully Booked', 'Our staff is on the way to your address. Please keep your phone available.', 'two-hour-v1']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 for (const text of ['Appointment update', 'Prepare a Support Message', 'Message for staff', 'What is it about?', 'What do you need help with?', 'Prepared message (not sent)', 'Copy message', 'Clear Chat', 'alphastar.patient-chat.v1.']) assert.ok(bundle.includes(Buffer.from(text)), 'Saved chat/support/update feature missing: ' + text);
+for (const text of ['Chat with staff', 'Your account name, email and patient ID are shared with Tawk.to.', 'Your Help Bot conversation is not shared.']) assert.ok(bundle.includes(Buffer.from(text)), 'Human chat disclosure or handoff missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];

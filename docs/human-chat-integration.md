@@ -16,9 +16,15 @@ The desktop shows the initial message immediately after `chat:start`. Full trans
 
 The backend stores summaries under `humanChats` and text transcripts under `humanChatMessages`. Listing the inbox retrieves at most 50 summaries, not all transcripts. Only authenticated clinic staff can use the inbox API. Name/email are support contact details, not proof that a website guest owns a patient account; do not use them alone to disclose medical records. Saved text is escaped in the desktop and common secret values are redacted; attachments are not fetched or embedded. The existing patient sync does not include either chat collection. The mobile Help Bot's encrypted local history remains separate.
 
-## Activation required before live use
+## Setup status — November 1, 2026
 
-These are local source changes, not a deployment or live Tawk configuration.
+The four-event **Alphastar Human Chat** webhook is saved in Tawk.to. The receiver is live on the existing Render mobile backend at commit `2087fa0`; its signing secret is server-only. Live, non-writing checks verified matching signatures, rejection of unsigned requests, guest-input validation and staff authentication. All 313 backend tests passed. No real patient messages or records were used.
+
+The desktop inbox and local backend changes are on their existing GitHub `main` branches. This workstation has the non-secret receiver-readiness flag enabled. Fully exit and reopen the desktop app to load its updated main-process handler and local backend; a window reload is insufficient. Unrelated TV/queue working-tree changes were preserved and excluded from these chat commits.
+
+Android `1.0.64` / build `65` is built and verified with the existing development certificate. Website chat sources are on GitHub, but Render has not automatically deployed them; publication of the website and new download is awaiting Manual Deploy approval. Physical-phone installation and an actual visitor-to-staff chat/transcript test remain unverified.
+
+## Configuration and release checklist
 
 1. Deploy the mobile backend with `TAWK_API_KEY` (the existing Property Settings secure-login key), `TAWK_PROPERTY_ID=69c333b43508461c3360e229`, and a server-only `TAWK_WEBHOOK_SECRET`. Do not put either secret in Expo public variables, HTML or the desktop renderer.
 2. In Tawk **Administration > Webhooks**, add `https://alphastar-mobile.onrender.com/api/support/tawk/webhook`. Select Chat Start, Chat End, Chat Transcript Created and Ticket Created. Put Tawk's signing secret into `TAWK_WEBHOOK_SECRET` on the backend. Do not post secrets into chat or commit them.
