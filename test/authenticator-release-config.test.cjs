@@ -19,6 +19,10 @@ test('isolated rules add MFA checks and prohibit patient audit forgery; other ba
   const source = JSON.parse(fs.readFileSync('security/authenticator/database.rules.json', 'utf8'));
   assert.deepEqual(source.rules.patientAuthenticator, { '.read': false, '.write': false });
   delete source.rules.patientAuthenticator;
+  assert.deepEqual(source.rules.humanChats, { '.read': false, '.write': false, '.indexOn': ['updatedAt'] });
+  assert.deepEqual(source.rules.humanChatMessages, { '.read': false, '.write': false });
+  delete source.rules.humanChats;
+  delete source.rules.humanChatMessages;
   const guard = "auth != null && !root.child('patientAuthenticator').child(auth.uid).child('transition').exists() && (root.child('patientAuthenticator').child(auth.uid).child('enabled').val() !== true || (auth.token.firebase.sign_in_provider === 'custom' && auth.token.alphastarMfaRevision === root.child('patientAuthenticator').child(auth.uid).child('revision').val() && auth.token.alphastarMfaProvider === root.child('patientAuthenticator').child(auth.uid).child('provider').val()))";
   let guarded = 0;
   const publicReads = [];

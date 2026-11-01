@@ -2,6 +2,8 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "humanChats": { ".read": false, ".write": false, ".indexOn": ["updatedAt"] },
+    "humanChatMessages": { ".read": false, ".write": false },
     "patientPushDevices": { ".read": false, ".write": false },
     "pushOutbox": { ".read": false, ".write": false },
     "appointmentReminderReceipts": { ".read": false, ".write": false },

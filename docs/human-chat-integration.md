@@ -26,6 +26,8 @@ Android `1.0.64` / build `65` is built and verified with the existing developmen
 
 ## Configuration and release checklist
 
+The inbox query requires `humanChats/.indexOn: ["updatedAt"]`. Keep `humanChats` and `humanChatMessages` server-only (`.read: false`, `.write: false`); the staff API uses Firebase Admin after staff authorization. The missing index caused the desktop's generic loading error. On November 1, 2026, this index was added to the live database while preserving every unrelated rule, and the actual desktop inbox was verified to load without the error. An empty inbox means no supported chat events have been received yet; this check does not establish end-to-end message delivery.
+
 1. Deploy the mobile backend with `TAWK_API_KEY` (the existing Property Settings secure-login key), `TAWK_PROPERTY_ID=69c333b43508461c3360e229`, and a server-only `TAWK_WEBHOOK_SECRET`. Do not put either secret in Expo public variables, HTML or the desktop renderer.
 2. In Tawk **Administration > Webhooks**, add `https://alphastar-mobile.onrender.com/api/support/tawk/webhook`. Select Chat Start, Chat End, Chat Transcript Created and Ticket Created. Put Tawk's signing secret into `TAWK_WEBHOOK_SECRET` on the backend. Do not post secrets into chat or commit them.
 3. Deploy/restart the desktop backend as well. Its staff-only Human Chat endpoints read the same Firebase project. The desktop host does not need the webhook secret if the mobile host receives the events. After verifying that receiver, set the non-secret flag `TAWK_WEBHOOK_RECEIVER_CONFIGURED=true` on the desktop host. Existing saved conversations also establish that the receiver has delivered an event. Never distribute Tawk secrets inside the desktop executable.
