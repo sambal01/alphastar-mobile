@@ -27,3 +27,11 @@ The old Tawk receiver and identity endpoints remain for older app versions. Prev
 Synthetic tests cover guest capability isolation and expiry, patient ownership/MFA/inactive-account checks, staff authorization, concurrent retries, saved notifications, pagination, desktop replies/draft preservation, and website in-panel replies across four widths without Tawk requests. Mobile component tests exercise a failed send and same-reference retry. Existing mobile and backend regression suites are also run. No real patient conversations are used.
 
 Android 1.0.65 / build 66 contains the native screen. Publish the matching backend and private message index before updating clients. Reopen the desktop backend process after updating it; a renderer reload does not restart that process. A physical-phone installation, notification delivery and actual clinic-staff response are separate checks, not established by synthetic tests.
+
+### Rollout checkpoint
+
+The backend is live at commit `d606c37`, Render deploy `dep-dbju2qvavr4c73cgsr1g`. `/api/health` returns 200; invalid guest input returns 400 and anonymous patient/staff chat access returns 401. The new private access rules and message index were published without changing unrelated rules or writing conversation data. Desktop source is pushed at `ee7d797`, with its backend at `e7e67cd`; unrelated TV/queue edits remain local and excluded.
+
+The Android APK passed manifest, existing-certificate, native-module, packaged-source and checksum verification: 96,862,469 bytes, SHA-256 `f91c6a0df0bef59d5085bc64a341b66029400db87206cea71a1d4d4c0cd4007f`. All 103 build inputs were unchanged and 13 earlier named APKs were preserved. The website/native chat/download changes are pushed at `c35756a`, but its Render auto-deploy has not started; publishing that website revision is still pending a manual deploy. No physical-device install or real staff/patient conversation was performed.
+
+Mobile, both backend and desktop unit/regression test suites passed, along with desktop Electron and website synthetic chat/visual tests. The optional queue-rules emulator runner was not available because no emulator was listening on port 9019; it was not treated as a passing test.
