@@ -4,7 +4,7 @@ New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Ch
 
 The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
 
-## Local lifecycle update — not yet published
+## Published lifecycle update — 1.0.66 / build 67
 
 The website, mobile, desktop and both backend copies now use this flow:
 
@@ -46,7 +46,13 @@ Synthetic tests cover guest capability isolation and expiry, patient ownership/M
 
 Android 1.0.65 / build 66 contains the native screen. Publish the matching backend and private message index before updating clients. Reopen the desktop backend process after updating it; a renderer reload does not restart that process. A physical-phone installation, notification delivery and actual clinic-staff response are separate checks, not established by synthetic tests.
 
-### Rollout checkpoint
+### Release 1.0.66 rollout checkpoint
+
+Published November 2, 2026 (Asia/Manila). Mobile/backend source is `5b9bc07`, live Render deploy `dep-dbk2rkivcj2c73fiqgg0` (2:30 PM). Website/download source is `6f532d6`, live Render deploy `dep-dbk2u33bc2fs73e8qq40` (2:35 PM). Desktop source is `9acc622`; its backend submodule is `6dbe6ac`. The desktop release was checked in an isolated checkout without unrelated local TV/queue work. A Windows line-ending normalization fixes the PIN source-reading test harness without changing sign-in behavior.
+
+The complete public download from `https://alphastarkasiglahan.com/downloads/Alphastar-1.0.66-build67.apk` was verified at 2:36 PM: 96,867,981 bytes, SHA-256 `3e8f58e801fc874232f719a2932c7909113f437c64030367c71edf190fa00362`. Manifest, matching existing signing certificate, required native modules and all 103 unchanged source inputs passed; 14 prior named APKs were preserved. Actual custom-domain Android-emulated touch download, bilingual layout, content type, filename, range requests and checksum passed. Live HTML/chat assets match the tested source. Backend health, invalid-input/access rejection and website CORS passed; recent backend error logs were empty. No valid chat, real patient message, sign-in or phone installation was performed for verification.
+
+### Earlier 1.0.65 rollout checkpoint
 
 The backend is live at commit `d606c37`, Render deploy `dep-dbju2qvavr4c73cgsr1g`. `/api/health` returns 200; invalid guest input returns 400 and anonymous patient/staff chat access returns 401. The new private access rules and message index were published without changing unrelated rules or writing conversation data. Desktop source is pushed at `ee7d797`, with its backend at `e7e67cd`; unrelated TV/queue edits remain local and excluded.
 
