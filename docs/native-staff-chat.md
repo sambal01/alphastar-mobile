@@ -4,6 +4,15 @@ New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Ch
 
 The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
 
+## Release follow-up — 1.0.69 / build 70
+
+- Desktop starts the unread watcher before Dashboard's in-place render path and forwards `humanChats`/notification stream events directly to it. The authorized server stream now emits chat invalidations when a visitor sequence, status or this staff member's read marker changes. Only path names leave the stream; chat bodies, identities, typing and heartbeat writes do not become event payloads. Patient/non-chat clinic roles never subscribe to `humanChats`.
+- A live event forces an independent unread read without opening Human Chat; an event during a read schedules a follow-up read. Two-second foreground polling remains a fallback. Older local backends with a missing unread endpoint can supply the authorized inbox; authentication failures never fall back or mark unopened threads read. Fully restart the updated desktop/local backend for the new event path.
+- Current chats and Chats history have separate, account-scoped name/email searches over the loaded summaries. Older chats remains available for pagination. Search and polling preserve the selected reply draft, caret and menu state. The menu supports pointer, arrow keys, Home/End and Escape; staff End confirmation actions have matching widths/heights.
+- System messages display **Alphastar Support (System Message)** and an **S** avatar across clients, including older saved System records. The one-second system acknowledgement uses an **S** typing indicator rather than the clinic logo; actual staff retain their chosen saved identity. Helpful/Not helpful cards, a labeled comment and equal-sized Keep chatting/End actions organize patient feedback.
+
+Verification uses synthetic chat events, an actual HTTP SSE fixture, a fresh-Dashboard Electron test, real-component native/web layout previews, website browser checks and regression suites. The matching APK and live deployment checkpoint are recorded after verification. No real patient conversation or phone installation is used.
+
 ## Release follow-up — 1.0.68 / build 69
 
 - All three clients use compact message bubbles, sender labels above, timestamps at the bottom-right and outside avatars. System messages have an **S** avatar. Typing uses the clinic logo or saved assistant/patient initials beside animated dots and a caption. Reduced-motion preferences are respected.

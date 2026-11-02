@@ -26,7 +26,7 @@ test("saved mobile chat retries one message id, keeps authors, and never ends on
  assert.equal(tree.root.findByType("TextInput").props.value,"");
  row.messages.push({id:"incoming",sender:"staff",name:"Synthetic",staffRole:"staff",text:"Synthetic reply",time:"2026-11-02T05:00:00Z"},{id:"system",sender:"system",name:"System",text:"Synthetic system message",time:"2026-11-02T04:58:00Z"});
  await Renderer.act(async()=>timers[0]());
- assert.match(JSON.stringify(tree.toJSON()),/Synthetic · Staff/);assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="System"));
+ assert.match(JSON.stringify(tree.toJSON()),/Synthetic · Staff/);assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="Alphastar Support (System Message)"));
  assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="S"));
  assert.equal(press(tree,"End conversation").parent.parent,press(tree,"Back to Chat with Us").parent.parent);
  assert.doesNotMatch(JSON.stringify(tree.toJSON()),/tawk|WebView/i);
@@ -44,7 +44,8 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  assert.equal(tree.root.findAllByType("ScrollView").length,0);await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,0);
  await Renderer.act(async()=>press(tree,"Yes, connect me to support").props.onPress());
- assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="Alphastar is typing…"));await reveal();
+ assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="Alphastar Support is typing…"));
+ assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="S"));await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,1);
  await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
  assert.equal(press(tree,"End conversation").props.disabled,true);
