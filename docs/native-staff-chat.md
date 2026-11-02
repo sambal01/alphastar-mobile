@@ -65,6 +65,10 @@ Synthetic tests cover guest capability isolation and expiry, patient ownership/M
 
 Android 1.0.65 / build 66 contains the native screen. Publish the matching backend and private message index before updating clients. Reopen the desktop backend process after updating it; a renderer reload does not restart that process. A physical-phone installation, notification delivery and actual clinic-staff response are separate checks, not established by synthetic tests.
 
+### Release 1.0.68 rollout checkpoint
+
+Published November 2, 2026: mobile/backend `e46e6a1` / Render `dep-dbk6j8favr4c73cpi9q0` and website/download `012b49a` / Render `dep-dbk6ke0473hc73fpcaq0` are live. Desktop `cd2de29` and backend `d81a52e` are pushed. The complete 7:05 PM Asia/Manila custom-domain Android touch download matched 96,873,401 bytes and SHA-256 `97a3ab492769386bac9e56842945086710576601ea55a5a4908d2267b8d04b66`. Actual APK signature/manifest, all 103 unchanged source inputs, packaged source, native modules, 16 preserved earlier APKs, 59 public baseline assets, bilingual download layout, live asset fingerprints, backend health/access checks, CORS and recent error-log checks passed. No real conversation, patient/account operation, phone installation or push delivery was performed. See [the release record](release-1.0.68.md).
+
 ### Release 1.0.67 rollout checkpoint
 
 Published November 2, 2026: backend `38033f3` / Render `dep-dbk4sgnb9u1s73cc0n0g` is live; website/download `1e501bd` / Render `dep-dbk4tluc6qcc73dhug0g` is live. Desktop `c6cadb1` and its backend `68803d9` are pushed. The complete 4:52 PM Asia/Manila custom-domain Android touch download passed with 96,872,677 bytes and SHA-256 `7720a1fec20843257ec736cf42516340740834cfeebce8590ed5d7d4c21daf08`. Actual APK manifest/certificate, all 103 build fingerprints, native modules, packaged source, 15 preserved APKs, 59 preserved public baseline assets, bilingual version/download layout, live source fingerprints, health/access checks and CORS passed. No valid chat, account/patient operation, phone install or actual push delivery was performed. See [the release record](release-1.0.67.md).
