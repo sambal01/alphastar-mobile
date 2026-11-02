@@ -84,7 +84,7 @@ for (const relative of Object.keys(snapshot.files).filter(name => name === 'inde
 for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/RescheduleConfirmation.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts', 'src/lib/useAppointmentPush.ts']) assert.ok(includedSources.includes(required));
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
-for (const required of ['src/components/StaffChat.tsx', 'src/lib/staffChat.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
+for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
   if (!fs.existsSync(destination)) {

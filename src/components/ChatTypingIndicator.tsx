@@ -3,9 +3,9 @@ import { AccessibilityInfo, Animated, AppState, Easing, Image, StyleSheet, Text,
 import { typography } from "../theme/typography";
 import type { ChatLanguage } from "../lib/chatPresentation";
 
-export default function ChatTypingIndicator({ language, logoSource }: { language: ChatLanguage; logoSource: ImageSourcePropType }) {
+export default function ChatTypingIndicator({ language, logoSource, label: customLabel, avatarInitials }: { language: ChatLanguage; logoSource: ImageSourcePropType; label?: string; avatarInitials?: string }) {
   const dots = useRef([new Animated.Value(0), new Animated.Value(0), new Animated.Value(0)]).current;
-  const label = language === "english" ? "Alphastar is typing…" : "Sumasagot ang Alphastar…";
+  const label = customLabel || (language === "english" ? "Alphastar is typing…" : "Sumasagot ang Alphastar…");
 
   useEffect(() => {
     let disposed = false;
@@ -49,7 +49,7 @@ export default function ChatTypingIndicator({ language, logoSource }: { language
   }, [dots]);
 
   return <View accessible accessibilityRole="progressbar" accessibilityLiveRegion="polite" accessibilityLabel={label} style={styles.row}>
-    <Image accessible={false} source={logoSource} resizeMode="contain" style={styles.avatar} />
+    {avatarInitials ? <View accessible={false} style={styles.initialAvatar}><Text style={styles.initials}>{avatarInitials}</Text></View> : <Image accessible={false} source={logoSource} resizeMode="contain" style={styles.avatar} />}
     <View style={styles.content}>
       <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.bubble}>
         {dots.map((dot, index) => <Animated.View key={index} style={[styles.dot, {
@@ -65,6 +65,8 @@ export default function ChatTypingIndicator({ language, logoSource }: { language
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 10, marginBottom: 12 },
   avatar: { width: 40, height: 40 },
+  initialAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#d6e9e4", backgroundColor: "#fff" },
+  initials: { color: "#0f766e", fontWeight: "700", fontSize: 12 },
   content: { flex: 1, minWidth: 0 },
   bubble: { flexDirection: "row", alignItems: "center", justifyContent: "center", alignSelf: "flex-start", gap: 5, minWidth: 56, minHeight: 36, padding: 10, borderWidth: 1, borderColor: "#e2e2e2", borderRadius: 3, backgroundColor: "#ffffff" },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#0d847b" },

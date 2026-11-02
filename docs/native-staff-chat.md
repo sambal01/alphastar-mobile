@@ -4,6 +4,16 @@ New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Ch
 
 The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
 
+## Release follow-up — 1.0.68 / build 69
+
+- All three clients use compact message bubbles, sender labels above, timestamps at the bottom-right and outside avatars. System messages have an **S** avatar. Typing uses the clinic logo or saved assistant/patient initials beside animated dots and a caption. Reduced-motion preferences are respected.
+- Mobile/website wait at least one second before revealing the opening conversation and before revealing the support-request acknowledgement. This presentation delay does not send a message, claim an assistant has connected or delay backend processing.
+- Desktop keeps the connection menu open through polling, with explicit open/close slide transitions. **End conversation** is in the header's top-right, with an anchored confirmation. Selecting a conversation fades its observed unread dot immediately; failed loads/read receipts restore it. A late background index cannot erase newer unread messages.
+- `GET /api/staff/human-chats/unread` supplies only conversation IDs, unread sequences and history flags to authorized staff/admin. Indexed batches of 100 include older unread history, without exposing visitor details or creating notices. The desktop navigation badge updates while other pages are open; the history switch has its own badge. Reads stay account-scoped and acknowledge only loaded/observed visitor sequences.
+- Website **Back** and minimize now preserve the active conversation, draft and private capability **in this page's memory only**. Continue returns to that pane without entering identity again. Refresh/page exit still sends the authenticated exit request and discards the capability; explicit ending still archives the conversation. Heartbeat/lease fallback remains unchanged. This supersedes the older Back/close behavior in the historical release notes below.
+
+Android 1.0.68/build 69 packages this UI update with the matching backend and desktop source. Artifact and live publication evidence is recorded separately after verification. Tests use synthetic conversations, not real patient messages or a physical-device installation. The existing development signing certificate is retained; this is not Play Store or production-signing approval.
+
 ## Release follow-up — 1.0.67 / build 68
 
 - Desktop uses one durable notification per conversation. Later visitor messages advance only that conversation's per-staff unread sequence. Existing per-message notices are grouped for display without deleting stored records or resetting read notices. The red dot sits at the top-right of the patient card.

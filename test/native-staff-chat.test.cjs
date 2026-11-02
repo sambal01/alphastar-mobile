@@ -2,10 +2,10 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const compile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
 function component(api){
-  const module={exports:{}},timers=[];
+  const module={exports:{}},timers=[],delays=[];
   const listeners={},typing=[];api={sendStaffTyping:async(...args)=>{typing.push(args);},...api};
-  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setTimeout,clearTimeout,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Image:'Image',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:(event,fn)=>{listeners[event]=fn;return {remove(){}};}}};if(name==='../lib/staffChat')return api;if(name==='../../assets/alphastarlogo.png')return 1;if(name==='../lib/chatPresentation'){const helper={exports:{}};vm.runInNewContext(compile('src/lib/chatPresentation.ts'),{exports:helper.exports,module:helper});return helper.exports;}throw Error(name);}});
-  return {Component:module.exports.default,timers,listeners,typing};
+  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setTimeout:(fn,ms)=>{if(ms===1000){delays.push(fn);return -delays.length;}return setTimeout(fn,ms);},clearTimeout:id=>{if(typeof id==='number'&&id<0)delays[-id-1]=null;else clearTimeout(id);},setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Image:'Image',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:(event,fn)=>{listeners[event]=fn;return {remove(){}};}}};if(name==='./ChatTypingIndicator')return ({label,logoSource,avatarInitials})=>React.createElement('View',{accessibilityLabel:label},avatarInitials?React.createElement('Text',null,avatarInitials):React.createElement('Image',{source:logoSource}),React.createElement('Text',null,label));if(name==='../lib/staffChat')return api;if(name==='../../assets/alphastarlogo.png')return 1;if(name==='../lib/chatPresentation'){const helper={exports:{}};vm.runInNewContext(compile('src/lib/chatPresentation.ts'),{exports:helper.exports,module:helper});return helper.exports;}throw Error(name);}});
+  return {Component:module.exports.default,timers,listeners,typing,reveal:()=>Renderer.act(async()=>{for(const fn of delays.splice(0))fn?.();})};
 }
 const merge=(a,b)=>[...new Map([...a,...b].map(row=>[row.id,row])).values()];
 const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
@@ -14,8 +14,9 @@ const chat = (id = "a".repeat(64), status = "connected", messages = [], cycle = 
 const press = (tree,label) => tree.root.findAllByType("Pressable").find(node=>node.props.accessibilityLabel===label||text(node)===label);
 test("saved mobile chat retries one message id, keeps authors, and never ends on close or unmount", async()=>{
  let attempts=0,ends=0;const sent=[],session={uid:"synthetic-a",idToken:"synthetic-token"},row=chat();
- const {Component,timers}=component({mergeStaffMessages:merge,staffMessageId:()=>"b".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async()=>{ends++;},sendStaffMessage:async(...args)=>{sent.push(args);if(!attempts++)throw Error("Synthetic disconnect");const message={id:"outgoing",sender:"visitor",name:"Synthetic Patient",text:args[2],time:"2026-11-02T04:59:00Z"};row.messages.push(message);return {message};}});
+ const {Component,timers,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=>"b".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async()=>{ends++;},sendStaffMessage:async(...args)=>{sent.push(args);if(!attempts++)throw Error("Synthetic disconnect");const message={id:"outgoing",sender:"visitor",name:"Synthetic Patient",text:args[2],time:"2026-11-02T04:59:00Z"};row.messages.push(message);return {message};}});
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session,height:500,onBack(){}}));});
+ await reveal();
  assert.equal(press(tree,"Send").props.disabled,true);
  await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("Synthetic question"));
  await Renderer.act(async()=>press(tree,"Send").props.onPress());
@@ -26,6 +27,8 @@ test("saved mobile chat retries one message id, keeps authors, and never ends on
  row.messages.push({id:"incoming",sender:"staff",name:"Synthetic",staffRole:"staff",text:"Synthetic reply",time:"2026-11-02T05:00:00Z"},{id:"system",sender:"system",name:"System",text:"Synthetic system message",time:"2026-11-02T04:58:00Z"});
  await Renderer.act(async()=>timers[0]());
  assert.match(JSON.stringify(tree.toJSON()),/Synthetic · Staff/);assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="System"));
+ assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="S"));
+ assert.equal(press(tree,"End conversation").parent.parent,press(tree,"Back to Chat with Us").parent.parent);
  assert.doesNotMatch(JSON.stringify(tree.toJSON()),/tawk|WebView/i);
  await Renderer.act(async()=>press(tree,"Back to Chat with Us").props.onPress());
  await Renderer.act(async()=>tree.unmount());assert.equal(ends,0);
@@ -36,10 +39,12 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  const api={mergeStaffMessages:merge,staffMessageId:()=>"c".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),
  requestStaffConnection:async(_session,id,cycle)=>{requestCount++;assert.equal(id,row.id);assert.equal(cycle,row.cycle);row={...row,status:"waiting",cycle:requestCount,updatedAt:"2026-11-02T05:0"+requestCount+":00Z"};return {conversation:row};},
  endStaffConversation:async(...args)=>{ended=args;row={...row,status:"ended",updatedAt:"2026-11-02T05:01:01Z"};return {conversation:row};}};
- const {Component}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
+ const {Component,reveal}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
+ assert.equal(tree.root.findAllByType("ScrollView").length,0);await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,0);
  await Renderer.act(async()=>press(tree,"Yes, connect me to support").props.onPress());
+ assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="Alphastar is typing…"));await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,1);
  await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
  assert.equal(press(tree,"End conversation").props.disabled,true);
@@ -50,17 +55,20 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  assert.equal(tree.root.findAllByType("TextInput").length,0);
  await Renderer.act(async()=>tree.unmount());
  await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
+ await reveal();
  assert.ok(press(tree,"Continue conversation"));
  await Renderer.act(async()=>press(tree,"Continue conversation").props.onPress());
+ await reveal();
  assert.equal(requestCount,2);assert.equal(row.cycle,2);assert.ok(press(tree,"End conversation"));
  await Renderer.act(async()=>tree.unmount());
 });
 
 test("initial and retry loading never display a saved transcript behind the spinner",async()=>{
- let resolve;const result=new Promise(yes=>{resolve=yes;}),{Component}=component({mergeStaffMessages:merge,openStaffConversation:()=>result});
+ let resolve;const result=new Promise(yes=>{resolve=yes;}),{Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:()=>result});
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:"synthetic",idToken:"token"},height:500,onBack(){}}));});
  assert.equal(tree.root.findAllByType("ActivityIndicator").length,1);assert.equal(tree.root.findAllByType("ScrollView").length,0);
  await Renderer.act(async()=>resolve({conversation:chat(undefined,"ended")}));
+ assert.equal(tree.root.findAllByType("ScrollView").length,0);await reveal();
  assert.equal(tree.root.findAllByType("ActivityIndicator").length,0);assert.ok(press(tree,"Continue conversation"));
  await Renderer.act(async()=>tree.unmount());
 });
@@ -74,8 +82,9 @@ test('mobile entry opens native support rather than generating a Tawk WebView',(
 test('mobile initials, first names and relative timestamps keep staff typing temporary and drafts private',async()=>{
  const row=chat(undefined,'connected',[{id:'mine',sender:'visitor',name:'Fredilito Sambal',initials:'FS',avatar:'initials',text:'Synthetic message',time:new Date().toISOString()},{id:'staff',sender:'staff',name:'Alphastar Staff',avatar:'clinic',text:'Synthetic reply',time:new Date(Date.now()-61000).toISOString()}]);
  Object.assign(row,{visitorName:'Fredilito Sambal',connectedName:'Alphastar Staff',connectedAvatar:'clinic',typing:{staff:{expiresAt:Date.now()+8000}}});
- const {Component,timers,listeners,typing}=component({mergeStaffMessages:merge,staffMessageId:()=> 'd'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ const {Component,timers,listeners,typing,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=> 'd'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}));});
+ await reveal();
  const texts=()=>tree.root.findAllByType('Text').map(text);
  assert.ok(texts().includes('FS'));assert.ok(texts().includes('Fredilito'));assert.ok(!texts().includes('Fredilito Sambal'));assert.ok(texts().includes('Just now'));assert.ok(texts().includes('1 minute ago'));assert.ok(texts().includes('Alphastar Staff is typing…'));assert.ok(tree.root.findAllByType('Image').length>=1);
  await Renderer.act(async()=>{const field=tree.root.findByType('TextInput');field.props.onChangeText('Private unsent draft');field.props.onChangeText('Private unsent draft again');});
