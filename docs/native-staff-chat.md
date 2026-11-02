@@ -2,15 +2,30 @@
 
 New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Chat with staff**; website visitors use the name/email/consent form. Desktop staff reply in **Human Chat**. No Tawk widget, redirect, logo, paid branding add-on or agent login is used for these conversations.
 
-The old Tawk receiver and identity endpoints remain for older app versions. Previous saved Tawk conversations are read-only under **Previous chats** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
+The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
+
+## Local lifecycle update — not yet published
+
+The website, mobile, desktop and both backend copies now use this flow:
+
+1. A System greeting offers **Yes, connect me to support**. Only that explicit request creates a staff alert and a waiting inbox entry. The saved transcript contains the visitor's named request and the System acknowledgement. The acknowledgement does not promise a guaranteed response time.
+2. Staff/admin choose **Anonymous** or **First name**, then **Connect to me**. The backend atomically assigns one assistant. First names come from the verified saved account, not request fields. Anonymous messages expose **Support assistant**, not the assistant's real name, email or UID. Other staff can view; only the connected assistant can reply. Administrators can also end a chat.
+3. **End conversation** opens Helpful/Not helpful and a comment field. A rating is required, a comment is not. Saving ends the thread; **Chats history** is read-only in both the UI and backend. Current and historical inbox entries page in indexed batches of 50; message history pages in batches of 100.
+4. Website Back, close, refresh and page exit send a capability-authenticated exit request. Each opening creates a fresh guest session; prior session-storage capabilities are not recovered. Browser exit delivery is best effort. A 15-second heartbeat extends a 90-second lease; an expired lease is ended on the next inbox/detail/mutation request. This is not a scheduled background worker or an exact wall-clock guarantee. Unrequested greetings stay outside the requested-chat index ordering.
+5. Mobile uses its signed-in account and never asks again for name/email. Closing the screen, logout and app exit do not end the saved conversation. Explicit ending does; **Continue conversation** returns that same saved thread to Current chats in a new cycle and requires another staff connection.
+6. Only visitor requests/messages advance the unread counter. Red dots are per conversation and per authenticated staff member; viewing a loaded, visible conversation marks only its observed sequence read. Staff/System replies do not create patient-unread dots. Support alerts route to Human Chat, not appointments or SMPE.
+
+Lifecycle changes and accepted messages share a per-thread database transaction. A durable private outbox retries transcript/notification delivery after partial failures, using stable identifiers without resetting read notices. Cycle checks reject stale sends after continuation. Public responses use an allowlist: assignment UIDs, token hashes, read markers, outbox and deduplication metadata never reach patient/guest clients. Feedback is visible only to authorized staff.
+
+The website opens the native pane immediately with a loading-only state, retains drafts during connection/polling, and removes the redundant Clinic staff heading. The whole Chat with Us panel locks page scrolling/clicks behind it and traps keyboard focus while open. No extra explanatory panels were added.
 
 ## Access and saved messages
 
 - Mobile access verifies the current Firebase patient, account status, token revocation and enrolled authenticator revision. A deterministic server-side conversation reference resumes the same account's staff chat. The caller cannot select another patient or supply a trusted name/email.
-- Website guests explicitly share their name/email. Each new guest conversation gets an independent random reference and secret token, not a patient lookup. Only a token hash is stored on the server. The tab's session storage can resume it for 24 hours; that access expiry does not delete server messages. Closing the tab can prevent recovery. Email alone is never sufficient to recover a conversation.
+- Website guests explicitly share their name/email. Each opening gets an independent random reference and secret token, not a patient lookup. Only a token hash is stored on the server. A capability has an outer 24-hour expiry, but the shorter website lifecycle above ends a departed visitor's chat. Ending or capability expiry does not delete staff transcript history. Email alone cannot recover a conversation.
 - Staff endpoints retain the existing desktop saved-role/revocation guard. Client Firebase access to summaries, access records and transcripts remains denied.
 - Messages are saved individually. Retries reuse the same client message reference; the server transaction avoids duplicate messages and duplicate/read-reset notifications. Network failure does not claim a successful send. All sent messages remain stored; older history is paged in indexed batches of 100, rather than truncated or loaded in one unbounded query.
-- Opening an empty chat does not send the bot transcript, booking details, a message or an alert. Visitor messages generate staff notices; staff replies to signed-in patients generate their own saved notification. Those notices use generic text rather than copying the conversation into a notification preview. Staff availability is not inferred from an open page.
+- Opening an empty chat saves only the System greeting, without sending the bot transcript, booking details or a staff alert. Explicit support requests and subsequent visitor messages generate staff notices; connection updates and staff replies generate saved notifications for signed-in patients. Notices use generic text rather than copying the conversation into a preview. Staff availability is not inferred from an open page.
 - Open screens poll about every three seconds, pause while hidden/inactive, preserve typed drafts, and discard stale responses when leaving or switching accounts. This is polling, not a continuous WebSocket stream. Text-only support is implemented; attachments, read receipts and typing indicators are not.
 
 ## Storage and endpoints
@@ -19,10 +34,13 @@ The old Tawk receiver and identity endpoints remain for older app versions. Prev
 
 - Guest: `POST /api/support/chats`, `GET /api/support/chats/:id`, `POST /api/support/chats/:id/messages`. Subsequent requests send the secret in `X-Alphastar-Chat-Token`, never in a URL.
 - Patient: `POST /api/patient-support/chats/open`, `GET /api/patient-support/chats/:id`, `POST /api/patient-support/chats/:id/messages`, with the authenticated patient bearer token.
-- Staff: existing inbox/detail endpoints plus `POST /api/staff/human-chats/:id/messages`.
+- Guest/patient lifecycle: `POST .../:id/request` and `POST .../:id/end`, including the current numeric `cycle`. Guest-only `heartbeat` and `exit` endpoints use the guest capability; exit may carry it in a text/plain beacon body, never in a URL.
+- Staff: inbox/detail plus `POST /api/staff/human-chats/:id/connect`, `messages`, `read` and `end`. Messages require `cycle`; connect additionally requires `identity`; read accepts only the sequence actually viewed.
 - Message pages accept `before` cursors. Access secrets are never returned to staff or in summaries. Public guest creation and sending have instance-local rate limits; these are not a substitute for infrastructure-level abuse protection.
 
 ## Verification and release
+
+Release 1.0.66 / Android build 67 packages the lifecycle/display-name changes. Publish matching clients and backend together. A narrow compatibility adapter preserves the first chat session for earlier no-cycle clients: a typed visitor message requests support without fabricating a Yes/consent message; an authorized earlier staff sender can claim a waiting thread anonymously. Original pre-lifecycle retry keys remain idempotent. The adapter never reopens ended chats or accepts stale no-cycle sends into a continued cycle; older clients must update to continue. Guest reads renew the active lease so earlier clients without heartbeat calls can remain connected while polling. Updated clients still use explicit cycle checks, connection choices and feedback. Fully restart the desktop/local backend after updating its source; a renderer reload alone does not restart it. No real conversation was sent during verification.
 
 Synthetic tests cover guest capability isolation and expiry, patient ownership/MFA/inactive-account checks, staff authorization, concurrent retries, saved notifications, pagination, desktop replies/draft preservation, and website in-panel replies across four widths without Tawk requests. Mobile component tests exercise a failed send and same-reference retry. Existing mobile and backend regression suites are also run. No real patient conversations are used.
 

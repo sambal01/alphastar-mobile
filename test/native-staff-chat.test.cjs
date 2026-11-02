@@ -8,21 +8,60 @@ function component(api){
 }
 const merge=(a,b)=>[...new Map([...a,...b].map(row=>[row.id,row])).values()];
 const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
-test('native staff chat stays inside Alphastar, retains failed drafts, retries one id and displays incoming replies',async()=>{
-  let attempt=0;const sent=[],session={uid:'synthetic-a',idToken:'synthetic-token'},chatId='a'.repeat(64);
-  const {Component,timers}=component({mergeStaffMessages:merge,staffMessageId:()=> 'b'.repeat(32),openStaffConversation:async()=>({conversation:{id:chatId,provider:'alphastar',messages:[],before:''}}),readStaffConversation:async()=>({conversation:{id:chatId,provider:'alphastar',messages:[{id:'incoming',sender:'staff',text:'Synthetic staff reply',time:'2026-11-02T05:00:00Z'}],before:''}}),sendStaffMessage:async(...args)=>{sent.push(args);if(!attempt++)throw Error('Synthetic disconnect');return {message:{id:'outgoing',sender:'visitor',text:args[2],time:'2026-11-02T04:59:00Z'}};}});
-  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session,height:500,onBack(){}}));});
-  const send=()=>tree.root.findAllByType('Pressable').find(node=>text(node).includes('Send'));
-  assert.equal(send().props.disabled,true);
-  await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText('Synthetic question'));
-  await Renderer.act(async()=>send().props.onPress());
-  assert.equal(tree.root.findByType('TextInput').props.value,'Synthetic question');
-  await Renderer.act(async()=>send().props.onPress());
-  assert.equal(sent.length,2);assert.equal(sent[0][3],sent[1][3]);assert.equal(tree.root.findByType('TextInput').props.value,'');
-  await Renderer.act(async()=>timers[0]());
-  assert.match(JSON.stringify(tree.toJSON()),/Synthetic staff reply/);assert.match(JSON.stringify(tree.toJSON()),/Synthetic question/);
-  assert.doesNotMatch(JSON.stringify(tree.toJSON()),/tawk|WebView/i);
-  await Renderer.act(async()=>tree.unmount());
+
+const chat = (id = "a".repeat(64), status = "connected", messages = [], cycle = 1) => ({id,provider:"alphastar",status,cycle,visitorName:"Synthetic Patient",updatedAt:"2026-11-02T05:0"+cycle+":00Z",messages,before:""});
+const press = (tree,label) => tree.root.findAllByType("Pressable").find(node=>node.props.accessibilityLabel===label||text(node)===label);
+test("saved mobile chat retries one message id, keeps authors, and never ends on close or unmount", async()=>{
+ let attempts=0,ends=0;const sent=[],session={uid:"synthetic-a",idToken:"synthetic-token"},row=chat();
+ const {Component,timers}=component({mergeStaffMessages:merge,staffMessageId:()=>"b".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async()=>{ends++;},sendStaffMessage:async(...args)=>{sent.push(args);if(!attempts++)throw Error("Synthetic disconnect");const message={id:"outgoing",sender:"visitor",name:"Synthetic Patient",text:args[2],time:"2026-11-02T04:59:00Z"};row.messages.push(message);return {message};}});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session,height:500,onBack(){}}));});
+ assert.equal(press(tree,"Send").props.disabled,true);
+ await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("Synthetic question"));
+ await Renderer.act(async()=>press(tree,"Send").props.onPress());
+ assert.equal(tree.root.findByType("TextInput").props.value,"Synthetic question");
+ await Renderer.act(async()=>press(tree,"Send").props.onPress());
+ assert.equal(sent.length,2);assert.equal(sent[0][3],sent[1][3]);assert.equal(sent[0][4],1);
+ assert.equal(tree.root.findByType("TextInput").props.value,"");
+ row.messages.push({id:"incoming",sender:"staff",name:"Synthetic",staffRole:"staff",text:"Synthetic reply",time:"2026-11-02T05:00:00Z"},{id:"system",sender:"system",name:"System",text:"Synthetic system message",time:"2026-11-02T04:58:00Z"});
+ await Renderer.act(async()=>timers[0]());
+ assert.match(JSON.stringify(tree.toJSON()),/Synthetic · Staff/);assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="System"));
+ assert.doesNotMatch(JSON.stringify(tree.toJSON()),/tawk|WebView/i);
+ await Renderer.act(async()=>press(tree,"Back to Chat with Us").props.onPress());
+ await Renderer.act(async()=>tree.unmount());assert.equal(ends,0);
+});
+
+test("mobile welcome requests support, feedback ends read-only and continuation starts a new cycle",async()=>{
+ let row=chat(undefined,"welcome",[{id:"welcome",sender:"system",name:"System",text:"Welcome to AlphaStar Clinic Support.",time:"2026-11-02T05:00:00Z"}]),requestCount=0,ended;
+ const api={mergeStaffMessages:merge,staffMessageId:()=>"c".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),
+ requestStaffConnection:async(_session,id,cycle)=>{requestCount++;assert.equal(id,row.id);assert.equal(cycle,row.cycle);row={...row,status:"waiting",cycle:requestCount,updatedAt:"2026-11-02T05:0"+requestCount+":00Z"};return {conversation:row};},
+ endStaffConversation:async(...args)=>{ended=args;row={...row,status:"ended",updatedAt:"2026-11-02T05:01:01Z"};return {conversation:row};}};
+ const {Component}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
+ assert.equal(tree.root.findAllByType("TextInput").length,0);
+ await Renderer.act(async()=>press(tree,"Yes, connect me to support").props.onPress());
+ assert.equal(tree.root.findAllByType("TextInput").length,1);
+ await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
+ assert.equal(press(tree,"End conversation").props.disabled,true);
+ await Renderer.act(async()=>press(tree,"Helpful").props.onPress());
+ await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("Synthetic feedback"));
+ await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
+ assert.equal(ended[3],"up");assert.equal(ended[4],"Synthetic feedback");
+ assert.equal(tree.root.findAllByType("TextInput").length,0);
+ await Renderer.act(async()=>tree.unmount());
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
+ assert.ok(press(tree,"Continue conversation"));
+ await Renderer.act(async()=>press(tree,"Continue conversation").props.onPress());
+ assert.equal(requestCount,2);assert.equal(row.cycle,2);assert.ok(press(tree,"End conversation"));
+ await Renderer.act(async()=>tree.unmount());
+});
+
+test("initial and retry loading never display a saved transcript behind the spinner",async()=>{
+ let resolve;const result=new Promise(yes=>{resolve=yes;}),{Component}=component({mergeStaffMessages:merge,openStaffConversation:()=>result});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:"synthetic",idToken:"token"},height:500,onBack(){}}));});
+ assert.equal(tree.root.findAllByType("ActivityIndicator").length,1);assert.equal(tree.root.findAllByType("ScrollView").length,0);
+ await Renderer.act(async()=>resolve({conversation:chat(undefined,"ended")}));
+ assert.equal(tree.root.findAllByType("ActivityIndicator").length,0);assert.ok(press(tree,"Continue conversation"));
+ await Renderer.act(async()=>tree.unmount());
 });
 test('mobile entry opens native support rather than generating a Tawk WebView',()=>{
   const source=fs.readFileSync('src/App.tsx','utf8'),ast=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
