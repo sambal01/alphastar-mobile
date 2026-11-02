@@ -55,6 +55,10 @@ Synthetic tests cover guest capability isolation and expiry, patient ownership/M
 
 Android 1.0.65 / build 66 contains the native screen. Publish the matching backend and private message index before updating clients. Reopen the desktop backend process after updating it; a renderer reload does not restart that process. A physical-phone installation, notification delivery and actual clinic-staff response are separate checks, not established by synthetic tests.
 
+### Release 1.0.67 rollout checkpoint
+
+Published November 2, 2026: backend `38033f3` / Render `dep-dbk4sgnb9u1s73cc0n0g` is live; website/download `1e501bd` / Render `dep-dbk4tluc6qcc73dhug0g` is live. Desktop `c6cadb1` and its backend `68803d9` are pushed. The complete 4:52 PM Asia/Manila custom-domain Android touch download passed with 96,872,677 bytes and SHA-256 `7720a1fec20843257ec736cf42516340740834cfeebce8590ed5d7d4c21daf08`. Actual APK manifest/certificate, all 103 build fingerprints, native modules, packaged source, 15 preserved APKs, 59 preserved public baseline assets, bilingual version/download layout, live source fingerprints, health/access checks and CORS passed. No valid chat, account/patient operation, phone install or actual push delivery was performed. See [the release record](release-1.0.67.md).
+
 ### Release 1.0.66 rollout checkpoint
 
 Published November 2, 2026 (Asia/Manila). Mobile/backend source is `5b9bc07`, live Render deploy `dep-dbk2rkivcj2c73fiqgg0` (2:30 PM). Website/download source is `6f532d6`, live Render deploy `dep-dbk2u33bc2fs73e8qq40` (2:35 PM). Desktop source is `9acc622`; its backend submodule is `6dbe6ac`. The desktop release was checked in an isolated checkout without unrelated local TV/queue work. A Windows line-ending normalization fixes the PIN source-reading test harness without changing sign-in behavior.
