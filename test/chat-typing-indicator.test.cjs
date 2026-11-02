@@ -43,8 +43,8 @@ function harness({ state = 'active' } = {}) {
   });
   return {
     loops, timings, listeners,
-    render(language = 'english') {
-      const tree = module.exports.default({ language, logoSource: 'public-logo' });
+    render(language = 'english', props = {}) {
+      const tree = module.exports.default({ language, logoSource: 'public-logo', ...props });
       if (!mounted) { mounted = true; cleanup = effect(); }
       return { tree, nodes: nodes(tree) };
     },
@@ -111,4 +111,19 @@ test('the actual chat uses the new indicator only while a reply is pending', () 
   assert.match(appSource, /\{isTyping && <TypingIndicator language=\{assistantLanguage\} \/>\}/);
   assert.match(appSource, /return <ChatTypingIndicator language=\{language\} logoSource=\{profileLogoImage\} \/>/);
   assert.doesNotMatch(source, /fetch\(|setInterval\(/);
+});
+
+test('human-chat initials and clinic logos share a fixed circular avatar without a full-row background', () => {
+  for (const avatarInitials of ['S', 'FS', undefined]) {
+    const f = harness();
+    const { tree, nodes: rendered } = f.render('english', { circleAvatar: true, avatarSize: 30, avatarInitials, label: 'Support is typing…' });
+    const frame = rendered.find(node => Array.isArray(node.props.style) && node.props.style[0]?.borderWidth === 1);
+    assert.ok(frame); const style = Object.assign({}, ...frame.props.style);
+    assert.equal(style.width, 30); assert.equal(style.height, 30); assert.equal(style.borderRadius, 15);
+    assert.equal(style.flexShrink, 0); assert.equal(style.overflow, 'hidden'); assert.equal(frame.props.accessible, false);
+    assert.equal(tree.props.style.backgroundColor, undefined); assert.equal(tree.props.style.position, undefined);
+    if (avatarInitials) assert.ok(rendered.some(node => node.type === 'Text' && node.props.children === avatarInitials));
+    else assert.equal(rendered.find(node => node.type === 'Image').props.style.width, '100%');
+    f.unmount();
+  }
 });

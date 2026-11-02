@@ -22,7 +22,8 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
   const [clock, setClock] = useState(Date.now());
   const [requestLoading, setRequestLoading] = useState(false);
   const requestTransition = useRef(false);
-  const typing = useRef({ clientId: "", sequence: 0, cycle: 0, on: false, last: 0, idle: undefined as ReturnType<typeof setTimeout> | undefined });
+  const typing = useRef({ clientId: "", sequence: 0, cycle: 0, on: false, last: 0 });
+  const draft = useRef(""), feedbackOpen = useRef(false);
   const generation = useRef(0), busy = useRef(false), current = useRef<StaffConversation | null>(null);
   const pending = useRef<{ text: string; id: string; cycle: number } | null>(null);
   const scroll = useRef<ScrollView>(null), nearBottom = useRef(true);
@@ -34,17 +35,18 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
     marker.on = isTyping; marker.last = Date.now(); marker.clientId ||= staffMessageId();
     void sendStaffTyping(session, row.id, { cycle: row.cycle, isTyping, clientId: marker.clientId, sequence: ++marker.sequence }).catch(() => {});
   }
-  function stopTyping() { clearTimeout(typing.current.idle); reportTyping(false); }
-  function changeText(value: string) { setText(value); clearTimeout(typing.current.idle); reportTyping(Boolean(value.trim())); typing.current.idle = setTimeout(stopTyping, 1800); }
+  function stopTyping() { reportTyping(false); }
+  function refreshTyping() { reportTyping(Boolean(AppState.currentState === "active" && !busy.current && !feedbackOpen.current && draft.current.trim())); }
+  function changeText(value: string) { draft.current = value; setText(value); refreshTyping(); }
   function accept(row: StaffConversation, older = false) {
     if (row.provider !== "alphastar" || !row.cycle || !row.status) throw Error("Staff chat needs a clinic server update.");
     const previous = current.current;
     if (older || !previous) setBefore(row.before || "");
     setMessages(value => mergeStaffMessages(value, row.messages));
     if (!previous || row.updatedAt >= previous.updatedAt) {
-      if (row.status === "ended" || previous && row.cycle !== previous.cycle) { clearTimeout(typing.current.idle); typing.current.on = false; typing.current.last = 0; }
+      if (row.status === "ended" || previous && row.cycle !== previous.cycle) { typing.current.on = false; typing.current.last = 0; }
       current.current = row; setConversation(row);
-      if (previous && row.cycle !== previous.cycle) { pending.current = null; setText(""); setRating(null); setComment(""); setFeedback(false); }
+      if (previous && row.cycle !== previous.cycle) { pending.current = null; draft.current = ""; feedbackOpen.current = false; setText(""); setRating(null); setComment(""); setFeedback(false); }
     }
   }
   useEffect(() => {
@@ -64,9 +66,9 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
       finally { reading = false; if (active) setLoading(false); }
     }
     refresh.current = read; void read();
-    const timer = setInterval(() => void read(), 2000);
+    const timer = setInterval(() => { refreshTyping(); void read(); }, 2000);
     const presentation = setInterval(() => { if (AppState.currentState === "active") setClock(Date.now()); }, 1000);
-    const listener = AppState.addEventListener("change", state => { if (state === "active") void read(); else stopTyping(); });
+    const listener = AppState.addEventListener("change", state => { if (state === "active") { refreshTyping(); void read(); } else stopTyping(); });
     // Closing, logout and backgrounding do not end a mobile conversation.
     return () => { stopTyping(); active = false; generation.current++; clearInterval(timer); clearInterval(presentation); listener.remove(); };
   }, [session.uid, session.idToken, retry]);
@@ -79,7 +81,7 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
     try {
       const result = await sendStaffMessage(session, row.id, value, attempt.id, row.cycle);
       if (generation.current !== epoch) return;
-      setMessages(previous => mergeStaffMessages(previous, [result.message])); setText(""); pending.current = null; nearBottom.current = true;
+      setMessages(previous => mergeStaffMessages(previous, [result.message])); draft.current = ""; setText(""); pending.current = null; nearBottom.current = true;
     } catch { if (generation.current === epoch) { setError("Message not confirmed. Tap Send to retry."); void refresh.current(); } }
     finally { if (generation.current === epoch) { busy.current = false; setSending(false); } }
   }
@@ -92,7 +94,7 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
     try {
       const [result] = await Promise.all([kind === "request" ? requestStaffConnection(session, row.id, row.cycle) : endStaffConversation(session, row.id, row.cycle, rating!, comment), kind === "request" ? introductionDelay() : Promise.resolve()]);
       if (generation.current !== epoch) return;
-      accept(result.conversation); setFeedback(false); setRating(null); setComment(""); setText(""); pending.current = null; nearBottom.current = true;
+      accept(result.conversation); feedbackOpen.current = false; draft.current = ""; setFeedback(false); setRating(null); setComment(""); setText(""); pending.current = null; nearBottom.current = true;
     } catch { if (generation.current === epoch) { setError("Unable to save. Tap Retry."); void refresh.current(); } }
     finally { if (generation.current === epoch) { busy.current = false; setSending(false); requestTransition.current = false; setRequestLoading(false); } }
   }
@@ -108,7 +110,7 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
   const profile = (kind: string, letters?: string) => <View accessible={false} style={s.avatar}>{kind === "clinic" ? <Image accessible={false} source={require("../../assets/alphastarlogo.png")} resizeMode="contain" style={s.logo} /> : <Text style={s.initials}>{letters || "?"}</Text>}</View>;
   const primary = (label: string, onPress: () => void, disabled = sending, stretch = false) => <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[s.send, stretch && s.feedbackAction, disabled && s.disabled]}><Text style={[s.sendText, stretch && s.feedbackActionText]}>{label}</Text></Pressable>;
   return <View style={[s.panel, { height }]}>
-    <View style={s.header}><Text style={s.headerTitle}>CHAT WITH US</Text><View style={s.headerActions}>{canSend && !feedback ? <Pressable accessibilityRole="button" disabled={sending} onPress={() => { stopTyping(); setFeedback(true); }} style={s.headerEnd}><Text style={s.headerEndText}>End conversation</Text></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" onPress={() => { stopTyping(); onBack(); }} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View></View>
+    <View style={s.header}><Text style={s.headerTitle}>CHAT WITH US</Text><View style={s.headerActions}>{canSend && !feedback ? <Pressable accessibilityRole="button" disabled={sending} onPress={() => { feedbackOpen.current = true; stopTyping(); setFeedback(true); }} style={s.headerEnd}><Text style={s.headerEndText}>End conversation</Text></Pressable> : null}<Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" onPress={() => { stopTyping(); onBack(); }} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View></View>
     {loading ? <View style={s.loading}><ActivityIndicator accessibilityLabel="Loading conversation" color="#0f766e" /></View> : <>
       <ScrollView ref={scroll} style={s.history} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100; }} scrollEventThrottle={100} onContentSizeChange={() => { if (nearBottom.current) scroll.current?.scrollToEnd({ animated: true }); }}>
         {before ? <Pressable accessibilityRole="button" onPress={() => void earlier()} style={s.earlier}><Text style={s.link}>Earlier messages</Text></Pressable> : null}
@@ -121,18 +123,18 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
             </View>
           </View>
         </View>)}
+        {requestLoading || staffTyping ? <View style={s.typingRow}><ChatTypingIndicator language="english" logoSource={require("../../assets/alphastarlogo.png")} circleAvatar avatarSize={30} label={`${requestLoading ? "Alphastar Support" : firstName(conversation?.connectedName || "Support assistant")} is typing…`} avatarInitials={requestLoading ? "S" : conversation?.connectedAvatar === "initials" ? conversation.connectedInitials || initials(conversation.connectedName) : undefined} /></View> : null}
       </ScrollView>
-      {requestLoading || staffTyping ? <View style={s.typingRow}><ChatTypingIndicator language="english" logoSource={require("../../assets/alphastarlogo.png")} label={`${requestLoading ? "Alphastar Support" : firstName(conversation?.connectedName || "Support assistant")} is typing…`} avatarInitials={requestLoading ? "S" : conversation?.connectedAvatar === "initials" ? conversation.connectedInitials : undefined} /></View> : null}
       {feedback ? <View style={s.feedback}>
         <Text style={s.sender}>Was this conversation helpful?</Text>
         <View style={s.rating}>{(["up", "down"] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === "up" ? "Helpful" : "Not helpful"} accessibilityState={{ selected: rating === value, disabled: sending }} disabled={sending} onPress={() => setRating(value)} style={[s.choice, s.ratingChoice, rating === value && s.chosen]}><Text style={s.emoji}>{value === "up" ? "👍" : "👎"}</Text><Text style={s.ratingCaption}>{value === "up" ? "Helpful" : "Not helpful"}</Text></Pressable>)}</View>
         <Text style={s.feedbackLabel}>Comment</Text>
         <TextInput accessibilityLabel="Feedback comment" placeholder="Share your feedback" value={comment} onChangeText={setComment} maxLength={1000} multiline style={[s.input, s.comment]} />
-        <View style={s.feedbackActions}><Pressable accessibilityRole="button" disabled={sending} style={[s.feedbackAction, s.keepChatting]} onPress={() => setFeedback(false)}><Text style={s.keepChattingText}>Keep chatting</Text></Pressable>{primary("End conversation", () => void action("end"), sending || !rating, true)}</View>
+        <View style={s.feedbackActions}><Pressable accessibilityRole="button" disabled={sending} style={[s.feedbackAction, s.keepChatting]} onPress={() => { feedbackOpen.current = false; setFeedback(false); refreshTyping(); }}><Text style={s.keepChattingText}>Keep chatting</Text></Pressable>{primary("End conversation", () => void action("end"), sending || !rating, true)}</View>
       </View>
         : conversation?.status === "welcome" ? <View style={s.actions}>{primary("Yes, connect me to support", () => void action("request"))}</View>
         : conversation?.status === "ended" ? <View style={s.actions}><Text style={s.ended}>Conversation ended</Text>{primary("Continue conversation", () => void action("request"))}</View>
-        : canSend ? <View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message…" value={text} onChangeText={changeText} onBlur={stopTyping} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View> : null}
+        : canSend ? <View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message…" value={text} onChangeText={changeText} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View> : null}
     </>}
     {error ? <View style={s.errorRow}><Text accessibilityRole="alert" style={s.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable></View> : null}
   </View>;
@@ -140,7 +142,7 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
 const s = StyleSheet.create({
   feedbackActionText: { fontSize: 13, textAlign: "center" },
   feedbackActions: { flexDirection: "row", gap: 8, alignItems: "stretch" }, feedbackAction: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, paddingVertical: 8 }, keepChatting: { borderWidth: 1, borderColor: "#cfe5e1", borderRadius: 12, backgroundColor: "#fff" }, keepChattingText: { color: "#0f766e", fontWeight: "600", textAlign: "center", fontSize: 13 }, ratingChoice: { flex: 1, minHeight: 58, flexDirection: "row", gap: 8, padding: 8 }, ratingCaption: { color: "#153d37", fontWeight: "600", fontSize: 13 }, feedbackLabel: { color: "#617976", fontSize: 12, fontWeight: "600" },
-  messageRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, maxWidth: "95%", alignSelf: "flex-start" }, ownRow: { flexDirection: "row-reverse", alignSelf: "flex-end" }, messageSender: { color: "#617976", fontSize: 11, fontWeight: "500", marginBottom: 4 }, messageTime: { textAlign: "right" }, typingRow: { paddingHorizontal: 12 }, headerTitle: { color: "#fff", fontSize: 14, fontWeight: "700", flexShrink: 1 },
+  messageRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, maxWidth: "95%", alignSelf: "flex-start" }, ownRow: { flexDirection: "row-reverse", alignSelf: "flex-end" }, messageSender: { color: "#617976", fontSize: 11, fontWeight: "500", marginBottom: 4 }, messageTime: { textAlign: "right" }, typingRow: { alignSelf: "flex-start", maxWidth: "95%", backgroundColor: "transparent" }, headerTitle: { color: "#fff", fontSize: 14, fontWeight: "700", flexShrink: 1 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 2 }, headerEnd: { minHeight: 44, justifyContent: "center", paddingHorizontal: 6 }, headerEndText: { color: "#fff", fontSize: 11, fontWeight: "600" }, bubbleSurface: { borderWidth: 1, borderColor: "#d6e9e4", borderRadius: 4, padding: 10, backgroundColor: "#f3f8f7" }, ownSurface: { backgroundColor: "#def7ee" }, ownSender: { textAlign: "right" },
   avatar: { width: 30, height: 30, borderRadius: 15, flexShrink: 0, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: 1, borderColor: "#cfe5e1", backgroundColor: "#fff" }, logo: { width: 30, height: 30 }, initials: { color: "#0f766e", fontWeight: "700", fontSize: 11 }, bubbleContent: { flexShrink: 1, minWidth: 0 }, typing: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 4 }, typingDots: { color: "#0f766e", fontSize: 16 }, typingLabel: { flexShrink: 1, color: "#617976", fontSize: 11 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center" }, actions: { padding: 14, gap: 10 }, feedback: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: "#d6e9e4" }, rating: { flexDirection: "row", gap: 10 }, choice: { minWidth: 48, minHeight: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#d6e9e4", borderRadius: 10 }, chosen: { backgroundColor: "#def7ee", borderColor: "#0f766e" }, emoji: { fontSize: 22 }, comment: { flex: 0, minHeight: 60, maxHeight: 80 }, end: { alignSelf: "center" }, ended: { textAlign: "center", color: "#617976" },

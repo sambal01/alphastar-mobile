@@ -789,7 +789,6 @@ const assistantQuickActions: AssistantAction[] = [
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
   { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
   { id: "staff", kind: "staff", label: "Talk to Agent Support" },
-  { id: "clear-chat-history", kind: "quick", label: "Clear Chat" },
 ];
 
 const assistantAppActions: AssistantAction[] = [
@@ -7894,17 +7893,13 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
 function SavedChat({ patientId, ...props }: React.ComponentProps<typeof Chat> & { patientId: string }) {
   const history = usePatientChatHistory(patientId, props.initialConversation);
   const [errorHeight, setErrorHeight] = useState(0);
-  const clear = () => Alert.alert("Clear this chat?", "This removes this patient's saved Help Bot conversation from this device.", [
-    { text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: () => { void history.clear(); } },
-  ]);
   return <View style={{ height: props.chatHeight + tawkHeaderHeight, width: "100%" }}>
     {!!history.error && <View style={styles.chatHistoryError} onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}>
       <Text accessibilityRole="alert" style={styles.chatHistoryErrorText}>{history.error}</Text>
       <Pressable accessibilityRole="button" onPress={history.retry} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Retry</Text></Pressable>
-      {!history.ready && <Pressable accessibilityRole="button" onPress={clear} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Clear Chat</Text></Pressable>}
     </View>}
     {history.ready ? <Chat {...props} key={`${patientId}:${history.revision}`} chatHeight={Math.max(0, props.chatHeight - (history.error ? errorHeight : 0))}
-      initialConversation={history.value} onConversationChange={history.save} onClearHistory={clear} />
+      initialConversation={history.value} onConversationChange={history.save} />
       : <View style={styles.assistantIntro}>
         {!history.error && <ActivityIndicator accessibilityLabel="Opening saved chat" color="#0d847b" />}
         <Pressable accessibilityRole="button" onPress={props.onBack} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Close</Text></Pressable>
@@ -7928,7 +7923,6 @@ function Chat({
   onRefreshAppointments,
   onSubmitAppointment,
   onConversationChange,
-  onClearHistory,
   patientEmail,
   patientName,
   patientPhone,
@@ -7948,7 +7942,6 @@ function Chat({
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
   onConversationChange?: (conversation: AssistantConversationState) => void;
-  onClearHistory?: () => void;
   patientEmail: string;
   patientName: string;
   patientPhone: string;
@@ -8944,7 +8937,6 @@ function Chat({
   function dispatchAssistantAction(action: AssistantAction) {
     if (isSubmittingBooking) return;
 
-    if (action.id === "clear-chat-history") { onClearHistory?.(); return; }
     if (action.kind === "copy") {
       void Clipboard.setStringAsync(action.value).then(() => Alert.alert("Message copied", "Not sent. Paste and send it in your chosen support channel."))
         .catch(() => Alert.alert("Unable to copy", "Select the prepared message to copy it manually."));

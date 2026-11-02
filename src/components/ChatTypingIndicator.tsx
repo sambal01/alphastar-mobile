@@ -3,7 +3,7 @@ import { AccessibilityInfo, Animated, AppState, Easing, Image, StyleSheet, Text,
 import { typography } from "../theme/typography";
 import type { ChatLanguage } from "../lib/chatPresentation";
 
-export default function ChatTypingIndicator({ language, logoSource, label: customLabel, avatarInitials }: { language: ChatLanguage; logoSource: ImageSourcePropType; label?: string; avatarInitials?: string }) {
+export default function ChatTypingIndicator({ language, logoSource, label: customLabel, avatarInitials, avatarSize = 40, circleAvatar = false }: { language: ChatLanguage; logoSource: ImageSourcePropType; label?: string; avatarInitials?: string; avatarSize?: number; circleAvatar?: boolean }) {
   const dots = useRef([new Animated.Value(0), new Animated.Value(0), new Animated.Value(0)]).current;
   const label = customLabel || (language === "english" ? "Alphastar is typing…" : "Sumasagot ang Alphastar…");
 
@@ -49,7 +49,9 @@ export default function ChatTypingIndicator({ language, logoSource, label: custo
   }, [dots]);
 
   return <View accessible accessibilityRole="progressbar" accessibilityLiveRegion="polite" accessibilityLabel={label} style={styles.row}>
-    {avatarInitials ? <View accessible={false} style={styles.initialAvatar}><Text style={styles.initials}>{avatarInitials}</Text></View> : <Image accessible={false} source={logoSource} resizeMode="contain" style={styles.avatar} />}
+    {circleAvatar || avatarInitials ? <View accessible={false} style={[styles.avatarFrame, { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 }]}>
+      {avatarInitials ? <Text style={styles.initials}>{avatarInitials}</Text> : <Image accessible={false} source={logoSource} resizeMode="contain" style={styles.avatar} />}
+    </View> : <Image accessible={false} source={logoSource} resizeMode="contain" style={{ width: avatarSize, height: avatarSize }} />}
     <View style={styles.content}>
       <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.bubble}>
         {dots.map((dot, index) => <Animated.View key={index} style={[styles.dot, {
@@ -64,8 +66,8 @@ export default function ChatTypingIndicator({ language, logoSource, label: custo
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 10, marginBottom: 12 },
-  avatar: { width: 40, height: 40 },
-  initialAvatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#d6e9e4", backgroundColor: "#fff" },
+  avatar: { width: "100%", height: "100%" },
+  avatarFrame: { flexShrink: 0, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: 1, borderColor: "#cfe5e1", backgroundColor: "#fff" },
   initials: { color: "#0f766e", fontWeight: "700", fontSize: 12 },
   content: { flex: 1, minWidth: 0 },
   bubble: { flexDirection: "row", alignItems: "center", justifyContent: "center", alignSelf: "flex-start", gap: 5, minWidth: 56, minHeight: 36, padding: 10, borderWidth: 1, borderColor: "#e2e2e2", borderRadius: 3, backgroundColor: "#ffffff" },

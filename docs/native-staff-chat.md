@@ -1,5 +1,15 @@
 # Built-in staff chat — November 2, 2026
 
+## Version 1.0.70/build 71 — scrolling typing row
+
+Human-chat typing now lives at the end of the message `ScrollView`, not in a separate fixed footer. Its transparent row scrolls away with older messages; bottom-follow remains enabled only when the patient is already near the bottom. System **S**, saved staff initials and the clinic logo share the same 30 px bordered circle as message avatars. Missing connected initials fall back to the connected name. The ordinary rule-based chatbot keeps its existing unframed logo.
+
+Component tests cover the circular frame, system/staff identity and scrolling without pulling a reader down. TypeScript and the mobile test suite pass. This layout fix does not change storage, transcripts, lifecycle or the backend. Version 1.0.70/build 71 also includes the separate Help Bot saved-history correction; see [its release record](release-1.0.70.md).
+
+## Local follow-up — draft typing and connection lock
+
+Mobile and website renew the existing private typing marker while a nonempty draft remains in the visible chat. Pauses and input blur no longer cancel it after 1.8 seconds. Clearing or sending the draft, opening feedback, hiding/leaving the chat, logout/unmount or ending stops it; returning to a visible draft renews it. The server still expires unrenewed markers after eight seconds, and no draft text is transmitted or persisted. Client renewal is included in 1.0.70. The separate local backend follow-up fixes connection identity for the current cycle: identical retries do not alter it, and a different choice is rejected. Both backend copies and client regression/browser fixtures cover these changes, but that backend follow-up is excluded from the 1.0.70 mobile/website-only release.
+
 New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Chat with staff**; website visitors use the name/email/consent form. Desktop staff reply in **Human Chat**. No Tawk widget, redirect, logo, paid branding add-on or agent login is used for these conversations.
 
 The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.

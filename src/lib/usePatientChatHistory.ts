@@ -44,9 +44,12 @@ export function usePatientChatHistory(uid: string, initialConversation?: Assista
   }, [uid, retry, flush]);
   const save = useCallback((value: AssistantConversationState) => {
     if (!active.current || owner.current !== uid || revision !== revisionRef.current) return;
+    const previous = latest.current;
+    const messagesChanged = !previous || previous.messages.length !== value.messages.length || previous.messages.at(-1)?.id !== value.messages.at(-1)?.id;
     latest.current = value;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { void flush(); }, 400);
+    if (messagesChanged) void flush();
+    else timer.current = setTimeout(() => { void flush(); }, 400);
   }, [revision, flush]);
   const clear = useCallback(async () => {
     if (!active.current || owner.current !== uid) return;

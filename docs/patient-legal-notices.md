@@ -2,7 +2,7 @@
 
 The Privacy Policy and Terms and Conditions are maintained in
 `src/lib/legalNotices.ts`. They describe the inspected mobile implementation,
-not Globe's telecommunications agreement. Content updated: October 29, 2026.
+not Globe's telecommunications agreement. Content updated: November 2, 2026.
 
 This implementation adds readable notices. It does **not** create a consent
 checkbox, record acceptance, change charges, impose indemnities, or waive rights.
@@ -19,7 +19,7 @@ The clinic should approve the wording before distributing a new APK.
 - `cache.ts` uses AsyncStorage for patient data: do not claim all device copies
   are encrypted. Server-side record deletion is not implemented by logging out.
 - Built-in Help Bot, English/Tagalog, patient-scoped encrypted device chat history
-  with no automatic expiry, logout persistence and an explicit Clear Chat control;
+  with no automatic expiry, logout persistence and no Clear Chat control;
   no cloud synchronization or plaintext storage fallback. Explicit tawk.to
   Agent Support shares only the patient identifier through a signed session.
   My Schedule drafts are reviewed and copied by the patient, never sent automatically.

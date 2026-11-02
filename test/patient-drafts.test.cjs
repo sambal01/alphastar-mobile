@@ -217,7 +217,7 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
   assert.equal(store.peek('one', 'smpe'), undefined); await act(() => tree.unmount());
 });
 
-test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-bound authenticated data', async () => {
+function encryptedFixture() {
   const disk = storage(); const secure = new Map();
   class Key {
     constructor(bytes) { this.bytesValue = bytes; }
@@ -225,7 +225,11 @@ test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-boun
     static async import(value) { return new Key(Buffer.from(value, 'hex')); }
     async encoded() { return this.bytesValue.toString('hex'); }
   }
-  const aes = { AESEncryptionKey: Key, AESSealedData: { fromCombined: data => Buffer.from(data, 'base64') },
+  const aes = { AESEncryptionKey: Key, AESSealedData: { fromCombined(data) {
+    // Match the SDK 57 Android ByteArray binding, not its looser TS signature.
+    assert.ok(ArrayBuffer.isView(data) && data.BYTES_PER_ELEMENT === 1, 'Android fromCombined requires Uint8Array');
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  } },
     async aesEncryptAsync(value, key, options) {
       const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv('aes-256-gcm', key.bytesValue, iv);
       cipher.setAAD(Buffer.from(options.additionalData)); const encrypted = Buffer.concat([cipher.update(value), cipher.final()]);
@@ -241,6 +245,11 @@ test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-boun
     'expo-crypto': aes, 'expo-secure-store': { WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only',
       getItemAsync: async key => secure.get(key), setItemAsync: async (key, value, options) => { assert.equal(options.keychainAccessible, 'device-only'); secure.set(key, value); } },
     'react-native': { Platform: { OS: 'android' } }, './patientDraftStore': { createPatientDraftStore } };
+  return { disk, secure, imports, open: () => load('src/lib/patientDrafts.ts', imports) };
+}
+
+test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-bound authenticated data', async () => {
+  const { disk, secure, imports } = encryptedFixture();
   const encrypted = load('src/lib/patientDrafts.ts', imports);
   const first = encrypted.patientDrafts;
   first.save('one', 'smpe', { notes: 'Sensitive medical details with Unicode: José' }); await first.flush();
@@ -262,6 +271,65 @@ test('native drafts use AES-GCM ciphertext with a Keystore key and UID/form-boun
   const web = load('src/lib/patientDrafts.ts', imports).patientDrafts;
   const before = disk.data.size; web.save('web', 'profile', { private: 'web text' }); await web.flush();
   assert.equal(disk.data.size, before, 'No plaintext browser fallback');
+});
+
+test('Android restores existing base64 chat ciphertext after a cold start without dropping messages or drafts', async () => {
+  const fixture = encryptedFixture();
+  const assistant = load('src/lib/clinicAssistant.ts');
+  const { normalizeChatConversation } = load('src/lib/chatConversation.ts', { './clinicAssistant': assistant });
+  const { createPatientChatHistoryStore } = load('src/lib/patientChatHistoryStore.ts');
+  const store = () => createPatientChatHistoryStore(fixture.open().encryptedPatientStorage, normalizeChatConversation);
+  const original = { assistantLanguage: 'tagalog', composerText: 'Unfinished question José 👋', supportFormOpen: true,
+    supportDraft: { topic: 'app', comments: 'The app does not open.', reviewed: false },
+    messages: Array.from({ length: 550 }, (_, i) => ({ id: 'message-' + i, role: i % 2 ? 'assistant' : 'patient',
+      text: 'Synthetic conversation José 👋 ' + i, createdAt: i + 1 })),
+  };
+  const first = store(); await first.save('one', original);
+  const before = [...fixture.disk.data];
+  assert.equal(before.length, 1); assert.doesNotMatch(before[0][1], /Synthetic conversation|Unfinished question/);
+  const restored = await store().read('one');
+  assert.equal(restored.messages.length, 550); assert.equal(restored.messages.at(-1).text, 'Synthetic conversation José 👋 549');
+  assert.equal(restored.assistantLanguage, 'tagalog'); assert.equal(restored.composerText, original.composerText);
+  assert.equal(restored.supportDraft.comments, original.supportDraft.comments);
+  assert.deepEqual([...fixture.disk.data], before, 'Opening old ciphertext must not rewrite or clear it');
+  await fixture.open().patientDrafts.clearAccount('one');
+  assert.equal((await store().read('one')).messages.length, 550, 'Logout draft cleanup must retain chat');
+  assert.equal(await store().read('two'), undefined);
+  for (let i = 0; i < 20; i++) {
+    const value = 'Unicode 👋 José ' + 'x'.repeat(i);
+    const adapter = fixture.open().encryptedPatientStorage;
+    await adapter.write('encoding-test', value);
+    assert.equal(await fixture.open().encryptedPatientStorage.read('encoding-test'), value, 'All base64 padding lengths must decode');
+  }
+});
+
+test('a missing device key never replaces or clears existing encrypted chat; restoring the original key allows retry', async () => {
+  const fixture = encryptedFixture(), key = 'alphastar.patient-chat.v1.3:one';
+  await fixture.open().encryptedPatientStorage.write(key, 'Retained synthetic conversation');
+  const originalKey = [...fixture.secure], originalDisk = [...fixture.disk.data];
+  fixture.secure.clear();
+  const adapter = fixture.open().encryptedPatientStorage;
+  await assert.rejects(adapter.read(key), /original device encryption key/);
+  await assert.rejects(adapter.write(key, 'Must not overwrite'), /original device encryption key/);
+  await assert.rejects(adapter.write('alphastar.patient-draft.v1.3:one.smpe', '{}'), /original device encryption key/);
+  assert.equal(fixture.secure.size, 0); assert.deepEqual([...fixture.disk.data], originalDisk);
+  originalKey.forEach(([name, value]) => fixture.secure.set(name, value));
+  assert.equal(await adapter.read(key), 'Retained synthetic conversation');
+  assert.deepEqual([...fixture.disk.data], originalDisk);
+});
+
+test('invalid ciphertext and authentication failures retain the original stored record', async () => {
+  const fixture = encryptedFixture(), key = 'alphastar.patient-chat.v1.3:one';
+  await fixture.open().encryptedPatientStorage.write(key, 'Retained synthetic conversation');
+  const valid = fixture.disk.data.get(key), originalKey = [...fixture.secure];
+  const tampered = Buffer.from(valid, 'base64'); tampered[tampered.length - 1] ^= 1;
+  for (const invalid of ['not-base64!', tampered.toString('base64')]) {
+    fixture.disk.data.set(key, invalid);
+    await assert.rejects(fixture.open().encryptedPatientStorage.read(key));
+    assert.equal(fixture.disk.data.get(key), invalid); assert.deepEqual([...fixture.secure], originalKey);
+  }
+  fixture.disk.data.set(key, valid);
+  assert.equal(await fixture.open().encryptedPatientStorage.read(key), 'Retained synthetic conversation');
 });
 
 test('privacy cover preserves a mounted editor and its native dialog text across app switches', async () => {

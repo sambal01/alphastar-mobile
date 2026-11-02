@@ -85,6 +85,17 @@ test('saved history strips security values and legacy handoff transcripts withou
   assert.equal(saved.pendingHandoffSummary, ''); assert.deepEqual(plain(saved.feedback), { 'message-1': 'helpful' });
 });
 
+test('old saved menus no longer expose Clear Chat and no visible chat control can erase history', () => {
+  const original = state();
+  original.messages[1].actions = [{ id: 'clear-chat-history', kind: 'quick', label: 'Clear Chat' }, { id: 'about', kind: 'quick', label: 'About Alphastar' }];
+  const saved = normalizeChatConversation(original);
+  assert.equal(saved.messages.length, original.messages.length);
+  assert.deepEqual(plain(saved.messages[1].actions), [{ id: 'about', kind: 'quick', label: 'About Alphastar' }]);
+  const source = fs.readFileSync('src/App.tsx', 'utf8');
+  assert.doesNotMatch(source, /Clear Chat|Clear this chat\?|onClearHistory|history\.clear\(/);
+  assert.match(source, /onPress=\{history\.retry\}/);
+});
+
 async function hookFixture({ disk = storage(), initial, deferred = false } = {}) {
   const timers = new Map(), listeners = new Set(); let serial = 0, result, tree;
   const module = load('src/lib/usePatientChatHistory.ts', {
@@ -106,12 +117,37 @@ async function hookFixture({ disk = storage(), initial, deferred = false } = {})
 
 test('closing or backgrounding before debounce saves the latest conversation and clears timers/listeners', async () => {
   for (const background of [false, true]) {
-    const f = await hookFixture(); assert.equal(f.current().ready, true);
-    await f.save(state('Last typed comment')); assert.equal(f.disk.data.size, 0);
+    const original = state('Saved conversation'), f = await hookFixture({ initial: original }); assert.equal(f.current().ready, true);
+    await f.save({ ...original, composerText: 'Last typed comment' }); assert.equal(f.disk.data.size, 0);
     if (background) await f.background(); else await f.close();
-    assert.equal((await storeFor(f.disk).read('one')).messages[0].text, 'Last typed comment 0');
+    assert.equal((await storeFor(f.disk).read('one')).composerText, 'Last typed comment');
     if (background) await f.close(); assert.equal(f.timers.size, 0); assert.equal(f.listeners.size, 0);
   }
+});
+
+test('new patient messages and pending bot replies persist without waiting for a debounce or close', async () => {
+  const f = await hookFixture();
+  await f.save(state('New conversation')); await f.settle();
+  assert.equal(f.timers.size, 0);
+  assert.equal((await storeFor(f.disk).read('one')).messages.length, 2);
+  const next = state('New conversation', 4);
+  await f.save(next); await f.settle();
+  const restored = await storeFor(f.disk).read('one');
+  assert.equal(restored.messages.length, 4);
+  assert.equal(restored.messages.at(-1).text, 'New conversation 3');
+  await f.close();
+});
+
+test('retry restores a temporarily locked saved chat without removing or replacing its record', async () => {
+  const disk = storage(); await storeFor(disk).save('one', state('Retained conversation', 550));
+  const before = [...disk.data]; let locked = true;
+  const f = await hookFixture({ disk: { ...disk, read: async key => { if (locked) throw Error('Storage locked'); return disk.read(key); } } });
+  assert.equal(f.current().ready, false); assert.deepEqual([...disk.data], before);
+  locked = false;
+  await act(() => f.current().retry()); await f.settle();
+  assert.equal(f.current().ready, true); assert.equal(f.current().error, '');
+  assert.equal(f.current().value.messages.length, 550);
+  await f.close();
 });
 
 test('hook restores only the signed-in patient, and old callbacks cannot save or clear another session', async () => {

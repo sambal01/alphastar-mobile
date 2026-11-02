@@ -72,7 +72,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   const openedAppPages = [];
   const alerts = [];
   const clipboardCopies = [];
-  let autoSavedConversation, clearChatRequests = 0;
+  let autoSavedConversation;
   let bookingOpens = 0;
   let bookingSubmissions = 0;
   let supportOpens = 0;
@@ -143,7 +143,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     onOpenAppPage(page) { openedAppPages.push(page); },
     onOpenBooking() { bookingOpens++; },
     onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: (value, page) => { savedConversation = value; savedLegalPage = page; },
-    onConversationChange: value => { autoSavedConversation = value; }, onClearHistory: () => { clearChatRequests++; },
+    onConversationChange: value => { autoSavedConversation = value; },
   };
   function render() {
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -193,7 +193,6 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     supportOpens: () => supportOpens,
     supportArguments,
     clipboardCopies, autoSavedConversation: () => { render(); return autoSavedConversation; },
-    clearChatRequests: () => clearChatRequests,
     timers,
     intervals,
     appStateListeners,
@@ -440,7 +439,6 @@ test('the main menu appears after the matching two-second opening intro', () => 
     { id: 'security-help', label: 'PIN and Authenticator Help' },
     { id: 'support-message', label: 'Prepare a Support Message' },
     { id: 'staff', label: 'Talk to Agent Support' },
-    { id: 'clear-chat-history', label: 'Clear Chat' },
   ]);
   assert.equal(menu.find(action => action.id === 'staff').kind, 'staff');
   chat.action(menu.find(action => action.id === 'about'));
@@ -1161,8 +1159,7 @@ test('automatic conversation snapshots include pending replies and restore them 
   const id = pending.messages.at(-1).id; chat.unmount();
   const restored = chatHarness(pending); restored.runReplies();
   assert.equal(restored.messages().filter(message => message.id === id).length, 1);
-  restored.action({ id: 'clear-chat-history', kind: 'quick', label: 'Clear Chat' });
-  assert.equal(restored.clearChatRequests(), 1); restored.unmount();
+  restored.unmount();
 });
 
 test('saved support-form drafts survive legal-page snapshots and cancel does not transmit or remove chat messages', () => {

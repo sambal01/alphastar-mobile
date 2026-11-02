@@ -95,3 +95,33 @@ test('mobile initials, first names and relative timestamps keep staff typing tem
  await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText('Another draft'));
  await Renderer.act(async()=>tree.unmount());assert.equal(typing.at(-1)[2].isTyping,false);assert.ok(typing.at(-1)[2].sequence>typing[0][2].sequence);
 });
+
+test('mobile draft typing renews beyond the server lease and stops immediately when the field is cleared',async()=>{
+ const row=chat(),{Component,timers,typing,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=> 'e'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}));});await reveal();
+ await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText('Private draft remains'));
+ for(let i=0;i<4;i++){await new Promise(resolve=>setTimeout(resolve,2100));await Renderer.act(async()=>timers[0]());}
+ assert.ok(typing.length>=5);assert.ok(typing.every(row=>row[2].isTyping===true));assert.doesNotMatch(JSON.stringify(typing),/Private draft/);
+ await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText(''));
+ assert.equal(typing.at(-1)[2].isTyping,false);const count=typing.length;await Renderer.act(async()=>timers[0]());assert.equal(typing.length,count);
+ await Renderer.act(async()=>tree.unmount());
+});
+
+test('human typing stays inside the message scroller and does not pull a patient reading earlier messages to the bottom', async()=>{
+ const row=chat(); Object.assign(row,{connectedName:'Fredilito Sambal',connectedAvatar:'initials',typing:{staff:{expiresAt:Date.now()+60000}}});
+ const {Component,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=> 'f'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ const moves=[]; let tree;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}),{createNodeMock:element=>element.type==='ScrollView'?{scrollToEnd:options=>moves.push(options)}:null});}); await reveal();
+ const history=tree.root.findByType('ScrollView');
+ const indicator=tree.root.findAllByType('View').find(node=>node.props.accessibilityLabel==='Fredilito is typing…');
+ assert.ok(indicator); let parent=indicator; while(parent && parent!==history)parent=parent.parent; assert.equal(parent,history);
+ assert.ok(history.findAllByType('Text').some(node=>text(node)==='FS'),'Missing saved initials fall back to the connected full name');
+ await Renderer.act(async()=>history.props.onScroll({nativeEvent:{contentOffset:{y:100},contentSize:{height:2000},layoutMeasurement:{height:400}}}));
+ history.props.onContentSizeChange(300,2100); assert.equal(moves.length,0,'Typing must not drag a reader down');
+ await Renderer.act(async()=>history.props.onScroll({nativeEvent:{contentOffset:{y:1700},contentSize:{height:2100},layoutMeasurement:{height:400}}}));
+ history.props.onContentSizeChange(300,2150); assert.equal(moves.length,1,'A reader already at the bottom still follows new content');
+ assert.equal(moves[0].animated,true);
+ const source=fs.readFileSync('src/components/StaffChat.tsx','utf8'); assert.match(source,/circleAvatar avatarSize=\{30\}/);
+ assert.match(source,/typingRow: \{[^}]*backgroundColor: "transparent"/);
+ await Renderer.act(async()=>tree.unmount());
+});

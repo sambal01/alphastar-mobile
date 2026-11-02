@@ -61,7 +61,8 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.match(sections.security, /Google manages the Google account password/);
   assert.match(sections.chat, /saved encrypted on this device, separately for each patient account/);
   assert.match(sections.chat, /no automatic expiry and remains after logout/);
-  assert.match(sections.chat, /Clear Chat/);
+  assert.match(sections.chat, /Closing chat or a storage error does not clear the conversation/);
+  assert.doesNotMatch(sections.chat, /Clear Chat/);
   assert.match(sections.chat, /your account name, email and patient identifier are shared/);
   assert.match(sections.chat, /Your booking reference and Help Bot transcript are not automatically shared/);
   assert.match(sections.chat, /authorized clinic staff/);

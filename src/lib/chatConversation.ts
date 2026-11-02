@@ -14,7 +14,7 @@ export function normalizeChatConversation(value: unknown): AssistantConversation
     if (ids.has(message.id)) return [];
     ids.add(message.id);
     const copy = object(message.localizedCopy) ? message.localizedCopy : undefined;
-    const actions = Array.isArray(message.actions) ? message.actions.filter((action: any) => object(action) && typeof action.id === "string" && typeof action.label === "string" && ["quick", "service", "time", "confirm", "edit", "staff", "status", "copy"].includes(action.kind)).map((action: any) => ({
+    const actions = Array.isArray(message.actions) ? message.actions.filter((action: any) => object(action) && typeof action.id === "string" && action.id !== "clear-chat-history" && typeof action.label === "string" && ["quick", "service", "time", "confirm", "edit", "staff", "status", "copy"].includes(action.kind)).map((action: any) => ({
       id: action.id, label: safeText(action.label), kind: action.kind,
       ...(typeof action.value === "string" ? { value: safeText(action.value) } : {}),
       ...(typeof action.date === "string" ? { date: action.date } : {}),
