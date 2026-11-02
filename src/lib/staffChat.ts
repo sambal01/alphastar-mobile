@@ -1,0 +1,22 @@
+import { randomUUID } from "expo-crypto";
+import { refreshFirebaseSession, type Session } from "./api";
+import { bookingRequest } from "./booking";
+
+export type StaffChatMessage = { id: string; sender: "visitor" | "staff"; name: string; text: string; time: string };
+export type StaffConversation = { id: string; provider: "alphastar"; messages: StaffChatMessage[]; before: string };
+async function request<T>(session: Session, path: string, body?: unknown): Promise<T> {
+  try { return await bookingRequest<T>(session, path, body); }
+  catch (cause) {
+    if ((cause as { status?: number })?.status !== 401) throw cause;
+    const renewed = await refreshFirebaseSession(session);
+    if (renewed.uid !== session.uid) throw Error("Sign in again with your original account.");
+    return bookingRequest<T>(renewed, path, body);
+  }
+}
+export const staffMessageId = () => randomUUID();
+export const openStaffConversation = (session: Session) => request<{ id: string; conversation: StaffConversation }>(session, "/patient-support/chats/open", {});
+export const readStaffConversation = (session: Session, id: string, before = "") => request<{ conversation: StaffConversation }>(session, `/patient-support/chats/${encodeURIComponent(id)}${before ? "?before=" + encodeURIComponent(before) : ""}`);
+export const sendStaffMessage = (session: Session, id: string, text: string, clientId: string) => request<{ message: StaffChatMessage }>(session, `/patient-support/chats/${encodeURIComponent(id)}/messages`, { text, clientId });
+export function mergeStaffMessages(previous: StaffChatMessage[], next: StaffChatMessage[]) {
+  return [...new Map([...previous, ...next].map(row => [row.id, row])).values()].sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+}

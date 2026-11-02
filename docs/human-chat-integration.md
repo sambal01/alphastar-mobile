@@ -1,5 +1,7 @@
 # Human Chat / Tawk.to integration
 
+**Superseded for new conversations on November 2, 2026:** use [built-in Alphastar staff chat](native-staff-chat.md). The Tawk flow below documents older app versions and retained legacy conversations; new website/mobile chats and desktop replies no longer load or open Tawk.
+
 ## Flow
 
 The website's first unanswered question and its staff/help topics offer **Chat with staff**. The visitor enters a name and email and agrees to share them for support. `POST /api/support/guest-identity` signs a server-generated `website_guest_…` identity. It never accepts a visitor-selected UID or searches patient accounts by email. Guest identities are kept in the current page's memory, not persisted by Alphastar. The public widget still has its own Tawk.to session/storage behavior.

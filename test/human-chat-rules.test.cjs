@@ -10,6 +10,8 @@ for (const file of ['database.rules.json', 'security/authenticator/database.rule
     assert.equal(rules['.write'], false);
     assert.deepEqual(rules.humanChats, { '.read': false, '.write': false, '.indexOn': ['updatedAt'] });
     assert.deepEqual(rules.humanChatMessages, { '.read': false, '.write': false });
+    assert.deepEqual(rules.nativeChatAccess, { '.read': false, '.write': false });
+    assert.deepEqual(rules.nativeChatMessages, { '.read': false, '.write': false, '$id': { '.indexOn': ['time'] } });
     const source = fs.readFileSync(path.join(__dirname, '../backend/src/human-chat.js'), 'utf8');
     assert.match(source, /ref\("humanChats"\)\.orderByChild\("updatedAt"\)\.limitToLast\(50\)\.get\(\)/);
   });

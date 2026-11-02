@@ -4,6 +4,8 @@
     ".write": false,
     "humanChats": { ".read": false, ".write": false, ".indexOn": ["updatedAt"] },
     "humanChatMessages": { ".read": false, ".write": false },
+    "nativeChatAccess": { ".read": false, ".write": false },
+    "nativeChatMessages": { ".read": false, ".write": false, "$id": { ".indexOn": ["time"] } },
     "patientPushDevices": { ".read": false, ".write": false },
     "pushOutbox": { ".read": false, ".write": false },
     "appointmentReminderReceipts": { ".read": false, ".write": false },

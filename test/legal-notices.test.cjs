@@ -35,7 +35,7 @@ function renderNotice(notice, width = 320, rejectLink = false) {
 }
 
 test('privacy and terms have one content revision, unique readable sections, and safe reference/contact links', () => {
-  assert.equal(LEGAL_NOTICES_UPDATED, 'November 1, 2026');
+  assert.equal(LEGAL_NOTICES_UPDATED, 'November 2, 2026');
   for (const notice of [privacyPolicyNotice, termsAndConditionsNotice]) {
     assert.equal(notice.updatedAt, LEGAL_NOTICES_UPDATED);
     assert.ok(notice.introduction.length > 60);

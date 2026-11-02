@@ -38,6 +38,7 @@ import { useAuthenticatorNotice } from "./lib/useAuthenticatorNotice";
 import { patientDrafts } from "./lib/patientDrafts";
 import { patientNavigation, type PatientNavigation, type PatientScreen } from "./lib/patientNavigation";
 import PatientPrivacyBoundary, { PatientModal as Modal } from "./components/PatientPrivacyBoundary";
+import StaffChat from "./components/StaffChat";
 import { clinicDate } from "./lib/booking";
 import { StatusBar } from "expo-status-bar";
 import { Asset } from "expo-asset";
@@ -3441,6 +3442,11 @@ export default function App() {
             void refreshData(session, true);
           });
       }
+    }
+
+    if (notification.type === "human_chat" && notification.referenceType === "humanChats") {
+      openHumanSupport();
+      return;
     }
 
     if (targetScreen === "schedule" && (
@@ -8558,7 +8564,7 @@ function Chat({
   function startStaffHandoff() {
     setBookingStep("idle");
     queueAssistantMessage(
-      "Chat with clinic staff? Your account name, email and patient ID are shared with Tawk.to. You choose what to send. Staff availability may vary.",
+      "Chat with clinic staff inside Alphastar. Your account name and email identify your saved conversation. Staff may reply later. Do not send passwords, PINs or verification codes.",
       [
         { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
         { id: "connect-human", kind: "quick", label: "Chat with staff" },
@@ -9266,188 +9272,8 @@ function Chat({
   );
 }
 
-function HumanSupport({
-  chatHeight,
-  onBack,
-  patientId,
-  session,
-  tawkConfig,
-}: {
-  chatHeight: number;
-  onBack: () => void;
-  patientId: string;
-  session: Session;
-  tawkConfig: TawkChatConfig;
-}) {
-  const [hasError, setHasError] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [identityLoading, setIdentityLoading] = useState(true);
-  const [identityError, setIdentityError] = useState("");
-  const [patientIdentity, setPatientIdentity] = useState<TawkPatientIdentity | null>(null);
-  const [identityRetryKey, setIdentityRetryKey] = useState(0);
-  const [tawkAuthError, setTawkAuthError] = useState("");
-  const [isTakingLong, setIsTakingLong] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-  const tawkHtml = useMemo(
-    () => patientIdentity
-      ? buildTawkChatHtml(tawkConfig, patientId, patientIdentity)
-      : "",
-    [patientId, patientIdentity, tawkConfig],
-  );
-
-  useEffect(() => {
-    let active = true;
-    setPatientIdentity(null);
-    setIdentityError("");
-    setIdentityLoading(true);
-    setIsLoading(true);
-    setTawkAuthError("");
-    setHasError(false);
-
-    loadTawkPatientIdentity(session).then((identity) => {
-      if (!active) return;
-      if (identity.userId !== session.uid || !/^[a-f\d]{64}$/i.test(identity.hash)) {
-        throw new Error("The clinic support identity could not be verified.");
-      }
-      setPatientIdentity(identity);
-      setIdentityLoading(false);
-    }).catch((error) => {
-      if (!active) return;
-      const status = (error as { status?: number } | null)?.status;
-      setIdentityError(status === 404 || status === 503
-        ? "Private patient support is not configured yet. Please contact the clinic or try again later."
-        : friendlyErrorMessage(error));
-      setIdentityLoading(false);
-    });
-
-    return () => { active = false; };
-  }, [identityRetryKey, session.idToken, session.uid]);
-
-  useEffect(() => {
-    if (identityLoading || !isLoading) {
-      setIsTakingLong(false);
-      return;
-    }
-
-    const timeout = setTimeout(() => setIsTakingLong(true), 12_000);
-    return () => clearTimeout(timeout);
-  }, [identityLoading, isLoading, reloadKey]);
-
-  useEffect(() => {
-    if (identityLoading || !patientIdentity || !isLoading || identityError || tawkAuthError || hasError) return;
-
-    // The WebView's own timeout cannot run if its HTML or message bridge stalls.
-    const timeout = setTimeout(() => {
-      setHasError(true);
-      setIsLoading(false);
-    }, 35_000);
-    return () => clearTimeout(timeout);
-  }, [hasError, identityError, identityLoading, isLoading, patientIdentity, reloadKey, tawkAuthError]);
-
-  function retrySupport() {
-    setHasError(false);
-    setTawkAuthError("");
-    setIsTakingLong(false);
-    if (identityError) {
-      setIdentityLoading(true);
-      setIdentityRetryKey((current) => current + 1);
-      return;
-    }
-    setIsLoading(true);
-    setReloadKey((current) => current + 1);
-  }
-
-  return (
-    <View style={[styles.tawkScreen, { height: chatHeight }]}>
-      <View style={[styles.humanSupportBody, { height: chatHeight }]}>
-        <View style={styles.tawkWebViewShell}>
-          {identityLoading ? (
-            <View style={styles.tawkLoading}>
-              <ActivityIndicator color="#0f766e" />
-              <Text allowFontScaling={false} style={styles.tawkLoadingText}>Preparing your private support session...</Text>
-            </View>
-          ) : identityError || tawkAuthError || hasError ? (
-            <View style={styles.tawkError}>
-              <AppIcon name="wifi-off" size={34} color="#0f766e" />
-              <Text allowFontScaling={false} style={styles.tawkErrorTitle}>
-                {identityError || tawkAuthError ? "Private support unavailable" : "Human support unavailable"}
-              </Text>
-              <Text allowFontScaling={false} style={styles.tawkErrorText}>
-                {identityError || tawkAuthError || "Check your connection, then try loading the Alphastar staff chat again."}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={retrySupport}
-                style={styles.tawkRetryButton}
-              >
-                <Text allowFontScaling={false} style={styles.tawkRetryText}>Retry</Text>
-              </Pressable>
-            </View>
-          ) : patientIdentity ? (
-            <>
-              <WebView
-                key={`${tawkConfig.embedUrl}-${patientIdentity.userId}-${reloadKey}-${patientId}`}
-                domStorageEnabled
-                javaScriptEnabled
-                originWhitelist={["http://*", "https://*"]}
-                setSupportMultipleWindows={false}
-                sharedCookiesEnabled
-                source={{ baseUrl: "https://tawk.to", html: tawkHtml }}
-                startInLoadingState={false}
-                style={[styles.tawkWebView, isLoading && { opacity: 0 }]}
-                thirdPartyCookiesEnabled
-                onMessage={(event) => {
-                  if (event.nativeEvent.data === "tawk-close") {
-                    onBack();
-                    return;
-                  }
-                  if (event.nativeEvent.data === "tawk-ready") {
-                    setIsLoading(false);
-                  }
-
-                  if (event.nativeEvent.data === "tawk-auth-error") {
-                    setTawkAuthError("The secure Tawk session could not be verified. Please contact the clinic to check its private support setup.");
-                    setIsLoading(false);
-                  }
-
-                  if (event.nativeEvent.data === "tawk-timeout") {
-                    setHasError(true);
-                    setIsLoading(false);
-                  }
-
-                  if (event.nativeEvent.data === "tawk-error") {
-                    setHasError(true);
-                    setIsLoading(false);
-                  }
-                }}
-                onError={() => {
-                  setHasError(true);
-                  setIsLoading(false);
-                }}
-              />
-              {isLoading && (
-                <View style={styles.tawkLoading}>
-                  <ActivityIndicator color="#0f766e" />
-                  <Text allowFontScaling={false} style={styles.tawkLoadingText}>
-                    {isTakingLong ? "Still connecting to human support..." : "Opening human support..."}
-                  </Text>
-                  {isTakingLong && (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={retrySupport}
-                      style={styles.tawkRetryButton}
-                    >
-                      <Text allowFontScaling={false} style={styles.tawkRetryText}>Retry securely</Text>
-                    </Pressable>
-                  )}
-                </View>
-              )}
-            </>
-          ) : null}
-        </View>
-      </View>
-    </View>
-  );
+function HumanSupport({ chatHeight, onBack, session }: { chatHeight: number; onBack: () => void; patientId: string; session: Session; tawkConfig: TawkChatConfig }) {
+  return <StaffChat key={session.uid} session={session} height={chatHeight} onBack={onBack} />;
 }
 
 function AssistantBubble({

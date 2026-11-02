@@ -125,15 +125,8 @@ test('opening Agent Support clears the prompt and hides the native green chat la
   assert.equal(shown, false, 'Launcher never renders under Agent Support');
 });
 
-test('human support WebView stays visually hidden until signed chat is ready, avoiding its green startup launcher flash', () => {
-  const webview = find(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === 'WebView' && node.getText(ast).includes('html: tawkHtml'));
-  assert.ok(webview);
-  const style = webview.attributes.properties.find(attribute => attribute.name?.text === 'style').initializer.expression;
-  for (const isLoading of [true, false]) {
-    const evaluated = vm.runInNewContext(compile(`(${style.getText(ast)})`), { isLoading, styles: { tawkWebView: { flex: 1 } } });
-    const combined = Object.assign({}, ...evaluated.filter(Boolean));
-    assert.equal(combined.opacity, isLoading ? 0 : undefined);
-    assert.equal(combined.flex, 1, 'Loading concealment does not interfere with widget layout or secure authentication');
-  }
-  assert.match(appSource, /event\.nativeEvent\.data === "tawk-ready"[\s\S]*?setIsLoading\(false\)/);
+test('human support renders native staff messaging without a third-party startup launcher', () => {
+  const support = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'HumanSupport').getText(ast);
+  assert.match(support, /<StaffChat key=\{session.uid\}/);
+  assert.doesNotMatch(support, /WebView|tawkHtml|loadTawkPatientIdentity/);
 });
