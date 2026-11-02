@@ -11,7 +11,7 @@ The old Tawk receiver and identity endpoints remain for older app versions. Save
 - Current chats and Chats history have separate, account-scoped name/email searches over the loaded summaries. Older chats remains available for pagination. Search and polling preserve the selected reply draft, caret and menu state. The menu supports pointer, arrow keys, Home/End and Escape; staff End confirmation actions have matching widths/heights.
 - System messages display **Alphastar Support (System Message)** and an **S** avatar across clients, including older saved System records. The one-second system acknowledgement uses an **S** typing indicator rather than the clinic logo; actual staff retain their chosen saved identity. Helpful/Not helpful cards, a labeled comment and equal-sized Keep chatting/End actions organize patient feedback.
 
-Verification uses synthetic chat events, an actual HTTP SSE fixture, a fresh-Dashboard Electron test, real-component native/web layout previews, website browser checks and regression suites. The matching APK and live deployment checkpoint are recorded after verification. No real patient conversation or phone installation is used.
+Verification uses synthetic chat events, an actual HTTP SSE fixture, a fresh-Dashboard Electron test, real-component native/web layout previews, website browser checks and regression suites. The matching APK and live deployment checkpoint are recorded below. No real patient conversation or phone installation is used.
 
 ## Release follow-up — 1.0.68 / build 69
 
@@ -73,6 +73,10 @@ Release 1.0.66 / Android build 67 packages the lifecycle/display-name changes. P
 Synthetic tests cover guest capability isolation and expiry, patient ownership/MFA/inactive-account checks, staff authorization, concurrent retries, saved notifications, pagination, desktop replies/draft preservation, and website in-panel replies across four widths without Tawk requests. Mobile component tests exercise a failed send and same-reference retry. Existing mobile and backend regression suites are also run. No real patient conversations are used.
 
 Android 1.0.65 / build 66 contains the native screen. Publish the matching backend and private message index before updating clients. Reopen the desktop backend process after updating it; a renderer reload does not restart that process. A physical-phone installation, notification delivery and actual clinic-staff response are separate checks, not established by synthetic tests.
+
+### Release 1.0.69 rollout checkpoint
+
+Published November 2, 2026: mobile/backend `dd50758` / Render `dep-dbk7ogrncjis73ebialg` is live (8:05 PM Asia/Manila); website/download `bb7b047` / Render `dep-dbk7qrgae00c73839ri0` is live (8:09 PM). Desktop `dd909f7` and backend `b3ea9e4` are pushed. The complete 8:10 PM custom-domain Android-emulated touch download matched 96,873,421 bytes and SHA-256 `f5814049e5b28836102a663aa5b79f3b987c2d6b51ea669fff400a8a40146cc6`. Signature/manifest, 103 unchanged build inputs, packaged sources/native modules, 17 preserved earlier APKs, 59 public baseline files, live asset fingerprints, bilingual download layout, backend health/access/CORS and recent error-log checks passed. Synthetic HTTP SSE and initial-Dashboard tests verify live unread invalidation without creating a real conversation. Fully restart desktop and local backend. No patient/account operation, phone installation or actual push delivery was performed. See [the release record](release-1.0.69.md).
 
 ### Release 1.0.68 rollout checkpoint
 
