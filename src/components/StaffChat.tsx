@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, AppState, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Session } from "../lib/api";
-import { endStaffConversation, mergeStaffMessages, openStaffConversation, readStaffConversation, requestStaffConnection, sendStaffMessage, staffMessageId, type StaffChatMessage, type StaffConversation } from "../lib/staffChat";
+import { endStaffConversation, mergeStaffMessages, openStaffConversation, readStaffConversation, requestStaffConnection, sendStaffMessage, sendStaffTyping, staffMessageId, type StaffChatMessage, type StaffConversation } from "../lib/staffChat";
+import { assistantRelativeTime } from "../lib/chatPresentation";
 
-const staffLabel = (row: StaffChatMessage) => (row.name?.trim() || "Support assistant") + (row.staffRole === "admin" ? " · Admin" : row.staffRole === "staff" ? " · Staff" : "");
+const firstName = (value?: string) => ["Alphastar Staff", "Support assistant"].includes(value || "") ? value! : (value?.trim() || "Patient").split(/\s+/u)[0];
+const initials = (value?: string) => (value?.trim() || "?").split(/\s+/u).map((part, index, all) => index === 0 || index === all.length - 1 ? Array.from(part)[0] : "").join("").toLocaleUpperCase().slice(0, 4);
+const staffLabel = (row: StaffChatMessage) => firstName(row.name?.trim() || "Support assistant") + (row.staffRole === "admin" ? " · Admin" : row.staffRole === "staff" ? " · Staff" : "");
+const absoluteTime = (value: string) => new Date(value).toLocaleString("en-PH", { timeZone: "Asia/Manila", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export default function StaffChat({ session, height, onBack }: { session: Session; height: number; onBack: () => void }) {
   const [conversation, setConversation] = useState<StaffConversation | null>(null);
@@ -12,16 +16,28 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
   const [text, setText] = useState(""), [error, setError] = useState("");
   const [loading, setLoading] = useState(true), [sending, setSending] = useState(false), [retry, setRetry] = useState(0);
   const [feedback, setFeedback] = useState(false), [rating, setRating] = useState<"up" | "down" | null>(null), [comment, setComment] = useState("");
+  const [clock, setClock] = useState(Date.now());
+  const typing = useRef({ clientId: "", sequence: 0, cycle: 0, on: false, last: 0, idle: undefined as ReturnType<typeof setTimeout> | undefined });
   const generation = useRef(0), busy = useRef(false), current = useRef<StaffConversation | null>(null);
   const pending = useRef<{ text: string; id: string; cycle: number } | null>(null);
   const scroll = useRef<ScrollView>(null), nearBottom = useRef(true);
   const refresh = useRef<() => Promise<void>>(async () => {});
+  function reportTyping(isTyping: boolean) {
+    const row = current.current, marker = typing.current;
+    if (row && marker.cycle !== row.cycle) { marker.on = false; marker.last = 0; marker.cycle = row.cycle; }
+    if (!row || !["waiting", "connected"].includes(row.status) || isTyping && marker.on && Date.now() - marker.last < 2000 || !isTyping && !marker.on) return;
+    marker.on = isTyping; marker.last = Date.now(); marker.clientId ||= staffMessageId();
+    void sendStaffTyping(session, row.id, { cycle: row.cycle, isTyping, clientId: marker.clientId, sequence: ++marker.sequence }).catch(() => {});
+  }
+  function stopTyping() { clearTimeout(typing.current.idle); reportTyping(false); }
+  function changeText(value: string) { setText(value); clearTimeout(typing.current.idle); reportTyping(Boolean(value.trim())); typing.current.idle = setTimeout(stopTyping, 1800); }
   function accept(row: StaffConversation, older = false) {
     if (row.provider !== "alphastar" || !row.cycle || !row.status) throw Error("Staff chat needs a clinic server update.");
     const previous = current.current;
     if (older || !previous) setBefore(row.before || "");
     setMessages(value => mergeStaffMessages(value, row.messages));
     if (!previous || row.updatedAt >= previous.updatedAt) {
+      if (row.status === "ended" || previous && row.cycle !== previous.cycle) { clearTimeout(typing.current.idle); typing.current.on = false; typing.current.last = 0; }
       current.current = row; setConversation(row);
       if (previous && row.cycle !== previous.cycle) { pending.current = null; setText(""); setRating(null); setComment(""); setFeedback(false); }
     }
@@ -42,16 +58,18 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
       finally { reading = false; if (active) setLoading(false); }
     }
     refresh.current = read; void read();
-    const timer = setInterval(() => void read(), 3000);
-    const listener = AppState.addEventListener("change", state => { if (state === "active") void read(); });
+    const timer = setInterval(() => void read(), 2000);
+    const presentation = setInterval(() => { if (AppState.currentState === "active") setClock(Date.now()); }, 1000);
+    const listener = AppState.addEventListener("change", state => { if (state === "active") void read(); else stopTyping(); });
     // Closing, logout and backgrounding do not end a mobile conversation.
-    return () => { active = false; generation.current++; clearInterval(timer); listener.remove(); };
+    return () => { stopTyping(); active = false; generation.current++; clearInterval(timer); clearInterval(presentation); listener.remove(); };
   }, [session.uid, session.idToken, retry]);
   async function send() {
     const row = current.current, value = text.trim(), epoch = generation.current;
     if (!row || !["waiting", "connected"].includes(row.status) || !value || busy.current) return;
     const attempt = pending.current?.text === value && pending.current.cycle === row.cycle ? pending.current : { text: value, id: staffMessageId(), cycle: row.cycle };
     pending.current = attempt; busy.current = true; setSending(true); setError("");
+    stopTyping();
     try {
       const result = await sendStaffMessage(session, row.id, value, attempt.id, row.cycle);
       if (generation.current !== epoch) return;
@@ -63,6 +81,7 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
     const row = current.current, epoch = generation.current;
     if (!row || busy.current || kind === "end" && !rating) return;
     busy.current = true; setSending(true); setError("");
+    if (kind === "end") stopTyping();
     try {
       const result = kind === "request" ? await requestStaffConnection(session, row.id, row.cycle) : await endStaffConversation(session, row.id, row.cycle, rating!, comment);
       if (generation.current !== epoch) return;
@@ -78,23 +97,27 @@ export default function StaffChat({ session, height, onBack }: { session: Sessio
     finally { if (generation.current === epoch) busy.current = false; }
   }
   const canSend = conversation && ["waiting", "connected"].includes(conversation.status);
+  const staffTyping = canSend && (conversation?.typing?.staff?.expiresAt || 0) > clock;
+  const profile = (kind: string, letters?: string) => <View accessible={false} style={s.avatar}>{kind === "clinic" ? <Image accessible={false} source={require("../../assets/alphastarlogo.png")} resizeMode="contain" style={s.logo} /> : <Text style={s.initials}>{letters || "?"}</Text>}</View>;
   const primary = (label: string, onPress: () => void, disabled = sending) => <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[s.send, disabled && s.disabled]}><Text style={s.sendText}>{label}</Text></Pressable>;
   return <View style={[s.panel, { height }]}>
-    <View style={s.header}><Text style={s.title}>CHAT WITH US</Text><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" onPress={onBack} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View>
+    <View style={s.header}><Text style={s.title}>CHAT WITH US</Text><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" onPress={() => { stopTyping(); onBack(); }} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View>
     {loading ? <View style={s.loading}><ActivityIndicator accessibilityLabel="Loading conversation" color="#0f766e" /></View> : <>
       <ScrollView ref={scroll} style={s.history} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100; }} scrollEventThrottle={100} onContentSizeChange={() => { if (nearBottom.current) scroll.current?.scrollToEnd({ animated: true }); }}>
         {before ? <Pressable accessibilityRole="button" onPress={() => void earlier()} style={s.earlier}><Text style={s.link}>Earlier messages</Text></Pressable> : null}
-        {messages.map(row => <View key={row.id} style={[s.bubble, row.sender === "visitor" && s.mine]}><Text style={s.sender}>{row.sender === "system" ? "System" : row.sender === "staff" ? staffLabel(row) : conversation?.visitorName || "You"}</Text><Text selectable style={s.message}>{row.text}</Text><Text style={s.time}>{new Date(row.time).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</Text></View>)}
+        {messages.map(row => <View key={row.id} style={[s.bubble, row.sender === "visitor" && s.mine]}>{row.sender !== "system" ? profile(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff"].includes(row.name || "Support assistant") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || conversation?.visitorName : row.name)) : null}<View style={s.bubbleContent}><Text style={s.sender}>{row.sender === "system" ? "System" : row.sender === "staff" ? staffLabel(row) : firstName(row.name || conversation?.visitorName)}</Text><Text selectable style={s.message}>{row.text}</Text><Text accessibilityLabel={absoluteTime(row.time)} style={s.time}>{assistantRelativeTime(Date.parse(row.time), clock, "english")}</Text></View></View>)}
       </ScrollView>
+      {staffTyping ? <View accessibilityLiveRegion="polite" accessibilityLabel={`${firstName(conversation?.connectedName || "Support assistant")} is typing…`} style={s.typing}>{profile(conversation?.connectedAvatar || "clinic", conversation?.connectedInitials)}<Text style={s.typingDots}>• • •</Text><Text style={s.typingLabel}>{firstName(conversation?.connectedName || "Support assistant")} is typing…</Text></View> : null}
       {feedback ? <View style={s.feedback}><Text style={s.sender}>Was this conversation helpful?</Text><View style={s.rating}>{(["up", "down"] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === "up" ? "Helpful" : "Not helpful"} accessibilityState={{ selected: rating === value, disabled: sending }} disabled={sending} onPress={() => setRating(value)} style={[s.choice, rating === value && s.chosen]}><Text style={s.emoji}>{value === "up" ? "👍" : "👎"}</Text></Pressable>)}</View><TextInput accessibilityLabel="Feedback comment" placeholder="Add a comment" value={comment} onChangeText={setComment} maxLength={1000} multiline style={[s.input, s.comment]} />{primary("End conversation", () => void action("end"), sending || !rating)}<Pressable accessibilityRole="button" disabled={sending} onPress={() => setFeedback(false)}><Text style={s.link}>Keep chatting</Text></Pressable></View>
         : conversation?.status === "welcome" ? <View style={s.actions}>{primary("Yes, connect me to support", () => void action("request"))}</View>
         : conversation?.status === "ended" ? <View style={s.actions}><Text style={s.ended}>Conversation ended</Text>{primary("Continue conversation", () => void action("request"))}</View>
-        : canSend ? <><View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message…" value={text} onChangeText={setText} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View><Pressable accessibilityRole="button" disabled={sending} onPress={() => setFeedback(true)} style={s.end}><Text style={s.link}>End conversation</Text></Pressable></> : null}
+        : canSend ? <><View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message…" value={text} onChangeText={changeText} onBlur={stopTyping} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View><Pressable accessibilityRole="button" disabled={sending} onPress={() => { stopTyping(); setFeedback(true); }} style={s.end}><Text style={s.link}>End conversation</Text></Pressable></> : null}
     </>}
     {error ? <View style={s.errorRow}><Text accessibilityRole="alert" style={s.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable></View> : null}
   </View>;
 }
 const s = StyleSheet.create({
+  avatar: { width: 30, height: 30, borderRadius: 15, flexShrink: 0, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: 1, borderColor: "#cfe5e1", backgroundColor: "#fff" }, logo: { width: 30, height: 30 }, initials: { color: "#0f766e", fontWeight: "700", fontSize: 11 }, bubbleContent: { flexShrink: 1, minWidth: 0 }, typing: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 4 }, typingDots: { color: "#0f766e", fontSize: 16 }, typingLabel: { flexShrink: 1, color: "#617976", fontSize: 11 },
   loading: { flex: 1, alignItems: "center", justifyContent: "center" }, actions: { padding: 14, gap: 10 }, feedback: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: "#d6e9e4" }, rating: { flexDirection: "row", gap: 10 }, choice: { minWidth: 48, minHeight: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#d6e9e4", borderRadius: 10 }, chosen: { backgroundColor: "#def7ee", borderColor: "#0f766e" }, emoji: { fontSize: 22 }, comment: { flex: 0, minHeight: 60, maxHeight: 80 }, end: { alignSelf: "center" }, ended: { textAlign: "center", color: "#617976" },
-  panel: { width: "100%", backgroundColor: "#fff", overflow: "hidden" }, header: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#0f766e", flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, title: { color: "#fff", fontSize: 16, fontWeight: "700" }, subtitle: { color: "#d9f7ee", fontSize: 12, marginTop: 3 }, close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" }, closeText: { color: "#fff", fontSize: 30 }, history: { flex: 1 }, messages: { padding: 14, gap: 12 }, empty: { color: "#617976", textAlign: "center", marginTop: 24 }, bubble: { maxWidth: "90%", alignSelf: "flex-start", backgroundColor: "#f3f8f7", borderColor: "#d6e9e4", borderWidth: 1, borderRadius: 14, padding: 12 }, mine: { alignSelf: "flex-end", backgroundColor: "#def7ee" }, sender: { fontSize: 12, fontWeight: "700", color: "#0f766e", marginBottom: 5 }, message: { color: "#153d37", fontSize: 15, lineHeight: 22 }, time: { color: "#617976", fontSize: 10, marginTop: 6 }, composer: { flexDirection: "row", alignItems: "flex-end", padding: 10, gap: 8, borderTopWidth: 1, borderColor: "#d6e9e4" }, input: { flex: 1, minHeight: 44, maxHeight: 110, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#d6e9e4", borderRadius: 12, color: "#153d37", fontSize: 15 }, send: { backgroundColor: "#0f766e", borderRadius: 12, minHeight: 44, paddingHorizontal: 15, justifyContent: "center" }, sendText: { color: "#fff", fontWeight: "700" }, disabled: { opacity: .4 }, errorRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 }, error: { flex: 1, color: "#a33237", fontSize: 12 }, link: { color: "#0f766e", fontWeight: "700", padding: 8 }, earlier: { alignSelf: "center" },
+  panel: { width: "100%", backgroundColor: "#fff", overflow: "hidden" }, header: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#0f766e", flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, title: { color: "#fff", fontSize: 16, fontWeight: "700" }, subtitle: { color: "#d9f7ee", fontSize: 12, marginTop: 3 }, close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" }, closeText: { color: "#fff", fontSize: 30 }, history: { flex: 1 }, messages: { padding: 14, gap: 12 }, empty: { color: "#617976", textAlign: "center", marginTop: 24 }, bubble: { flexDirection: "row", gap: 8, maxWidth: "95%", alignSelf: "flex-start", backgroundColor: "#f3f8f7", borderColor: "#d6e9e4", borderWidth: 1, borderRadius: 14, padding: 10 }, mine: { alignSelf: "flex-end", backgroundColor: "#def7ee" }, sender: { fontSize: 12, fontWeight: "700", color: "#0f766e", marginBottom: 5 }, message: { color: "#153d37", fontSize: 15, lineHeight: 22 }, time: { color: "#617976", fontSize: 10, marginTop: 6 }, composer: { flexDirection: "row", alignItems: "flex-end", padding: 10, gap: 8, borderTopWidth: 1, borderColor: "#d6e9e4" }, input: { flex: 1, minHeight: 44, maxHeight: 110, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: "#d6e9e4", borderRadius: 12, color: "#153d37", fontSize: 15 }, send: { backgroundColor: "#0f766e", borderRadius: 12, minHeight: 44, paddingHorizontal: 15, justifyContent: "center" }, sendText: { color: "#fff", fontWeight: "700" }, disabled: { opacity: .4 }, errorRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 }, error: { flex: 1, color: "#a33237", fontSize: 12 }, link: { color: "#0f766e", fontWeight: "700", padding: 8 }, earlier: { alignSelf: "center" },
 });

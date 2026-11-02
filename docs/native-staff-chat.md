@@ -4,6 +4,15 @@ New conversations stay inside Alphastar. Mobile patients use **Chat with Us > Ch
 
 The old Tawk receiver and identity endpoints remain for older app versions. Saved Tawk conversations are read-only under **Chats history** on desktop. They are not silently imported into a patient's new chat or linked to an account by a visitor-supplied email.
 
+## Release follow-up — 1.0.67 / build 68
+
+- Desktop uses one durable notification per conversation. Later visitor messages advance only that conversation's per-staff unread sequence. Existing per-message notices are grouped for display without deleting stored records or resetting read notices. The red dot sits at the top-right of the patient card.
+- **Connect to this chat / Connected to this chat** opens the **Your account / Alphastar Staff** choices. Your account uses the verified first name and full-name initials; Alphastar Staff uses the existing clinic logo. The assigned assistant can change future reply identity without reconnecting or rewriting historical message authors. Other assistants cannot change it.
+- Message labels use first names, mobile patient avatars use full-name initials, and the website visitor's own avatar says **Me**. Relative times retain a full Philippine date/time in the accessible label or tooltip.
+- Guest, patient and staff `POST .../:id/typing` accept only `cycle`, `isTyping`, a client reference and increasing `sequence`. No draft text is stored. Typing requires ownership/assignment, expires after eight seconds, and does not change inbox ordering, notifications or unread counters. Clients throttle indicators, stop on idle/send/blur/close/background, and poll visible conversations about every two seconds. Mobile exit still preserves its conversation.
+
+Verification: backend ownership/expiry/out-of-order typing and identity-snapshot tests; mobile component tests and TypeScript; desktop unit/notification tests and Electron checks at three sizes/themes; website synthetic browser checks at four widths. Tests use synthetic conversations only. Release 1.0.67/build 68 packages these changes with matching backend and clients. Live rollout evidence is recorded below after publication; physical-device installation is a separate check.
+
 ## Published lifecycle update — 1.0.66 / build 67
 
 The website, mobile, desktop and both backend copies now use this flow:
@@ -25,8 +34,8 @@ The website opens the native pane immediately with a loading-only state, retains
 - Website guests explicitly share their name/email. Each opening gets an independent random reference and secret token, not a patient lookup. Only a token hash is stored on the server. A capability has an outer 24-hour expiry, but the shorter website lifecycle above ends a departed visitor's chat. Ending or capability expiry does not delete staff transcript history. Email alone cannot recover a conversation.
 - Staff endpoints retain the existing desktop saved-role/revocation guard. Client Firebase access to summaries, access records and transcripts remains denied.
 - Messages are saved individually. Retries reuse the same client message reference; the server transaction avoids duplicate messages and duplicate/read-reset notifications. Network failure does not claim a successful send. All sent messages remain stored; older history is paged in indexed batches of 100, rather than truncated or loaded in one unbounded query.
-- Opening an empty chat saves only the System greeting, without sending the bot transcript, booking details or a staff alert. Explicit support requests and subsequent visitor messages generate staff notices; connection updates and staff replies generate saved notifications for signed-in patients. Notices use generic text rather than copying the conversation into a preview. Staff availability is not inferred from an open page.
-- Open screens poll about every three seconds, pause while hidden/inactive, preserve typed drafts, and discard stale responses when leaving or switching accounts. This is polling, not a continuous WebSocket stream. Text-only support is implemented; attachments, read receipts and typing indicators are not.
+- Opening an empty chat saves only the System greeting, without sending the bot transcript, booking details or a staff alert. Explicit support requests create a staff notice; subsequent messages reuse it without resetting read status. Connection updates and staff replies generate saved notifications for signed-in patients. Notices use generic text rather than copying the conversation into a preview. Staff availability is not inferred from an open page.
+- Open screens poll about every two seconds in the local follow-up, pause while hidden/inactive, preserve typed drafts, and discard stale responses when leaving or switching accounts. This is polling, not a continuous WebSocket stream. Text-only support and temporary typing indicators are implemented; attachments and message read receipts are not.
 
 ## Storage and endpoints
 

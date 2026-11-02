@@ -3,8 +3,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const compile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
 function component(api){
   const module={exports:{}},timers=[];
-  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:()=>({remove(){}})}};if(name==='../lib/staffChat')return api;throw Error(name);}});
-  return {Component:module.exports.default,timers};
+  const listeners={},typing=[];api={sendStaffTyping:async(...args)=>{typing.push(args);},...api};
+  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setTimeout,clearTimeout,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Image:'Image',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:(event,fn)=>{listeners[event]=fn;return {remove(){}};}}};if(name==='../lib/staffChat')return api;if(name==='../../assets/alphastarlogo.png')return 1;if(name==='../lib/chatPresentation'){const helper={exports:{}};vm.runInNewContext(compile('src/lib/chatPresentation.ts'),{exports:helper.exports,module:helper});return helper.exports;}throw Error(name);}});
+  return {Component:module.exports.default,timers,listeners,typing};
 }
 const merge=(a,b)=>[...new Map([...a,...b].map(row=>[row.id,row])).values()];
 const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
@@ -68,4 +69,19 @@ test('mobile entry opens native support rather than generating a Tawk WebView',(
   const entry=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='HumanSupport').getText(ast);
   assert.match(entry,/<StaffChat key=\{session.uid\}/);assert.doesNotMatch(entry,/WebView|buildTawkChatHtml|loadTawkPatientIdentity/);
   assert.match(source,/notification.type === "human_chat"[\s\S]{0,150}openHumanSupport\(\)/);
+});
+
+test('mobile initials, first names and relative timestamps keep staff typing temporary and drafts private',async()=>{
+ const row=chat(undefined,'connected',[{id:'mine',sender:'visitor',name:'Fredilito Sambal',initials:'FS',avatar:'initials',text:'Synthetic message',time:new Date().toISOString()},{id:'staff',sender:'staff',name:'Alphastar Staff',avatar:'clinic',text:'Synthetic reply',time:new Date(Date.now()-61000).toISOString()}]);
+ Object.assign(row,{visitorName:'Fredilito Sambal',connectedName:'Alphastar Staff',connectedAvatar:'clinic',typing:{staff:{expiresAt:Date.now()+8000}}});
+ const {Component,timers,listeners,typing}=component({mergeStaffMessages:merge,staffMessageId:()=> 'd'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}));});
+ const texts=()=>tree.root.findAllByType('Text').map(text);
+ assert.ok(texts().includes('FS'));assert.ok(texts().includes('Fredilito'));assert.ok(!texts().includes('Fredilito Sambal'));assert.ok(texts().includes('Just now'));assert.ok(texts().includes('1 minute ago'));assert.ok(texts().includes('Alphastar Staff is typing…'));assert.ok(tree.root.findAllByType('Image').length>=1);
+ await Renderer.act(async()=>{const field=tree.root.findByType('TextInput');field.props.onChangeText('Private unsent draft');field.props.onChangeText('Private unsent draft again');});
+ assert.equal(typing.length,1);assert.equal(typing[0][2].isTyping,true);assert.doesNotMatch(JSON.stringify(typing),/Private unsent/);
+ await Renderer.act(async()=>listeners.change('background'));assert.equal(typing.at(-1)[2].isTyping,false);
+ row.typing={};await Renderer.act(async()=>timers[0]());assert.ok(!texts().includes('Alphastar Staff is typing…'));
+ await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText('Another draft'));
+ await Renderer.act(async()=>tree.unmount());assert.equal(typing.at(-1)[2].isTyping,false);assert.ok(typing.at(-1)[2].sequence>typing[0][2].sequence);
 });
