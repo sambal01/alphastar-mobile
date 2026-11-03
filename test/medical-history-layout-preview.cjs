@@ -23,8 +23,8 @@ const renderCard = evaluate(`const ${cardNode.getText(ast)}; renderHistoryCard`,
 const fonts = [['inter', '400Regular', 'Inter_400Regular'], ['inter', '600SemiBold', 'Inter_600SemiBold'], ['poppins', '600SemiBold', 'Poppins_600SemiBold']].map(([family, folder, name]) =>
   `@font-face{font-family:${name};src:url(data:font/ttf;base64,${fs.readFileSync(path.join(root, 'node_modules/@expo-google-fonts', family, folder, name + '.ttf')).toString('base64')})}`).join('');
 const rows = [
-  { id: 'pending', medicalRecordId: 'SMPE-SYNTHETIC-PENDING-VERY-LONG-REFERENCE-2026', status: 'Pending Review', submittedAt: '2026-10-29T04:07:00Z' },
-  { id: 'approved', medicalRecordId: 'SMPE-SYNTHETIC-COMPLETED', status: 'Approved', submittedAt: '2026-10-28T03:20:00Z', staffRemarks: 'Synthetic staff review note.' },
+  { id: 'pending', examinationType: 'smape', medicalRecordId: 'SMAPE-SYNTHETIC-PENDING-VERY-LONG-REFERENCE-2026', status: 'Pending Review', submittedAt: '2026-10-29T04:07:00Z' },
+  { id: 'approved', examinationType: 'mape', medicalRecordId: 'MAPE-SYNTHETIC-COMPLETED', status: 'Approved', submittedAt: '2026-10-28T03:20:00Z', staffRemarks: 'Synthetic staff review note.' },
 ];
 fs.mkdirSync(output, { recursive: true });
 let browser;
