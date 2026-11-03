@@ -37,7 +37,7 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Book an Appointment": "Mag-request ng Home Service", "Visit Clinic Website": "Buksan ang Website ng Clinic",
   "Back to About Alphastar": "Balik sa Tungkol sa Alphastar", "Go to Book Appointment": "Buksan ang Book Appointment",
   "Ask Agent Support": "Magtanong sa Support", "Back to About the App": "Balik sa Tungkol sa App",
-  "Go to Medical Records": "Buksan ang Medical Records", "Edit your SMPE": "I-edit ang SMPE",
+  "Go to Medical Records": "Buksan ang Medical Records", "Edit your latest form": "I-edit ang pinakabagong form",
   "Go to Queue": "Buksan ang Queue", "My Queue": "Queue Ko", "Ask About Parking": "Magtanong sa Paradahan",
   "Ask About Home Service": "Magtanong sa Home Service", "View Published License": "Tingnan ang Lisensya",
   "Ask About Licensing": "Magtanong sa Lisensya", "View Privacy Policy": "Basahin ang Privacy Policy",

@@ -29,10 +29,17 @@ assert.ok(end >= 0, 'APK ZIP directory missing');
 const count = bytes.readUInt16LE(end + 10);
 let offset = bytes.readUInt32LE(end + 16), bundle;
 const nativeModules = { notifications: false, securestore: false, print: false, sharing: false, crypto: false, clipboard: false };
+const templateHashes = Object.fromEntries(['SMAPE','MAPE'].map(name=>[name,hash(fs.readFileSync(path.join(root,'assets',name+'.jpg')))]));
+const packagedExaminationTemplates = {SMAPE:false,MAPE:false};
 for (let i = 0; i < count; i++) {
   assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
   const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
   const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
+  if (/\.jpe?g$/i.test(name)) {
+    const local=bytes.readUInt32LE(offset+42),method=bytes.readUInt16LE(offset+10),start=local+30+bytes.readUInt16LE(local+26)+bytes.readUInt16LE(local+28);
+    const packed=bytes.subarray(start,start+bytes.readUInt32LE(offset+20)),data=method===8?zlib.inflateRawSync(packed):packed;
+    for(const [label,digest] of Object.entries(templateHashes)) packagedExaminationTemplates[label] ||= hash(data)===digest;
+  }
   if (name === 'assets/index.android.bundle') {
     const method = bytes.readUInt16LE(offset + 10), size = bytes.readUInt32LE(offset + 20), fullSize = bytes.readUInt32LE(offset + 24), local = bytes.readUInt32LE(offset + 42);
     assert.equal(bytes.readUInt32LE(local), 0x04034b50);
@@ -53,6 +60,7 @@ for (let i = 0; i < count; i++) {
 }
 assert.ok(bundle, 'JavaScript bundle missing');
 for (const [module, included] of Object.entries(nativeModules)) assert.ok(included, 'Native module missing from APK: ' + module);
+for(const [label,included] of Object.entries(packagedExaminationTemplates)) assert.ok(included,'New examination template missing from APK: '+label);
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
 for (const text of ['Choose a date', 'Home-service time', 'Request reschedule', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
@@ -76,7 +84,7 @@ for (const text of ['Alphastar Support (System Message)', 'Alphastar Help Bot', 
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];
-for (const relative of Object.keys(snapshot.files).filter(name => name === 'index.ts' || /^src\/.*\.tsx?$/.test(name))) {
+for (const relative of Object.keys(snapshot.files).filter(name => name === 'index.ts' || /^(?:src|schemas)\/.*\.(?:tsx?|js)$/.test(name))) {
   const matches = map.sources.map((name, index) => ({ name: name.replace(/\\/g, '/'), index })).filter(row => !row.name.includes('/node_modules/') && row.name.endsWith('/' + relative));
   if (!matches.length) { unusedSources.push(relative); continue; }
   assert.equal(matches.length, 1, 'Duplicate source: ' + relative);
@@ -87,6 +95,7 @@ for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
 for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
+for(const required of ['schemas/examination-forms.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
   if (!fs.existsSync(destination)) {
@@ -102,7 +111,7 @@ const checksum = `${sha256}  ${filename}\n`, sidecar = namedApk + '.sha256';
 if (fs.existsSync(sidecar)) assert.equal(fs.readFileSync(sidecar, 'utf8'), checksum);
 else fs.writeFileSync(sidecar, checksum, { flag: 'wx' });
 const report = { version, build, package: 'com.alphastar.mobile', filename, apk: namedApk, bytes: bytes.length, sha256, certificateSha256,
-  signatureVerified: true, certificateMatchesPrevious: true, manifestVerified: true, packagedBundleMatchesGeneratedBundle: true, nativeModules,
+  signatureVerified: true, certificateMatchesPrevious: true, manifestVerified: true, packagedBundleMatchesGeneratedBundle: true, nativeModules, packagedExaminationTemplates,
   sourceManifestFilesUnchanged: Object.keys(snapshot.files).length, includedSources, unusedSources,
   removedRescheduleIntroAbsent: true, developmentSigned: true, installedOnPhone: false, backendDeployed: false,
   previousApksPreserved: Object.keys(snapshot.previous).filter(name => name.endsWith('.apk')).length };

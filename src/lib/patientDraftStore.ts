@@ -8,7 +8,7 @@ type Storage = {
 };
 const PREFIX = "alphastar.patient-draft.v1.";
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-export type PatientDraftName = "booking" | "profile" | "smpe" | "navigation" | `reschedule.${string}`;
+export type PatientDraftName = "booking" | "profile" | "smpe" | "mape" | "navigation" | `reschedule.${string}`;
 
 export function createPatientDraftStore(storage: Storage, now = Date.now) {
   const memory = new Map<string, unknown>();

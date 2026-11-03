@@ -3489,6 +3489,8 @@ async function patientActorFromRequest(req) {
 }
 
 function patientMedicalRecordPayload(body = {}) {
+  const { validateExaminationType, personalFields: fieldsForType } = require("./examination-types");
+  const examinationType = validateExaminationType(body?.examinationType);
   const source = body && typeof body === "object" ? body : {};
   const personal = source.personalBackground && typeof source.personalBackground === "object"
     ? source.personalBackground
@@ -3502,7 +3504,7 @@ function patientMedicalRecordPayload(body = {}) {
   const details = source.medicalHistoryDetails && typeof source.medicalHistoryDetails === "object"
     ? source.medicalHistoryDetails
     : {};
-  const personalFields = ["lastName", "firstName", "middleName", "sex", "age", "dateOfBirth", "placeOfBirth", "civilStatus", "religion", "school", "emailAddress", "contactNumber", "guardianName", "relationship", "guardianContactNumber"];
+  const personalFields = fieldsForType(examinationType);
   const historyFields = ["frequentSevereHeadache", "dizzinessFaintingSpell", "eyeVisionTrouble", "noseEarThroatProblem", "allergySkinDisease", "tuberculosis", "asthmaLungDisease", "heartDiseaseHeartAttack", "highLowBloodPressure", "stomachLiverIntestinalDisease", "kidneyBladderDisease", "hernia", "diabetesMellitus", "otherEndocrineDisease", "typhoidParatyphoidFever", "hepatitisInfectiousDisease", "sexuallyTransmittedDisease", "cancerTumor", "neurologicDisorders", "mentalDisorderDepressionAnxiety", "arthritisRheumatismFracture", "previousInjuries", "previousOperations", "previousHospitalization", "delayedMenstruation", "otherMedicalCondition"];
   const physicalFields = ["height", "weight", "bloodPressure", "pulseRate", "respiratoryRate", "temperature", "remarks"];
   const cleanedPersonal = Object.fromEntries(personalFields.map((field) => [field, sanitizePlainText(personal[field] || "", 300)]));
@@ -3513,6 +3515,7 @@ function patientMedicalRecordPayload(body = {}) {
   const cleanedPhysical = Object.fromEntries(physicalFields.map((field) => [field, sanitizePlainText(physical[field] || "", 120)]));
   const cleanedDetails = Object.fromEntries(historyFields.map((field) => [field, sanitizePlainText(details[field] || "", 500)]));
   return {
+    examinationType,
     medicalHistory: cleanedHistory,
     medicalHistoryDetails: cleanedDetails,
     personalBackground: cleanedPersonal,
@@ -3578,6 +3581,7 @@ app.get("/api/ready", (_req, res) => {
     ok: ready,
     booking: ready,
     queue: ready,
+    medicalRecordTypes: ["smape", "mape"],
     service: "alphastar-mobile-backend",
   });
 });
@@ -4861,7 +4865,7 @@ app.post("/api/patient/medical-records", async (req, res) => {
     const payload = patientMedicalRecordPayload(body);
     const ids = {
       recordKey: requestedRecordId || id("record"), editing: Boolean(requestedRecordId),
-      medicalRecordId: "SMPE-" + Date.now().toString(36).toUpperCase() + "-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+      medicalRecordId: payload.examinationType.toUpperCase() + "-" + Date.now().toString(36).toUpperCase() + "-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
     };
     const { record, notification, staffNotification, audit, updated } = await mutateSmpe(database, root =>
       submitSmpe(root, payload, actor, ids, Date.parse(submittedAt)));

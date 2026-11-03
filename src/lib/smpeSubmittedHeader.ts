@@ -1,4 +1,4 @@
-// Reserve the badge's own column so it never drops below the SMPE title.
+// Reserve the badge's own column so it never drops below the SMAPE title.
 export function submittedSmpeHeaderLayout(headerWidth: number) {
   const width = Number.isFinite(headerWidth) && headerWidth > 0 ? headerWidth : 310;
   const compact = width < 290;

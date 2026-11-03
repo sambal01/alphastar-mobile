@@ -668,7 +668,7 @@ test('SMPE status only reports the known submitted-form presence and opens histo
   for (const hasSubmittedSmpe of [true, false]) {
     const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english' }, { hasSubmittedSmpe });
     chat.send('Is my medical record approved?'); chat.runReplies();
-    assert.match(chat.messages().at(-1).text, hasSubmittedSmpe ? /submitted SMPE form is present/ : /No submitted SMPE form is currently loaded/);
+    assert.match(chat.messages().at(-1).text, hasSubmittedSmpe ? /submitted SMAPE or MAPE form is present/ : /No submitted SMAPE or MAPE form is currently loaded/);
     assert.doesNotMatch(chat.messages().at(-1).text, /your form is approved|you are cleared/i);
     assert.deepEqual(chat.openedAppPages, []);
     chat.action({ id: 'open-medical-history', kind: 'quick', label: 'Open Medical History' });
@@ -1040,7 +1040,7 @@ test('negative feedback explains the current answer without touching the draft',
   assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1, 'Rapid repeat taps queue only one simpler explanation');
   chat.runReplies(1500);
   const simple = chat.messages().at(-1);
-  assert.match(simple.text, /^For your SMPE form:/);
+  assert.match(simple.text, /^For your SMAPE \/ MAPE form:/);
   assert.doesNotMatch(simple.text, /Open Book Appointment/);
   assert.equal(simple.feedbackEligible, false, 'The follow-up does not start a feedback loop');
   const saved = chat.snapshot();

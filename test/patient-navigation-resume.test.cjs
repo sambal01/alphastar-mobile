@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
+const { examinationDraftName } = require('./helpers/examinations.cjs');
 const { act, create } = require('react-test-renderer');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const compile = code => ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
@@ -39,7 +40,7 @@ function fixture(saved = {}, options = {}) {
   if (!options.drafts) drafts.save(patient.uid, 'navigation', patientNavigation(saved));
   const ctx = {
     Date: { now: () => now }, Platform: { OS: 'android' }, Keyboard: { dismiss() {} }, console: { warn() {} },
-    patientNavigation, shouldRequirePinOnResume, pinNeedsLock, patientDrafts: drafts,
+    patientNavigation, examinationDraftName, shouldRequirePinOnResume, pinNeedsLock, patientDrafts: drafts,
     patientNavigationRef: { current: patientNavigation(saved) }, restoredPatientUidRef: { current: null },
     sessionRef: { current: null }, pinGateRef: { current: null }, logoutPendingRef: { current: false },
     appStateRef: { current: 'active' }, googlePickerOpenRef: { current: false },
@@ -55,6 +56,7 @@ function fixture(saved = {}, options = {}) {
     setPinGate(value) { state.gate = value; }, setScreen(value) { state.screen = value; events.push(['screen', value]); },
     setSession(value) { state.session = value; }, setShowIntro(value) { state.intro = value; },
     setData(value) { state.data = value; }, setLastSyncedAt() {}, setSyncMessage() {}, setSyncStatus() {},
+    setRecordsExaminationType(value) { state.examinationType = value; },
     setRecordsResumeStep(value) { state.smpeStep = value; }, setBookingResumeStep(value) { state.bookingStep = value; },
     setProfileDetailsOpen(value) { state.profileDetailsOpen = value; }, setRecordsFormOpen(value) { state.recordsFormOpen = value; },
     setRecordsSavedFormOpen(value) { state.recordsSavedFormOpen = value; }, setScheduleHistoryOpen(value) { state.scheduleHistoryOpen = value; },

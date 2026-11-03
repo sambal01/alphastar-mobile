@@ -286,6 +286,7 @@ export type QueueEntry = {
 };
 
 export type MedicalRecord = {
+  examinationType?: "smape" | "mape" | "smpe";
   clinicianName?: string;
   id: string;
   medicalHistory?: Record<string, "yes" | "no">;
@@ -305,6 +306,9 @@ export type MedicalRecord = {
 };
 
 export type PatientMedicalRecordPersonalBackground = {
+  companyOccupation?: string;
+  emergencyContactName?: string;
+  emergencyContactNumber?: string;
   age: string;
   civilStatus: string;
   contactNumber: string;
@@ -333,6 +337,7 @@ export type PatientMedicalRecordPhysicalAssessment = {
 };
 
 export type PatientMedicalRecordInput = {
+  examinationType?: "smape" | "mape";
   medicalHistory: Record<string, "yes" | "no">;
   medicalHistoryDetails: Record<string, string>;
   personalBackground: PatientMedicalRecordPersonalBackground;
@@ -801,12 +806,21 @@ export async function submitPatientMedicalRecord(
   session: Session,
   input: PatientMedicalRecordInput,
 ): Promise<MedicalRecord> {
+  if (input.examinationType === "mape") {
+    const ready = await bookingRequest<{ medicalRecordTypes?: string[] }>(session, "/ready");
+    if (!Array.isArray(ready.medicalRecordTypes) || !ready.medicalRecordTypes.includes("mape")) {
+      throw new Error("The clinic backend needs an update for MAPE. Your draft has not been submitted.");
+    }
+  }
   const result = await authenticatedApiRequest<{ ok?: boolean; record?: MedicalRecord }>(
     "/patient/medical-records",
     session,
     input,
   );
   if (!result.record) throw new Error("The medical record could not be saved. Please try again.");
+  if ((result.record.examinationType === "mape" ? "mape" : "smape") !== (input.examinationType || "smape")) {
+    throw new Error("The server returned a different examination type. Keep your draft and contact the clinic before submitting again.");
+  }
   return result.record;
 }
 

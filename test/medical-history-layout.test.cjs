@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
+const examinations = require('./helpers/examinations.cjs');
 const { act, create } = require('react-test-renderer');
 const { cardSurface, colors, headerDividerShadow } = require('./helpers/theme-layout.cjs');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,6 +52,7 @@ async function fixture(records = [], options = {}) {
   const historyBackRequestRef = { current: null };
   let draftState, replaceRecords;
   const context = {
+    ...examinations,
     React, Fragment: React.Fragment, useState: React.useState, useMemo: React.useMemo,
     useEffect: React.useEffect, useRef: React.useRef, styles: styles(options.width || 360),
     usePatientDraft: (_, __, initial) => {
@@ -58,7 +60,7 @@ async function fixture(records = [], options = {}) {
       draftState = draft;
       return [draft, setDraft, next => setDraft(next || initial()), true];
     },
-    useKeyboardFormScroll: () => ({}), useSafeAreaInsets: () => ({ top: 0 }),
+    useKeyboardFormScroll: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: options.width || 360, fontScale: options.fontScale || 1 }), submittedSmpeHeaderLayout,
     Keyboard: { addListener: () => ({ remove() {} }), dismiss() {} },
     Platform: { OS: 'android' },
@@ -72,9 +74,18 @@ async function fixture(records = [], options = {}) {
     launchSmpePrintPreview: async data => { calls.push('print'); prints.push(data); await options.launchPrint?.(data); }, Alert: { alert: (...values) => alerts.push(values) },
     fetch: () => { throw new Error('The cellular connection is unavailable'); },
     StyleSheet: { absoluteFill: { position: 'absolute', inset: 0 } },
-    require: path => { assert.equal(path, '../assets/SMPE.jpg'); return 'bundled-smpe-template'; },
+    require: path => { assert.ok(['../assets/SMAPE.jpg','../assets/MAPE.jpg'].includes(path)); return 'bundled-medical-template'; },
   };
-  for (const name of ['ScrollView', 'View', 'Text', 'TextInput', 'AppIcon', 'Image', 'Pressable', 'PrimaryButton', 'SmpeFormPreview', 'KeyboardAvoidingView', 'FloatingPatientInput', 'Modal', 'ActivityIndicator']) context[name] = name;
+  for (const name of ['ScrollView', 'View', 'Text', 'TextInput', 'AppIcon', 'Image', 'Pressable', 'PrimaryButton', 'SmpeFormPreview', 'KeyboardAvoidingView', 'FloatingPatientInput', 'Modal', 'ActivityIndicator', 'DateOfBirthPicker', 'ChoiceField']) context[name] = name;
+  if (!options.realPreview) {
+    context.examinationPersonalFields = () => context.personalBackgroundFields;
+    context.examinationContactFields = context.guardianPersonalFieldKeys;
+  }
+  context.ExaminationFormPreview = examinations.preview({
+    ScrollView:'ScrollView',View:'View',Text:'Text',Image:'Image',
+    StyleSheet:{create:rules=>rules,absoluteFill:{position:'absolute',inset:0}},
+    useWindowDimensions:context.useWindowDimensions,
+  });
   if (options.realPreview) {
     context.getSmpeRemarks = evaluate(`${functionCode('getSmpeRemarks')}; getSmpeRemarks`, context);
     context.SmpeFormPreview = evaluate(`${functionCode('SmpeFormPreview')}; SmpeFormPreview`, context);
@@ -90,10 +101,10 @@ async function fixture(records = [], options = {}) {
     }, []);
     const onStepChange = React.useCallback(step => calls.push(['step', step]), []);
     return React.createElement(Records, {
-      patientUid: options.patientUid || 'fixture', busy: false, formOpen: options.formOpen ?? true, openLatestRecordForEdit: false,
+      patientUid: options.patientUid || 'fixture', formType: options.formType || 'smape', onChooseForm: value => calls.push(['choose',value]), busy: false, formOpen: options.formOpen ?? true, openLatestRecordForEdit: false,
       onFormOpenChange: value => { if (options.trackForm) calls.push(['form', value]); },
       onSavedRecordOpenChange() {}, onOpenNotifications() {}, onOpenPrivacyPolicy() {},
-      onOpenMedicalRecords: () => calls.push('records'), onSubmit() {}, profile: null,
+      onOpenMedicalRecords: () => calls.push('records'), onSubmit: options.onSubmit || (() => {}), profile: null,
       statusOnly: options.statusOnly ?? true, statusRecordId, records: recordRows,
       initialStep: options.initialStep, onStepChange: options.trackSteps ? onStepChange : undefined,
       historyBackRequestRef, onHistoryRecordChange,
@@ -102,8 +113,8 @@ async function fixture(records = [], options = {}) {
   let tree;
   await act(() => { tree = create(React.createElement(RecordsHost)); });
   return { tree, calls, prints, alerts, draft: () => draftState, text: () => JSON.stringify(tree.toJSON()),
-    viewButton(recordId) { return tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel?.startsWith('View SMPE Record') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))); },
-    actionButton(recordId) { return tree.root.findAllByType('Pressable').find(node => /^Print your SMPE record/.test(node.props.accessibilityLabel || '') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))) || this.viewButton(recordId); },
+    viewButton(recordId) { return tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel?.startsWith('View SMAPE Record') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))); },
+    actionButton(recordId) { return tree.root.findAllByType('Pressable').find(node => /^Print your SMAPE record/.test(node.props.accessibilityLabel || '') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))) || this.viewButton(recordId); },
     async updateRecords(next) { await act(() => replaceRecords(next)); },
     async search(value) { await act(() => tree.root.findByType('TextInput').props.onChangeText(value)); },
     async backToHistory() {
@@ -114,7 +125,7 @@ async function fixture(records = [], options = {}) {
     async close() { await act(() => tree.unmount()); },
   };
 }
-test('empty Medical History uses the history illustration and Submitted forms (0), with no Alphastar/SMPE heading', async () => {
+test('empty Medical History uses the history illustration and Submitted forms (0), with no Alphastar/SMAPE heading', async () => {
   const f = await fixture();
   assert.doesNotMatch(f.text(), /Student Medical|Physical Examination|Alphastar Clinic logo/);
   assert.match(f.text(), /No records submitted yet/);
@@ -135,7 +146,7 @@ test('empty Medical History uses the history illustration and Submitted forms (0
   const scrollChildren = f.tree.root.findByType('ScrollView').children;
   assert.equal(scrollChildren[1], sectionTitle);
   assert.equal(scrollChildren[2], card);
-  assert.equal(card.findAllByType('View').length, 1, 'No logo tile, SMPE heading row, or internal divider remains');
+  assert.equal(card.findAllByType('View').length, 1, 'No logo tile, SMAPE heading row, or internal divider remains');
   const link = card.findAllByType('Text').find(node => node.props.accessibilityLabel === 'Go to Medical Records');
   assert.ok(link); assert.equal(link.props.accessibilityRole, 'link'); assert.equal(link.props.children, 'get started.');
   assert.equal(link.props.style.color, colors.accent); assert.equal(link.props.style.textDecorationLine, 'underline');
@@ -235,7 +246,7 @@ test('Medical History uses non-clickable white/teal cards, stacked status and in
   }
 });
 
-test('completed SMPE shows separate View and Print actions; search cards are not clickable either', async () => {
+test('completed SMAPE shows separate View and Print actions; search cards are not clickable either', async () => {
   const record = { id: 'saved', medicalRecordId: 'SMPE-COMPLETE', patientSubmitted: true, recordType: 'patient_medical_record',
     status: 'Approved', submittedAt: '2026-10-08', personalBackground: { firstName: 'Fictional' } };
   const f = await fixture([record]);
@@ -257,13 +268,13 @@ test('submitted forms are newest first without a sort control and each View butt
   const records = [
     { id: 'older', medicalRecordId: 'SMPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status: 'Approved', personalBackground: { firstName: 'Older' } },
     { id: 'newer', medicalRecordId: 'SMPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review', personalBackground: { firstName: 'Newer' } },
-    { id: 'clinic', medicalRecordId: 'NON-SMPE', recordType: 'clinic_note', recordedAt: '2026-10-09' },
+    { id: 'clinic', medicalRecordId: 'NON-SMAPE', recordType: 'clinic_note', recordedAt: '2026-10-09' },
   ];
   const before = JSON.stringify(records), f = await fixture(records);
   const title = f.tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'header');
   assert.equal(title.props.children.join(''), 'Submitted Forms (2)');
-  const buttons = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel?.startsWith('View SMPE Record'));
-  assert.deepEqual(buttons.map(node => node.props.accessibilityLabel), ['View SMPE Record SMPE-NEWER', 'View SMPE Record SMPE-OLDER']);
+  const buttons = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel?.startsWith('View SMAPE Record'));
+  assert.deepEqual(buttons.map(node => node.props.accessibilityLabel), ['View SMAPE Record SMPE-NEWER', 'View SMAPE Record SMPE-OLDER']);
   await act(() => buttons[1].props.onPress());
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Older');
   await f.backToHistory();
@@ -280,7 +291,7 @@ test('submitted forms are newest first without a sort control and each View butt
   await f.close();
 });
 
-test('notification-selected SMPE and all review status colors remain accurate in the new cards', async () => {
+test('notification-selected SMAPE and all review status colors remain accurate in the new cards', async () => {
   for (const [status, color] of [['Approved', '#187245'], ['Rejected', '#b42318'], ['Needs Correction', '#995c00']]) {
     const f = await fixture([
       { id: 'older', medicalRecordId: 'SMPE-SELECTED', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status, staffRemarks: 'Fictional clinic feedback' },
@@ -302,7 +313,7 @@ test('a missing selected record never falls back to another patient submission, 
   assert.doesNotMatch(f.text(), /Fictional available record|Patient Information/);
   assert.equal(f.tree.root.findAllByType('Image').length, 0);
   assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
-  assert.equal(f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel === 'Print SMPE record').length, 0);
+  assert.equal(f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel === 'Print SMAPE record').length, 0);
   await f.backToHistory();
   assert.ok(f.viewButton('SMPE-AVAILABLE'));
   assert.equal(f.tree.root.findByType('TextInput').props.value, '');
@@ -321,12 +332,12 @@ test('repeated View taps open the selected record immediately even if networking
   assert.equal(f.tree.root.findAllByType('SmpeFormPreview').length, 1);
   assert.deepEqual(f.calls, [['step', 0], ['step', 6]]);
   assert.equal(f.tree.root.findAllByType('ActivityIndicator').length, 0);
-  assert.doesNotMatch(f.text(), /Opening SMPE Record/);
+  assert.doesNotMatch(f.text(), /Opening SMAPE Record/);
   await f.backToHistory(); assert.ok(f.viewButton('SMPE-NEWER'));
   await f.close();
 });
 
-test('the native SMPE viewer shows a centered transparent logo above clean saved text without the broken form image, search or extra back button', async () => {
+test('the native SMAPE viewer shows a centered transparent logo above clean saved text without the broken form image, search or extra back button', async () => {
   const record = { id: 'cellular', medicalRecordId: 'SMPE-CELLULAR', patientSubmitted: true,
     recordType: 'patient_medical_record', status: 'Approved',
     personalBackground: { firstName: 'Fictional patient', lastName: 'Sample', dateOfBirth: '2008-10-08', guardianName: 'Fictional guardian' },
@@ -355,11 +366,11 @@ test('the native SMPE viewer shows a centered transparent logo above clean saved
   assert.match(f.text(), /2008-10-08/); assert.match(f.text(), /165/); assert.match(f.text(), /110\/70/);
   assert.match(f.text(), /Fictional headache detail/); assert.match(f.text(), /Fictional clinic note/);
   assert.doesNotMatch(f.text(), /Unsubmitted draft/);
-  assert.doesNotMatch(f.text(), /Submitted SMPE information|Back to Medical History|Original Alphastar SMPE form/);
+  assert.doesNotMatch(f.text(), /Submitted SMAPE information|Back to Medical History|Original Alphastar SMAPE form/);
   assert.equal(f.prints.length, 0); assert.deepEqual(f.alerts, []);
   assert.equal(f.tree.root.findAllByType('TextInput').length, 0, 'Viewing has no search bar or editable medical fields');
   assert.equal(JSON.stringify(record), before);
-  assert.equal(JSON.stringify(f.draft()), draftBefore, 'Viewing leaves the unfinished SMPE draft untouched');
+  assert.equal(JSON.stringify(f.draft()), draftBefore, 'Viewing leaves the unfinished SMAPE draft untouched');
   await f.backToHistory(); assert.ok(f.viewButton());
   assert.equal(JSON.stringify(f.draft()), draftBefore); await f.close();
 });
@@ -378,14 +389,14 @@ test('approved card printing uses only that saved record, guards duplicate taps 
   let pendingPrint;
   await act(() => { pendingPrint = press(); press(); });
   assert.equal(f.prints.length, 1); assert.equal(printButton().props.disabled, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(f.prints[0])), { personalBackground: older.personalBackground, medicalHistory: older.medicalHistory,
+  assert.deepEqual(JSON.parse(JSON.stringify(f.prints[0])), { examinationType:'smape', personalBackground: older.personalBackground, medicalHistory: older.medicalHistory,
     medicalHistoryDetails: older.medicalHistoryDetails, physicalAssessment: older.physicalAssessment });
   await act(async () => { rejectPrint(new Error('Print services unavailable')); await pendingPrint; });
   assert.deepEqual(f.alerts, [['Unable to open print preview', 'Print services unavailable']]);
   assert.equal(printButton().props.disabled, false);
   await act(() => f.viewButton('SMPE-OLDER').props.onPress());
   assert.match(f.text(), /Older fictional patient/);
-  assert.doesNotMatch(f.text(), /Print SMPE record|Print your SMPE record/);
+  assert.doesNotMatch(f.text(), /Print SMAPE record|Print your SMAPE record/);
   await f.backToHistory(); await act(() => f.viewButton('SMPE-NEWER').props.onPress());
   assert.match(f.text(), /Newer fictional patient/); assert.equal(f.prints.length, 1);
   await f.close();
@@ -395,7 +406,7 @@ test('only approved records print; other statuses view, and card taps never star
   for (const status of [undefined, 'Pending Review', 'Needs Correction', 'Rejected', 'Approved']) {
     const record = { id: 'saved', medicalRecordId: 'SMPE-STATUS', patientSubmitted: true, recordType: 'patient_medical_record', status, personalBackground: { firstName: 'Fictional status patient' } };
     const f = await fixture([record], { realPreview: true });
-    assert.match(f.actionButton().props.accessibilityLabel, status === 'Approved' ? /^Print your SMPE record/ : /^View SMPE Record/);
+    assert.match(f.actionButton().props.accessibilityLabel, status === 'Approved' ? /^Print your SMAPE record/ : /^View SMAPE Record/);
     if (status === 'Approved') {
       await act(async () => f.actionButton().props.onPress());
       assert.equal(f.prints.length, 1); assert.equal(f.historyBackRequestRef.current, null, 'Printing does not navigate into the viewer');
@@ -406,7 +417,7 @@ test('only approved records print; other statuses view, and card taps never star
     await act(() => f.viewButton().props.onPress());
     assert.equal(f.prints.length, prints, 'Only the View button opens the record; it never prints');
     assert.match(f.text(), /Fictional status patient/);
-    assert.doesNotMatch(f.text(), /Print SMPE record|Print your SMPE record|Opening print preview/);
+    assert.doesNotMatch(f.text(), /Print SMAPE record|Print your SMAPE record|Opening print preview/);
     assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
     await f.close();
   }
@@ -415,14 +426,14 @@ test('only approved records print; other statuses view, and card taps never star
 test('realtime staff approval changes the action without losing the patient draft or printing stale measurements', async () => {
   const pending = { id: 'live', medicalRecordId: 'SMPE-LIVE', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Pending Review', physicalAssessment: { height: '150' } };
   const f = await fixture([pending], { draft: { physical: { height: '999' } } });
-  assert.match(f.actionButton().props.accessibilityLabel, /^View SMPE Record/);
+  assert.match(f.actionButton().props.accessibilityLabel, /^View SMAPE Record/);
   const approved = { ...pending, status: 'Approved', physicalAssessment: { height: '160' } };
   await f.updateRecords([approved]); assert.match(f.actionButton().props.accessibilityLabel, /^Print your/);
   const previousPrintHandler = f.actionButton().props.onPress;
   await act(async () => previousPrintHandler());
   assert.equal(f.prints[0].physicalAssessment.height, '160'); assert.equal(f.draft().physical.height, '999');
   await f.updateRecords([{ ...approved, status: 'Needs Correction' }]);
-  assert.match(f.actionButton().props.accessibilityLabel, /^View SMPE Record/);
+  assert.match(f.actionButton().props.accessibilityLabel, /^View SMAPE Record/);
   await act(async () => previousPrintHandler());
   assert.equal(f.prints.length, 1, 'Even an old callback cannot print a version that is no longer approved');
   await f.close();
@@ -476,7 +487,7 @@ function recordsHeader(history = false, width = 360, options = {}) {
   const header = find(node => ts.isJsxElement(node) && node.openingElement.attributes.getText(ast).includes('styles.bookAppointmentHeader'));
   return evaluate(`(${header.getText(ast)})`, {
     React, View: 'View', Text: 'Text', Pressable: 'Pressable', AppIcon: 'AppIcon', styles: styles(width),
-    screen: 'records', recordsFormOpen: options.formOpen ?? false, recordsSavedFormOpen: options.savedFormOpen ?? false,
+    screen: 'records', recordsExaminationType:'smape', recordsFormOpen: options.formOpen ?? false, recordsSavedFormOpen: options.savedFormOpen ?? false,
     medicalHistoryReturnScreen: history ? 'profile' : null,
     medicalHistoryDetailOpen: Boolean(history && options.detailOpen),
     assistantMedicalRecordReturnRef: { current: null }, session: { uid: 'fixture' },
@@ -486,7 +497,7 @@ function recordsHeader(history = false, width = 360, options = {}) {
   });
 }
 
-test('both Fill up and Save/edit SMPE have a fixed Security Settings divider without moving their title or back button', () => {
+test('both Fill up and Save/edit SMAPE have a fixed Security Settings divider without moving their title or back button', () => {
   const securityAst = ts.createSourceFile('SecuritySettings.tsx', fs.readFileSync('src/components/SecuritySettings.tsx', 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   function securityHeaderStyle(node) {
     if (ts.isPropertyAssignment(node) && node.name.getText(securityAst) === 'header') return node.initializer.getText(securityAst);
@@ -504,7 +515,7 @@ test('both Fill up and Save/edit SMPE have a fixed Security Settings divider wit
     assert.equal(headerStyle.backgroundColor, '#c9f7e9'); assert.equal(headerStyle.flexShrink, 0);
     assert.equal(headerStyle.minHeight, 54); assert.equal(headerStyle.paddingTop, 2);
     assert.equal(headerStyle.paddingHorizontal, styles(width).notificationHeader.paddingHorizontal);
-    assert.equal(title.props.children, savedFormOpen ? 'Save/edit your SMPE form' : 'Fill up your SMPE Form');
+    assert.equal(title.props.children, savedFormOpen ? 'Save/edit your SMAPE form' : 'Fill up your SMAPE Form');
     assert.equal(titleStyle.fontSize, 20); assert.equal(titleStyle.lineHeight, 28);
     assert.equal(titleStyle.flex, 1); assert.equal(titleStyle.minWidth, 0);
     assert.equal(title.props.numberOfLines, 1); assert.equal(title.props.adjustsFontSizeToFit, true);
@@ -565,12 +576,12 @@ test('Medical History keeps its back button and moves the divider below a compac
   assert.doesNotMatch(source, /View your submitted medical forms\.|medicalHistoryHeaderSubtitle/);
 });
 
-test('the fixed detail header says Your SMPE Record and its arrow returns to Medical History', () => {
+test('the fixed detail header says Your SMAPE Record and its arrow returns to Medical History', () => {
   for (const width of [320, 360, 390, 768]) {
     const calls = [], header = recordsHeader(true, width, { detailOpen: true, calls });
     const [back, titleCopy] = React.Children.toArray(header.props.children);
     const [title] = React.Children.toArray(titleCopy.props.children);
-    assert.equal(title.props.children, 'Your SMPE Record');
+    assert.equal(title.props.children, 'Your medical record');
     assert.equal(title.props.numberOfLines, 1); assert.equal(title.props.adjustsFontSizeToFit, true);
     assert.equal(back.props.accessibilityLabel, 'Back to Medical History');
     assert.equal(back.props.children.props.name, 'chevron-left');
@@ -631,7 +642,7 @@ test('saved detail rows use stacked left-aligned labels and wrapping values with
     }
     assert.match(f.text(), /Patient Information|Guardian Information|Medical History|Vital Sign/);
     assert.match(f.text(), /fictional.long.patient@example.invalid|Fictional clinic remarks/);
-    assert.doesNotMatch(f.text(), /Submitted SMPE information|Back to Medical History/);
+    assert.doesNotMatch(f.text(), /Submitted SMAPE information|Back to Medical History/);
     await f.backToHistory();
     assert.equal(f.historyBackRequestRef.current, null);
     assert.equal(f.tree.root.findByType('TextInput').props.value, '');
@@ -642,55 +653,34 @@ test('saved detail rows use stacked left-aligned labels and wrapping values with
   }
 });
 
-test('mobile SMPE preview uses the desktop III. VITAL SIGN mask and preserves all six measurement cells', async () => {
-  const data = { personalBackground: { firstName: 'Fictional Patient' }, medicalHistory: {}, medicalHistoryDetails: {},
-    physicalAssessment: { height: '165', weight: '60', bloodPressure: '120/80', pulseRate: '72', respiratoryRate: '18', temperature: '36.5' } };
-  const before = JSON.stringify(data);
-  for (const width of [320, 390, 768]) {
-    const context = { React, useState: React.useState, useWindowDimensions: () => ({ width, fontScale: 2 }),
-      View: 'View', Text: 'Text', Image: 'Image', ScrollView: 'ScrollView', styles: styles(width),
-      medicalHistoryQuestions: smpeQuestions, StyleSheet: { absoluteFill: { position: 'absolute', inset: 0 } },
-      require: asset => { assert.equal(asset, '../assets/SMPE.jpg'); return 'smpe-template'; } };
-    context.getSmpeRemarks = evaluate(`${functionCode('getSmpeRemarks')}; getSmpeRemarks`, context);
-    const Preview = evaluate(`${functionCode('SmpeFormPreview')}; SmpeFormPreview`, context);
-    let tree;
-    await act(() => { tree = create(React.createElement(Preview, data)); });
-    const heading = tree.root.findAllByType('Text').find(node => node.props.children === 'III. VITAL SIGN');
-    assert.ok(heading, 'Section III has only the concise heading');
-    const style = flattenStyle(heading.props.style), previewWidth = width - 32;
-    assert.equal(style.left, '2%'); assert.equal(style.top, '89%');
-    assert.equal(style.width, '57.43%'); assert.equal(style.height, '2.9%');
-    assert.equal(style.backgroundColor, '#ffffff'); assert.equal(style.color, '#087f3c');
-    assert.equal(style.fontWeight, '700'); assert.equal(style.fontSize, previewWidth * 0.0205);
-    assert.equal(style.paddingLeft, previewWidth * 0.0143);
-    assert.equal(heading.props.accessibilityRole, 'header'); assert.equal(heading.props.allowFontScaling, false);
-    const values = tree.root.findAllByType('Text').filter(node => Object.values(data.physicalAssessment).includes(node.props.children));
-    assert.equal(values.length, 6);
-    for (const value of values) assert.ok(parseFloat(flattenStyle(value.props.style).top) > 91.9, 'Measurements remain below the title and labels');
-    await act(() => tree.update(React.createElement(Preview, { ...data, showForm: false })));
-    assert.equal(tree.root.findAllByType('Image').length, 0, 'Saved text-only viewing remains unchanged');
-    assert.equal(tree.root.findAllByType('Text').length, 0);
-    await act(() => tree.unmount());
+test('SMAPE and MAPE previews use their unmodified templates and six aligned vital cells', async () => {
+  const data={personalBackground:{firstName:'Fictional Patient'},medicalHistory:{},medicalHistoryDetails:{},physicalAssessment:{height:'165',weight:'60',bloodPressure:'120/80',pulseRate:'72',respiratoryRate:'18',temperature:'36.5'}};
+  const before=JSON.stringify(data);
+  for(const type of ['smape','mape'])for(const width of [320,390,768]){
+    const Preview=examinations.preview({View:'View',Text:'Text',Image:'Image',ScrollView:'ScrollView',StyleSheet:{create:v=>v,absoluteFill:{position:'absolute',inset:0}},useWindowDimensions:()=>({width})});
+    let tree;await act(()=>{tree=create(React.createElement(Preview,{...data,examinationType:type,questions:smpeQuestions}));});
+    const image=tree.root.findByType('Image');assert.ok(image.props.source.uri.endsWith(type.toUpperCase()+'.jpg'));assert.equal(image.props.resizeMode,'contain');
+    assert.equal(tree.root.findByType('View').props.style.aspectRatio,765/1024);
+    assert.equal(tree.root.findAllByType('Text').filter(node=>node.props.children==='III. VITAL SIGN').length,0,'The genuine template heading is not covered by a mask');
+    const values=tree.root.findAllByType('Text').filter(node=>Object.values(data.physicalAssessment).includes(node.props.children));assert.equal(values.length,6);
+    for(const value of values){const style=flattenStyle(value.props.style);assert.ok(parseFloat(style.top)>94&&parseFloat(style.top)+parseFloat(style.height)<=100);assert.ok(parseFloat(style.left)+parseFloat(style.width)<=100);}
+    await act(()=>tree.update(React.createElement(Preview,{...data,examinationType:type,questions:smpeQuestions,showForm:false})));assert.equal(tree.root.findAllByType('Image').length,0);await act(()=>tree.unmount());
   }
-  assert.equal(JSON.stringify(data), before, 'Preview rendering cannot change submitted values');
+  assert.equal(JSON.stringify(data),before);
 });
 
-test('mobile printed SMPE has the matching Section III heading without moving its canonical vital columns', () => {
-  const context = { medicalHistoryQuestions: smpeQuestions, smpePrintWidth: 595, smpePrintHeight: 595 * 2768 / 2159 };
-  const print = evaluate(`${functionCode('escapeSmpeHtml')}; ${functionCode('getSmpeRemarks')}; ${functionCode('buildSmpePrintHtml')}; buildSmpePrintHtml`, context);
-  const data = { personalBackground: { firstName: 'Fictional <Patient>' }, medicalHistory: {}, medicalHistoryDetails: {},
-    physicalAssessment: { height: '165', weight: '60', bloodPressure: '120/80', pulseRate: '72', respiratoryRate: '18', temperature: '36.5' } };
-  const before = JSON.stringify(data), html = print(data, 'synthetic-template');
-  assert.equal((html.match(/<div class="smpe-vitals-title">III\. VITAL SIGN<\/div>/g) || []).length, 1);
-  assert.match(html, /\.smpe-vitals-title\{[^}]*left:2%;top:89%;width:57\.43%;height:2\.9%/);
-  assert.match(html, /padding-left:1\.43%;background:#fff;color:#087f3c/);
-  assert.match(html, /Fictional &lt;Patient&gt;/);
-  assert.equal((html.match(/class="vital-entry"/g) || []).length, 6);
-  for (const value of Object.values(data.physicalAssessment)) assert.ok(html.includes('>' + value + '</div>'));
-  assert.equal(JSON.stringify(data), before);
+test('SMAPE and MAPE printing preserves template geometry, escaping and all six measurements', () => {
+  const data={personalBackground:{firstName:'Fictional <Patient>'},medicalHistory:{},medicalHistoryDetails:{},physicalAssessment:{height:'165',weight:'60',bloodPressure:'120/80',pulseRate:'72',respiratoryRate:'18',temperature:'36.5'}};
+  const before=JSON.stringify(data);
+  for(const type of ['smape','mape']){
+    const html=examinations.buildExaminationPrintHtml({...data,examinationType:type},'synthetic-template',smpeQuestions);
+    assert.ok(html.includes('Alphastar '+type.toUpperCase()+' form'));assert.match(html,/Fictional &lt;Patient&gt;/);assert.equal((html.match(/class="vital"/g)||[]).length,6);
+    assert.doesNotMatch(html,/class="smpe-vitals-title"|<script>/);for(const value of Object.values(data.physicalAssessment))assert.ok(html.includes('>'+value+'</div>'));
+  }
+  assert.equal(JSON.stringify(data),before);
 });
 
-test('the simplified Medical Records page still searches and opens the SMPE form', async () => {
+test('the simplified Medical Records page still searches and opens the SMAPE form', async () => {
   const f = await fixture([], { statusOnly: false, formOpen: false, trackForm: true });
   const scroll = f.tree.root.findByType('ScrollView');
   assert.equal(React.Children.toArray(scroll.props.children)[0].type, 'View');
@@ -698,12 +688,35 @@ test('the simplified Medical Records page still searches and opens the SMPE form
   assert.doesNotMatch(f.text(), /View and manage your medical records|recordsicon/);
   await f.search('not-found'); assert.match(f.text(), /No medical record matches that search/);
   await f.search('Student'); assert.match(f.text(), /Student Medical & Physical Examination/);
-  const open = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'Open SMPE form');
+  const open = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'Open SMAPE form');
   assert.ok(open); await act(() => open.props.onPress());
   assert.deepEqual(f.calls, [['form', true]]);
   assert.equal(f.tree.root.findAllByType('Image').some(node => node.props.source === 'safety'), false, 'The opened editor replaces the landing artwork');
   await f.close();
 });
+test('Medical Records lists SMAPE first and MAPE below, with explicit separate entry actions', async () => {
+  const f=await fixture([], {statusOnly:false,formOpen:false});
+  const buttons=f.tree.root.findAllByType('Pressable').filter(node=>/^Open (?:SMAPE|MAPE) form$/.test(node.props.accessibilityLabel||''));
+  assert.deepEqual(buttons.map(node=>node.props.accessibilityLabel),['Open SMAPE form','Open MAPE form']);
+  await act(()=>buttons[1].props.onPress());assert.deepEqual(f.calls,[['choose','mape']]);await f.close();
+});
+
+test('MAPE opens with company and emergency-contact fields without copying a SMAPE record', async () => {
+  const student={id:'student',examinationType:'smape',recordType:'patient_medical_record',patientSubmitted:true,personalBackground:{firstName:'Student-only value',school:'Student-only school'}};
+  const f=await fixture([student],{formType:'mape',statusOnly:false,formOpen:true,initialStep:1,realPreview:true});
+  const inputs=f.tree.root.findAllByType('FloatingPatientInput').map(node=>node.props.accessibilityLabel);
+  assert.ok(inputs.includes('Company / Occupation'));assert.ok(inputs.includes('Emergency Contact Name'));assert.ok(inputs.includes('Emergency Contact Number'));
+  assert.ok(!inputs.includes('School'));assert.ok(!inputs.includes("Guardian's Name"));assert.doesNotMatch(f.text(),/Student-only value|Student-only school/);await f.close();
+});
+
+test('MAPE submission uses its own type and draft, not another saved SMAPE form', async () => {
+  let submitted;
+  const draft={personal:{firstName:'Synthetic adult',companyOccupation:'Synthetic company',emergencyContactName:'Synthetic contact'},history:{allergy:'no'},details:{},physical:{height:'170'}};
+  const f=await fixture([],{formType:'mape',statusOnly:false,formOpen:true,initialStep:4,draft,onSubmit:async input=>{submitted=input;return{id:'synthetic-new',examinationType:'mape'};}});
+  const submit=f.tree.root.findAllByType('PrimaryButton').find(node=>node.props.label==='Submit form');assert.ok(submit);
+  await act(()=>submit.props.onPress());assert.equal(submitted.examinationType,'mape');assert.equal(submitted.personalBackground.companyOccupation,'Synthetic company');assert.equal(submitted.recordId,undefined);await f.close();
+});
+
 test('Go to Medical Records leaves History mode without clearing patient drafts or submitting a form', () => {
   const events = [], context = { Keyboard: { dismiss() {} }, medicalHistoryReturnRef: { current: 'profile' },
     medicalHistoryRecordIdRef: { current: 'old' }, medicalHistoryNotificationsReturnRef: { current: 'notifications' },
@@ -718,10 +731,10 @@ test('Go to Medical Records leaves History mode without clearing patient drafts 
   assert.match(effect.getText(ast), /\[screen, recordsFormOpen\]/, 'Leaving History also removes its hardware-back handler');
 });
 
-test('a restored SMPE editor opens its saved form step immediately and still reports changes without resubmitting', async () => {
+test('a restored SMAPE editor opens its saved form step immediately and still reports changes without resubmitting', async () => {
   const f = await fixture([], { statusOnly: false, initialStep: 2, trackSteps: true });
   assert.match(f.text(), /Answer every question with Yes or No/);
-  assert.doesNotMatch(f.text(), /Open SMPE form/);
+  assert.doesNotMatch(f.text(), /Open SMAPE form/);
   assert.deepEqual(f.calls, [['step', 2]]);
   const back = f.tree.root.findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => text.props.children === 'Back'));
   // Choosing Back is still explicit navigation, unrelated to app resume.
@@ -729,7 +742,7 @@ test('a restored SMPE editor opens its saved form step immediately and still rep
   await f.close();
 });
 
-test('SMPE contains exactly the original 25 questions and removes the entire Other medical condition card', async () => {
+test('SMAPE contains exactly the original 25 questions and removes the entire Other medical condition card', async () => {
   assert.equal(smpeQuestions.length, 25);
   assert.equal(smpeQuestions[0][0], 'frequentSevereHeadache');
   assert.equal(smpeQuestions[24][0], 'delayedMenstruation');
@@ -768,7 +781,7 @@ test('legacy saved answers remain in the original record and viewer payload, not
   const f = await fixture([record], { realQuestions: true, initialStep: 6 });
   const visibleText = f.tree.root.findAllByType('Text').map(node => node.props.children).join(' ');
   assert.match(visibleText, /Patient Information/);
-  assert.doesNotMatch(visibleText, /Submitted SMPE information/);
+  assert.doesNotMatch(visibleText, /Submitted SMAPE information/);
   assert.doesNotMatch(visibleText, /Other medical condition|Fictional legacy detail/);
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.medicalHistory.otherMedicalCondition, 'yes');
   await f.backToHistory();
@@ -781,7 +794,7 @@ test('legacy saved answers remain in the original record and viewer payload, not
   await f.close();
 });
 
-test('SMPE print remarks omit question 26 for new forms and keep older affirmative details without a numbered card', () => {
+test('SMAPE print remarks omit question 26 for new forms and keep older affirmative details without a numbered card', () => {
   const remarks = evaluate(`${functionCode('getSmpeRemarks')}; getSmpeRemarks`, { medicalHistoryQuestions: smpeQuestions });
   assert.equal(remarks({}, {}, {}), '');
   assert.equal(remarks({ otherMedicalCondition: 'no' }, {}, {}), '', 'Legacy backend default does not recreate the removed question');

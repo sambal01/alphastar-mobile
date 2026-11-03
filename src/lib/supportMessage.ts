@@ -3,7 +3,7 @@ import { containsAssistantSecret } from "./clinicAssistant";
 export const supportTopics = [
   { id: "booking", label: "Home-service request", tagalog: "Pag-book ng home service" },
   { id: "app", label: "App / sign-in problem", tagalog: "Problema sa app / login" },
-  { id: "smpe", label: "SMPE form / review status", tagalog: "SMPE form / status" },
+  { id: "smpe", label: "SMAPE / MAPE form / review status", tagalog: "SMAPE / MAPE form / status" },
   { id: "services", label: "Service availability / fees", tagalog: "Serbisyo / presyo" },
   { id: "results", label: "Result-release enquiry", tagalog: "Pagkuha ng resulta" },
   { id: "other", label: "Other clinic question", tagalog: "Ibang tanong sa clinic" },

@@ -10,7 +10,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version) || !Number.isSafeInteger(build) || build < 
 const gradle = fs.readFileSync(path.join(native, 'app/build.gradle'), 'utf8');
 if (!gradle.includes('versionCode ' + build) || !gradle.includes('versionName "' + version + '"')) throw Error('Expo and native versions disagree');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const files = execFileSync('rg', ['--files', 'src', 'assets', 'plugins', 'modules', '-g', '!**/build/**', '-g', '!**/.gradle/**', '-g', '!**/node_modules/**'], { cwd: root, encoding: 'utf8', windowsHide: true }).trim().split(/\r?\n/);
+const files = execFileSync('rg', ['--files', 'src', 'assets', 'schemas', 'plugins', 'modules', '-g', '!**/build/**', '-g', '!**/.gradle/**', '-g', '!**/node_modules/**'], { cwd: root, encoding: 'utf8', windowsHide: true }).trim().split(/\r?\n/);
 for (const name of ['app.json', 'index.ts', 'package.json', 'package-lock.json', 'babel.config.js', 'metro.config.js', 'tsconfig.json', 'android/app/build.gradle']) if (fs.existsSync(path.join(root, name))) files.push(name);
 const manifest = Object.fromEntries([...new Set(files)].sort().map(name => [name.replace(/\\/g, '/'), hash(fs.readFileSync(path.join(root, name)))]));
 const folder = path.join(native, 'app/build/outputs/apk/release'), evidence = path.join(root, '.expo');

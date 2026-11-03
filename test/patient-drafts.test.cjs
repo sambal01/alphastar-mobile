@@ -168,6 +168,9 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
   const exports = {};
   const context = { exports, require, React, Fragment: React.Fragment,
     useState: React.useState, useEffect: React.useEffect, useMemo: React.useMemo, useRef: React.useRef,
+    ...require('./helpers/examinations.cjs'),
+    examinationPersonalFields: () => [['firstName','First name'],['lastName','Last name']],
+    examinationContactFields:new Set(),
     usePatientDraft, patientDrafts: store,
     useKeyboardFormScroll: () => ({ bottomInset: 0 }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: 360, fontScale: 1 }),
@@ -199,12 +202,12 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
     const node = tree.root.findAllByType(type).find(predicate); assert.ok(node, `Missing ${type}`); await node.props.onPress(); await store.flush();
   }); };
   const input = name => tree.root.findAllByType('FloatingPatientInput').find(node => node.props.label === name);
-  await mount(); await press('Pressable', node => node.props.accessibilityLabel === 'Open SMPE form');
+  await mount(); await press('Pressable', node => node.props.accessibilityLabel === 'Open SMAPE form');
   await act(async () => { input('First name').props.onChangeText('Draft first name'); input('Last name').props.onChangeText('Draft last name'); await store.flush(); });
   const saved = store.peek('one', 'smpe');
   store.save('one', 'smpe', { ...saved, history: { allergy: 'yes' }, details: { allergy: 'Draft allergy detail' }, physical: { ...saved.physical, remarks: 'Draft remarks' } });
   await store.flush(); await act(() => tree.unmount());
-  await mount(); await press('Pressable', node => node.props.accessibilityLabel === 'Open SMPE form');
+  await mount(); await press('Pressable', node => node.props.accessibilityLabel === 'Open SMAPE form');
   assert.equal(input('First name').props.value, 'Draft first name');
   assert.equal(input('Last name').props.value, 'Draft last name');
   assert.equal(store.peek('one', 'smpe').details.allergy, 'Draft allergy detail');
@@ -358,7 +361,8 @@ test('all patient forms stay privacy-covered; only confirmed saves or an explici
   assert.doesNotMatch(source, /if\s*\(privacyCovered[^\n]*\)\s*\{\s*return/);
   assert.match(source, /<PatientPrivacyBoundary covered=\{patientCovered\}>/);
   assert.match(source, /usePatientDraft[^\n]+"booking"/);
-  assert.match(source, /usePatientDraft\(patientUid, "smpe"/);
+  assert.match(source, /usePatientDraft\(patientUid, draftName/);
+  assert.match(source, /const draftName = examinationDraftName\(formType\)/);
   assert.match(source, /usePatientDraft<PatientProfile>\(profile.userId, "profile"/);
   assert.match(source, /await onSave\(updated\);\s*savedProfileRef\.current = \{ \.\.\.draft, \.\.\.updated \};\s*clearProfileDraft/);
   assert.match(source, /if \(!keepDraft\) clearProfileDraft\(savedProfileRef\.current\)/);

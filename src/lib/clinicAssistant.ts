@@ -79,7 +79,7 @@ export function resolveClinicAssistantTopic(
 
   const guide = /\b(how (?:to|do i|can i)|where (?:do i|can i)|paano|guide|instructions?|steps?|help me|help (?:with|to)|teach me)\b|\bsaan\b.*\b(?:book|booking|mag[- ]?book)\b/;
   const booking = /\b(book|booking|appointment|schedule|reserve|reservation|magpa|mag[- ]?book|pa[- ]?schedule)\b/;
-  const records = /\b(records?|smpe|medical history|medical form|physical examination|form ?2)\b/;
+  const records = /\b(records?|smpe|smape|mape|medical history|medical form|physical examination|form ?2)\b/;
   const queue = /\b(queue|pila|queueing|queuing|turn|numero sa pila)\b/;
 
   if (/\b(requirements?|bring|need to bring|kailangan(?:g)? dalhin|dadalhin)\b/.test(text)) return "requirements";

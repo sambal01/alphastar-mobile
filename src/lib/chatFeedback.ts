@@ -15,8 +15,8 @@ const simplerGuides: Partial<Record<ClinicAssistantTopic, AssistantLocalizedCopy
     tagalog: "Ito ang madaling mga hakbang:\n1. I-save ang contact details at address sa Profile details.\n2. Buksan ang Book Appointment. Pumili ng home service, petsa, at oras.\n3. Tingnan ang detalye at i-submit ang request.\n\nHintayin ang kumpirmasyon ng clinic. Hindi pa confirmed ang visit kapag na-submit pa lang ang request.",
   },
   "records-guide": {
-    english: "For your SMPE form:\n1. Open Medical Records and choose Student Medical & Physical Examination.\n2. Fill in the form, check your answers, and submit when ready.\n3. Open Profile > Medical History to view your submitted form and review status.\n\nA review label is not a diagnosis or medical clearance.",
-    tagalog: "Para sa SMPE form:\n1. Buksan ang Medical Records at piliin ang Student Medical & Physical Examination.\n2. Sagutan at tingnan ang mga sagot. I-submit kapag handa na.\n3. Sa Profile > Medical History makikita ang submitted form at review status.\n\nHindi diagnosis o medical clearance ang review label.",
+    english: "For your SMAPE / MAPE form:\n1. Open Medical Records and choose SMAPE or MAPE.\n2. Fill in the form, check your answers, and submit when ready.\n3. Open Profile > Medical History to view your submitted form and review status.\n\nA review label is not a diagnosis or medical clearance.",
+    tagalog: "Para sa SMAPE / MAPE form:\n1. Buksan ang Medical Records at piliin ang SMAPE or MAPE.\n2. Sagutan at tingnan ang mga sagot. I-submit kapag handa na.\n3. Sa Profile > Medical History makikita ang submitted form at review status.\n\nHindi diagnosis o medical clearance ang review label.",
   },
   "profile-help": {
     english: "To update your details:\n1. Open Profile > Profile details.\n2. Edit your contact information or complete home address. Choose the province before the city.\n3. Check your ZIP code and tap Save profile details.\n\nChanging text alone does not save it. The saved address is used for home-service requests.",
@@ -39,8 +39,8 @@ const simplerGuides: Partial<Record<ClinicAssistantTopic, AssistantLocalizedCopy
     tagalog: "Para mag-cancel ng request:\n1. Buksan ang Appointment Schedule at piliin ang request.\n2. Gamitin ang Cancel kung gusto mo talagang mag-cancel at available ang option.\n3. Basahin muna ang confirmation at tingnan ang status pagkatapos.\n\nKung walang Cancel, magtanong sa staff. Walang kino-cancel ang pag-rate ng sagot.",
   },
   privacy: {
-    english: "In simple terms, your patient details and SMPE forms are used for your account and clinic services. Keep your password, PIN, and codes private. Read Privacy Policy in Profile for details, or ask clinic support about your information.\n\nChat feedback stays in this chat; it is not automatically sent to clinic staff.",
-    tagalog: "Sa madaling salita, ginagamit ang patient details at SMPE forms para sa account at serbisyo ng clinic. Ingatan ang password, PIN, at codes. Basahin ang Privacy Policy sa Profile o magtanong sa support tungkol sa datos mo.\n\nDito lang sa chat ang feedback. Hindi ito awtomatikong ipinapadala sa staff.",
+    english: "In simple terms, your patient details and SMAPE / MAPE forms are used for your account and clinic services. Keep your password, PIN, and codes private. Read Privacy Policy in Profile for details, or ask clinic support about your information.\n\nChat feedback stays in this chat; it is not automatically sent to clinic staff.",
+    tagalog: "Sa madaling salita, ginagamit ang patient details at SMAPE / MAPE forms para sa account at serbisyo ng clinic. Ingatan ang password, PIN, at codes. Basahin ang Privacy Policy sa Profile o magtanong sa support tungkol sa datos mo.\n\nDito lang sa chat ang feedback. Hindi ito awtomatikong ipinapadala sa staff.",
   },
 };
 

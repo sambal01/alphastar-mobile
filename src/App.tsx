@@ -1,4 +1,7 @@
 import { bookingRequest } from "./lib/booking";
+import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, type ExaminationType } from "./lib/examinations";
+import { buildExaminationPrintHtml, type ExaminationPrintData } from "./lib/examinationPrint";
+import ExaminationFormPreview from "./components/ExaminationFormPreview";
 import ServiceTimeSlots from "./components/ServiceTimeSlots";
 import BookingDatePicker from "./components/BookingDatePicker";
 import PatientBirthDateCalendar from "./components/PatientBirthDateCalendar";
@@ -1145,6 +1148,7 @@ export default function App() {
       : 0,
   }), [mainScreen, profileDetailsOpen, session?.uid]);
   const [recordsFormOpen, setRecordsFormOpen] = useState(false);
+  const [recordsExaminationType, setRecordsExaminationType] = useState<ExaminationType>("smape");
   const [recordsSavedFormOpen, setRecordsSavedFormOpen] = useState(false);
   const [openLatestRecordForEdit, setOpenLatestRecordForEdit] = useState(false);
   const [recordsResumeStep, setRecordsResumeStep] = useState(0);
@@ -1421,7 +1425,7 @@ export default function App() {
   const patientNavigationRef = useRef<PatientNavigation>(patientNavigation(null));
   patientNavigationRef.current = patientNavigation({
     screen, previousScreen: previousScreenRef.current, profileDetailsOpen,
-    recordsFormOpen, recordsSavedFormOpen, smpeStep: recordsStepRef.current, bookingStep: bookingStepRef.current,
+    recordsFormOpen, recordsSavedFormOpen, examinationType: recordsExaminationType, smpeStep: recordsStepRef.current, bookingStep: bookingStepRef.current,
     scheduleHistoryOpen, rescheduleAppointmentId: rescheduleTarget?.id,
     medicalHistoryReturn: medicalHistoryReturnRef.current,
     medicalHistoryNotificationsReturn: medicalHistoryNotificationsReturnRef.current,
@@ -1437,7 +1441,7 @@ export default function App() {
 
   useEffect(() => {
     persistPatientNavigation();
-  }, [session?.uid, screen, profileDetailsOpen, recordsFormOpen, recordsSavedFormOpen, scheduleHistoryOpen, rescheduleTarget?.id]);
+  }, [session?.uid, screen, profileDetailsOpen, recordsFormOpen, recordsSavedFormOpen, recordsExaminationType, scheduleHistoryOpen, rescheduleTarget?.id]);
 
   function restorePatientNavigation(saved: unknown, cachedData: PatientData | null, uid: string) {
     const next = patientNavigation(saved);
@@ -1454,6 +1458,7 @@ export default function App() {
     scheduleNotificationReturnRef.current = next.scheduleNotificationReturn
       ? { patientId: uid, returnScreen: next.scheduleNotificationReturn } : null;
     recordsStepRef.current = next.smpeStep;
+    setRecordsExaminationType(next.examinationType);
     setRecordsResumeStep(next.smpeStep);
     bookingStepRef.current = next.bookingStep;
     setBookingResumeStep(next.bookingStep);
@@ -1485,7 +1490,7 @@ export default function App() {
       // Prime the encrypted draft before mounting the restored editor, so its
       // first frame already has the patient's text instead of blank defaults.
       if (next.screen === "appointments") await patientDrafts.read(savedSession.uid, "booking");
-      else if (next.screen === "records" && next.recordsFormOpen && !next.medicalHistoryReturn) await patientDrafts.read(savedSession.uid, "smpe");
+      else if (next.screen === "records" && next.recordsFormOpen && !next.medicalHistoryReturn) await patientDrafts.read(savedSession.uid, examinationDraftName(next.examinationType));
       else if (next.screen === "profile" && next.profileDetailsOpen) await patientDrafts.read(savedSession.uid, "profile");
       else if (next.rescheduleAppointmentId) await patientDrafts.read(savedSession.uid, `reschedule.${next.rescheduleAppointmentId}`);
     }
@@ -1782,6 +1787,8 @@ export default function App() {
 
   function openAssistantMedicalRecordEditor(conversation: AssistantConversationState) {
     if (!session) return;
+    const latest = [...(data?.records || [])].filter(isPatientSubmittedSmpeRecord).sort((a,b) => Date.parse(b.submittedAt || b.recordedAt || "") - Date.parse(a.submittedAt || a.recordedAt || ""))[0];
+    setRecordsExaminationType(examinationType(latest));
     Keyboard.dismiss();
     setTawkPromptVisible(false);
     tawkBubbleProgress.stopAnimation();
@@ -4523,7 +4530,7 @@ export default function App() {
           {screen === "appointments" ? <View style={styles.bookAppointmentHeaderCopy}>
             <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2} style={[styles.notificationTitle, styles.bookAppointmentHeaderTitle]}>Book Appointment</Text>
           </View> : screen === "records" && medicalHistoryReturnScreen ? <View style={styles.medicalHistoryHeaderCopy}>
-            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your SMPE Record" : "Medical History"}</Text>
+            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your medical record" : "Medical History"}</Text>
           </View> : <Text
             accessibilityRole="header"
             adjustsFontSizeToFit={screen === "schedule" || screen === "reschedule" || (screen === "records" && !medicalHistoryReturnScreen)}
@@ -4532,7 +4539,7 @@ export default function App() {
             numberOfLines={1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "Save/edit your SMPE form" : "Fill up your SMPE Form" : "Medical Records" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "Save/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Records" : "Queue"}
           </Text>}
         </View>
       )}
@@ -4592,8 +4599,16 @@ export default function App() {
             </View>
           )}
           <Records
-            key={session.uid}
+            key={session.uid + ":" + recordsExaminationType}
             patientUid={session.uid}
+            formType={recordsExaminationType}
+            onChooseForm={(type) => {
+              setRecordsExaminationType(type);
+              setRecordsSavedFormOpen(false);
+              setRecordsResumeStep(1);
+              recordsStepRef.current = 1;
+              setRecordsFormOpen(true);
+            }}
             busy={loading}
             profile={data?.profile || null}
             records={data?.records || []}
@@ -5626,22 +5641,23 @@ const physicalAssessmentFields = [
   ["height", "Height (cm)"], ["weight", "Weight (kg)"], ["bloodPressure", "Blood Pressure"], ["pulseRate", "Pulse Rate (bpm)"], ["respiratoryRate", "Respiratory Rate (cpm)"], ["temperature", "Temperature (°C)"],
 ] as const;
 
-const smpeTemplateAsset = Asset.fromModule(require("../assets/SMPE.jpg"));
+const smpeTemplateAssets = { smape: Asset.fromModule(require("../assets/SMAPE.jpg")), mape: Asset.fromModule(require("../assets/MAPE.jpg")) };
 const smpePrintWidth = 595;
-const smpePrintHeight = smpePrintWidth * 2768 / 2159;
+const smpePrintHeight = smpePrintWidth * 1024 / 765;
 
-async function loadSmpeTemplateBase64() {
+async function loadSmpeTemplateBase64(type: ExaminationType = "smape") {
+  const smpeTemplateAsset = smpeTemplateAssets[type];
   if (Platform.OS === "web") {
     const response = await fetch(smpeTemplateAsset.uri);
-    if (!response.ok) throw new Error("The SMPE form image could not be loaded.");
+    if (!response.ok) throw new Error("The SMAPE form image could not be loaded.");
     const imageBlob = await response.blob();
     return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error("The SMPE form image could not be read."));
+      reader.onerror = () => reject(new Error("The SMAPE form image could not be read."));
       reader.onload = () => {
         const base64 = String(reader.result || "").split(",")[1] || "";
         if (base64) resolve(base64);
-        else reject(new Error("The SMPE form image is empty."));
+        else reject(new Error("The SMAPE form image is empty."));
       };
       reader.readAsDataURL(imageBlob);
     });
@@ -5675,58 +5691,12 @@ function getSmpeRemarks(
   return [...historyRemarks, legacyRemarks, String(physicalAssessment.remarks || "").trim()].filter(Boolean).join("; ");
 }
 
-function buildSmpePrintHtml(data: {
-  personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
-  medicalHistory: Record<string, string | undefined>;
-  medicalHistoryDetails: Record<string, string | undefined>;
-  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
-}, templateBase64: string) {
-  const { personalBackground: personal, medicalHistory, medicalHistoryDetails, physicalAssessment } = data;
-  const percent = (value: number, total: number) => `${(value / total * 100).toFixed(4)}%`;
-  const addText = (value: unknown, x: number, y: number, width: number, height: number, kind = "entry") => {
-    const text = String(value ?? "").trim();
-    if (!text) return "";
-    return `<div class="${kind}" style="left:${percent(x, 1397)};top:${percent(y, 1792)};width:${percent(width, 1397)};height:${percent(height, 1792)}">${escapeSmpeHtml(text)}</div>`;
-  };
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(personal.dateOfBirth || "");
-  const dateOfBirth = dateMatch
-    ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : personal.dateOfBirth || "";
-  const entries = [
-    [personal.lastName, 51, 510, 322, 39], [personal.firstName, 401, 510, 356, 39],
-    [personal.middleName, 784, 510, 360, 39], [[personal.age, personal.sex].filter(Boolean).join(" / "), 1180, 510, 171, 39],
-    [dateOfBirth, 51, 600, 322, 39], [personal.placeOfBirth, 401, 600, 356, 39],
-    [personal.civilStatus, 784, 600, 360, 39], [personal.religion, 1180, 600, 171, 39],
-    [personal.contactNumber, 51, 691, 322, 39], [personal.emailAddress, 401, 691, 356, 39],
-    [personal.school, 784, 691, 560, 39], [personal.guardianName, 51, 783, 322, 39],
-    [personal.relationship, 401, 783, 454, 39], [personal.guardianContactNumber, 886, 783, 466, 39],
-  ];
-  const personalOverlays = entries.map(([value, x, y, width, height]) => addText(value, Number(x), Number(y), Number(width), Number(height))).join("");
-  const marks = medicalHistoryQuestions.map(([key], index) => {
-    if (index >= 25) return "";
-    const answer = String(medicalHistory[key] || "").trim().toLowerCase();
-    if (answer !== "yes" && answer !== "no") return "";
-    const rightColumn = index >= 13;
-    const row = rightColumn ? index - 13 : index;
-    const centerX = answer === "yes" ? rightColumn ? 724 : 73 : rightColumn ? 793 : 143;
-    return addText("X", centerX - 17, 972 + row * 45.1, 34, 37, "mark");
-  }).join("");
-  const historyDetails = getSmpeRemarks(medicalHistory, medicalHistoryDetails, physicalAssessment);
-  const vitalColumns = [
-    { key: "height", x: 48, width: 181 }, { key: "weight", x: 249, width: 188 },
-    { key: "bloodPressure", x: 457, width: 241 }, { key: "pulseRate", x: 718, width: 174 },
-    { key: "respiratoryRate", x: 912, width: 221 }, { key: "temperature", x: 1153, width: 200 },
-  ] as const;
-  const vitals = vitalColumns.map(({ key, x, width }) => addText(physicalAssessment[key], x, 1728, width, 43, "vital-entry")).join("");
-  const remarksText = historyDetails;
-  const remarks = addText(remarksText, 978, 1510, 375, 43, "remarks-entry");
-  const image = `data:image/jpeg;base64,${templateBase64}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alphastar SMPE</title><style>
-    @page{size:${smpePrintWidth}pt ${smpePrintHeight.toFixed(3)}pt;margin:0}*{box-sizing:border-box}html,body{width:${smpePrintWidth}pt;height:${smpePrintHeight.toFixed(3)}pt;margin:0;padding:0;overflow:hidden}.page{position:relative;width:${smpePrintWidth}pt;height:${smpePrintHeight.toFixed(3)}pt;overflow:hidden;background:#fff}.template{position:absolute;inset:0;width:100%;height:100%;display:block}.smpe-vitals-title{position:absolute;left:2%;top:89%;width:57.43%;height:2.9%;display:flex;align-items:center;padding-left:1.43%;background:#fff;color:#087f3c;font:700 ${(smpePrintWidth * 0.0205).toFixed(3)}pt/1 Arial,Helvetica,sans-serif;white-space:nowrap}.entry,.mark,.vital-entry,.remarks-entry{position:absolute;display:flex;align-items:center;color:#151515;font-family:Arial,Helvetica,sans-serif;line-height:1.08;overflow:hidden;overflow-wrap:anywhere;word-break:break-word}.entry{font-size:8pt;font-weight:500}.mark{justify-content:center;font-size:9pt;font-weight:700}.vital-entry{text-align:center;justify-content:center;font-size:8pt;font-weight:600}.remarks-entry{display:block;padding-top:1px;font-size:4.8pt;line-height:1.08;white-space:normal}
-  </style></head><body><main class="page"><img class="template" src="${image}" alt="Alphastar SMPE form"><div class="smpe-vitals-title">III. VITAL SIGN</div>${personalOverlays}${marks}${remarks}${vitals}</main></body></html>`;
+function buildSmpePrintHtml(data: ExaminationPrintData, templateBase64: string) {
+  return buildExaminationPrintHtml(data, templateBase64, medicalHistoryQuestions);
 }
 
 async function launchSmpePrintPreview(data: {
+  examinationType?: ExaminationType;
   personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
   medicalHistory: Record<string, string | undefined>;
   medicalHistoryDetails: Record<string, string | undefined>;
@@ -5738,7 +5708,7 @@ async function launchSmpePrintPreview(data: {
     if (!printWindow) throw new Error("Allow pop-ups for this app, then try again.");
   }
   try {
-    const templateBase64 = await loadSmpeTemplateBase64();
+    const templateBase64 = await loadSmpeTemplateBase64(data.examinationType);
     const html = buildSmpePrintHtml(data, templateBase64);
     if (printWindow) {
       printWindow.onload = () => { printWindow?.focus(); printWindow?.print(); };
@@ -5754,76 +5724,8 @@ async function launchSmpePrintPreview(data: {
   }
 }
 
-function SmpeFormPreview({ personalBackground, medicalHistory, medicalHistoryDetails, physicalAssessment, showForm = true }: {
-  personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
-  medicalHistory: Record<string, string | undefined>;
-  medicalHistoryDetails: Record<string, string | undefined>;
-  physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
-  showForm?: boolean;
-}) {
-  const { width: viewportWidth } = useWindowDimensions();
-  const [availableWidth, setAvailableWidth] = useState(0);
-  const previewWidth = availableWidth || Math.max(1, viewportWidth - 32);
-  const percent = (value: number, total: number) => `${(value / total * 100).toFixed(4)}%` as `${number}%`;
-  const formBox = (x: number, y: number, width: number, height: number) => ({
-    position: "absolute" as const,
-    left: percent(x, 1397), top: percent(y, 1792),
-    width: percent(width, 1397), height: percent(height, 1792),
-  });
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(personalBackground.dateOfBirth || "");
-  const dateOfBirth = dateMatch
-    ? new Date(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : personalBackground.dateOfBirth || "";
-  const personalEntries = [
-    { value: personalBackground.lastName, x: 51, y: 510, width: 322, height: 39 },
-    { value: personalBackground.firstName, x: 401, y: 510, width: 356, height: 39 },
-    { value: personalBackground.middleName, x: 784, y: 510, width: 360, height: 39 },
-    { value: [personalBackground.age, personalBackground.sex].filter(Boolean).join(" / "), x: 1180, y: 510, width: 171, height: 39 },
-    { value: dateOfBirth, x: 51, y: 600, width: 322, height: 39 },
-    { value: personalBackground.placeOfBirth, x: 401, y: 600, width: 356, height: 39 },
-    { value: personalBackground.civilStatus, x: 784, y: 600, width: 360, height: 39 },
-    { value: personalBackground.religion, x: 1180, y: 600, width: 171, height: 39 },
-    { value: personalBackground.contactNumber, x: 51, y: 691, width: 322, height: 39 },
-    { value: personalBackground.emailAddress, x: 401, y: 691, width: 356, height: 39 },
-    { value: personalBackground.school, x: 784, y: 691, width: 560, height: 39 },
-    { value: personalBackground.guardianName, x: 51, y: 783, width: 322, height: 39 },
-    { value: personalBackground.relationship, x: 401, y: 783, width: 454, height: 39 },
-    { value: personalBackground.guardianContactNumber, x: 886, y: 783, width: 466, height: 39 },
-  ];
-  const historyRemarks = getSmpeRemarks(medicalHistory, medicalHistoryDetails, physicalAssessment);
-  const vitalEntries = [
-    { value: physicalAssessment.height, x: 48, width: 181 },
-    { value: physicalAssessment.weight, x: 249, width: 188 },
-    { value: physicalAssessment.bloodPressure, x: 457, width: 241 },
-    { value: physicalAssessment.pulseRate, x: 718, width: 174 },
-    { value: physicalAssessment.respiratoryRate, x: 912, width: 221 },
-    { value: physicalAssessment.temperature, x: 1153, width: 200 },
-  ];
-  const overlayFontSize = Math.max(8, Math.min(13, previewWidth * 0.024));
-  return <>
-  {showForm && <ScrollView horizontal showsHorizontalScrollIndicator={false} onLayout={event => {
-    const width = Math.round(event.nativeEvent.layout.width);
-    setAvailableWidth(current => current === width ? current : width);
-  }} style={styles.smpePreviewScroll} contentContainerStyle={styles.smpePreviewScrollContent}>
-    <View accessibilityLabel="Read-only preview of the completed Alphastar SMPE form" style={[styles.smpePreviewPage, { width: previewWidth }]}>
-      <Image accessibilityLabel="Original Alphastar SMPE form" resizeMode="stretch" source={require("../assets/SMPE.jpg")} style={StyleSheet.absoluteFill} />
-      <Text accessibilityRole="header" allowFontScaling={false} numberOfLines={1} style={[styles.smpePreviewVitalsTitle, { fontSize: previewWidth * 0.0205, paddingLeft: previewWidth * 0.0143 }]}>III. VITAL SIGN</Text>
-      {personalEntries.map((entry, index) => entry.value ? <Text key={`personal-${index}`} adjustsFontSizeToFit minimumFontScale={0.55} numberOfLines={1} style={[styles.smpePreviewText, { fontSize: overlayFontSize }, formBox(entry.x, entry.y, entry.width, entry.height)]}>{entry.value}</Text> : null)}
-      {medicalHistoryQuestions.map(([key], index) => {
-        if (index >= 25) return null;
-        const answer = String(medicalHistory[key] || "").trim().toLowerCase();
-        if (answer !== "yes" && answer !== "no") return null;
-        const rightColumn = index >= 13;
-        const row = rightColumn ? index - 13 : index;
-        const centerX = answer === "yes" ? rightColumn ? 724 : 73 : rightColumn ? 793 : 143;
-        const top = 968 + row * 45.1;
-        return <Text key={`history-${key}`} style={[styles.smpePreviewMark, { fontSize: overlayFontSize * 1.08 }, formBox(centerX - 17, top + 4, 34, 37)]}>X</Text>;
-      })}
-      {historyRemarks ? <Text adjustsFontSizeToFit minimumFontScale={0.45} numberOfLines={2} style={[styles.smpePreviewText, styles.smpePreviewRemarks, { fontSize: overlayFontSize * 0.8 }, formBox(978, 1510, 375, 43)]}>{historyRemarks}</Text> : null}
-      {vitalEntries.map((entry, index) => entry.value ? <Text key={`vital-${index}`} adjustsFontSizeToFit minimumFontScale={0.55} numberOfLines={1} style={[styles.smpePreviewText, styles.smpePreviewVital, { fontSize: overlayFontSize }, formBox(entry.x, 1728, entry.width, 43)]}>{entry.value}</Text> : null)}
-    </View>
-  </ScrollView>}
-  </>;
+function SmpeFormPreview(props: ExaminationPrintData & { showForm?: boolean }) {
+  return <ExaminationFormPreview {...props} questions={medicalHistoryQuestions} />;
 }
 
 function FloatingPatientInput({
@@ -6017,6 +5919,8 @@ function ChoiceField({
 
 function Records({
   patientUid,
+  formType = "smape",
+  onChooseForm,
   busy,
   formOpen,
   initialStep = 0,
@@ -6036,6 +5940,8 @@ function Records({
   statusRecordId,
 }: {
   patientUid: string;
+  formType?: ExaminationType;
+  onChooseForm?: (type: ExaminationType) => void;
   busy: boolean;
   formOpen: boolean;
   initialStep?: number;
@@ -6054,8 +5960,13 @@ function Records({
   statusOnly: boolean;
   statusRecordId: string | null;
 }) {
+  const draftName = examinationDraftName(formType);
+  const personalBackgroundFields = examinationPersonalFields(formType);
+  const guardianPersonalFieldKeys = examinationContactFields;
+  const keyboardPersonalFieldKeys = personalBackgroundFields.map(([key]) => key).filter(key => key !== "dateOfBirth" && !personalChoiceOptions[key]);
+  const form = examinationForms[formType];
   const initialPersonal = useMemo(() => ({
-    age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
+    companyOccupation: "", emergencyContactName: "", emergencyContactNumber: "", age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
   }), [profile?.contactNumber, profile?.email, profile?.phone]);
   const emptyHistory = useMemo(
     () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
@@ -6070,7 +5981,7 @@ function Records({
   const recordInsets = useSafeAreaInsets();
   const recordInputRefs = useRef<Record<string, TextInput | null>>({});
   const formWasOpenRef = useRef(formOpen);
-  const [smpeDraft, setSmpeDraft, clearSmpeDraft, smpeDraftReady] = usePatientDraft(patientUid, "smpe", () => ({
+  const [smpeDraft, setSmpeDraft, clearSmpeDraft, smpeDraftReady] = usePatientDraft(patientUid, draftName, () => ({
     recordId: null as string | null,
     personal: initialPersonal,
     history: emptyHistory,
@@ -6110,7 +6021,13 @@ function Records({
   const setMedicalHistoryDetails = (value: React.SetStateAction<Record<string, string>>) => setSmpeField("details", value);
   const physicalAssessment = smpeDraft.physical;
   const setPhysicalAssessment = (value: React.SetStateAction<typeof smpeDraft.physical>) => setSmpeField("physical", value);
-  const latestRecord = useMemo(() => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records]);
+  const latestRecord = useMemo(() => records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === formType).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records, formType]);
+  const initialRecordOpened = useRef(false);
+  useEffect(() => {
+    if (statusOnly || !formOpen || step !== 1 || !smpeDraftReady || initialRecordOpened.current) return;
+    initialRecordOpened.current = true;
+    if (!patientDrafts.peek(patientUid, draftName) && latestRecord) openSavedRecord(latestRecord, true);
+  }, [statusOnly, formOpen, smpeDraftReady, latestRecord?.id, step]);
   const recordSearchQuery = recordSearch.trim().toLowerCase();
   const showStudentRecord = !recordSearchQuery || [
     "student medical & physical examination",
@@ -6122,7 +6039,7 @@ function Records({
   ].some((value) => value.toLowerCase().includes(recordSearchQuery));
   useEffect(() => {
     if (smpeDraftReady && openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
-  }, [smpeDraftReady, openLatestRecordForEdit, latestRecord?.id]);
+  }, [smpeDraftReady, openLatestRecordForEdit, latestRecord?.id, formType]);
   const medicalHistorySearchQuery = medicalHistorySearch.trim().toLowerCase();
   const submittedMedicalRecords = useMemo(
     () => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || "")),
@@ -6139,7 +6056,7 @@ function Records({
           String(record.status || "").trim().toLowerCase() === "approved" ? "Completed" : record.status || "Pending Review",
           formatDate(record.submittedAt || record.recordedAt),
           record.staffRemarks || "",
-          ...personalBackgroundFields.map(([key, label]) => `${label} ${record.personalBackground?.[key] || ""}`),
+          ...examinationPersonalFields(examinationType(record)).map(([key, label]) => `${label} ${record.personalBackground?.[key] || ""}`),
           ...medicalHistoryQuestions.map(([key, label]) => `${label} ${record.medicalHistory?.[key] || ""} ${record.medicalHistoryDetails?.[key] || ""}`),
           ...physicalAssessmentFields.map(([key, label]) => `${label} ${record.physicalAssessment?.[key] || ""}`),
         ];
@@ -6155,7 +6072,7 @@ function Records({
   const viewSubmittedRecord = (record: MedicalRecord) => {
     // Viewing an already loaded record needs no network request or Android
     // print service. Keep its read-only preview separate from optional printing
-    // and from the patient's unfinished SMPE draft.
+    // and from the patient's unfinished SMAPE draft.
     Keyboard.dismiss();
     setMedicalHistorySearch("");
     setSelectedStatusRecordId(record.id);
@@ -6175,7 +6092,7 @@ function Records({
     try {
       // Snapshot this exact saved record; live updates and unfinished drafts
       // must not replace its measurements while the print service opens.
-      const input = JSON.parse(JSON.stringify({ personalBackground: saved.personalBackground || {},
+      const input = JSON.parse(JSON.stringify({ examinationType: examinationType(saved), personalBackground: saved.personalBackground || {},
         medicalHistory: saved.medicalHistory || {}, medicalHistoryDetails: saved.medicalHistoryDetails || {},
         physicalAssessment: saved.physicalAssessment || {} }));
       await launchSmpePrintPreview(input);
@@ -6206,7 +6123,7 @@ function Records({
   function openSavedRecord(record: MedicalRecord, startAtForm = false) {
     onSavedRecordOpenChange(true);
     // Returning from PIN lock must not replace edits with the saved record.
-    if (startAtForm && activeRecordId === record.id && patientDrafts.peek(patientUid, "smpe")) {
+    if (startAtForm && activeRecordId === record.id && patientDrafts.peek(patientUid, draftName)) {
       onFormOpenChange(true);
       setStep(1);
       return;
@@ -6283,11 +6200,12 @@ function Records({
     const emailAddress = String(personalBackground.emailAddress || "").trim();
     const mobileNumber = /^(?:\+63|63|0)9\d{9}$/;
     const contactNumber = String(personalBackground.contactNumber || "").replace(/[\s-]/g, "");
-    const guardianContactNumber = String(personalBackground.guardianContactNumber || "").replace(/[\s-]/g, "");
+    const contactKey = formType === "mape" ? "emergencyContactNumber" : "guardianContactNumber";
+    const guardianContactNumber = String(personalBackground[contactKey] || "").replace(/[\s-]/g, "");
     if (age && (!/^\d{1,3}$/.test(age) || Number(age) < 1 || Number(age) > 120)) errors.age = "Enter an age from 1 to 120.";
     if (emailAddress && !/^[^\s@]+@gmail\.com$/i.test(emailAddress)) errors.emailAddress = "Use a valid @gmail.com address.";
     if (contactNumber && !mobileNumber.test(contactNumber)) errors.contactNumber = "Enter a valid mobile number.";
-    if (guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors.guardianContactNumber = "Enter a valid mobile number.";
+    if (guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors[contactKey] = "Enter a valid mobile number.";
     setPersonalFieldErrors(errors);
     const firstInvalidField = personalBackgroundFields.map(([key]) => key).find((key) => errors[key]);
     if (firstInvalidField) personalInputRefs.current[firstInvalidField]?.focus();
@@ -6322,6 +6240,7 @@ function Records({
     try {
       const wasEditing = Boolean(activeRecordId);
       const record = await onSubmit({
+        examinationType: formType,
         medicalHistory: medicalHistory as Record<string, "yes" | "no">,
         medicalHistoryDetails,
         personalBackground,
@@ -6345,7 +6264,7 @@ function Records({
     const label = approved ? "Completed" : status.toLowerCase() === "pending review" ? "Pending Review" : status;
     return <View key={record.id} style={[styles.recordStatusCard, styles.recordSubmittedCard]}>
       <View style={styles.recordSubmittedHeader}>
-        <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>Student Medical &amp; Physical Examination</Text>
+        <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>{examinationForms[examinationType(record)].title}</Text>
         <View style={[styles.recordSubmittedBadge,
           approved && styles.recordStatusBadgeApproved, rejected && styles.recordStatusBadgeRejected, correction && styles.recordStatusBadgeCorrection]}>
           <Text style={[styles.recordDetailStatus,
@@ -6369,14 +6288,14 @@ function Records({
       </View>}
       <View style={styles.recordSubmittedActions}>
         <Pressable accessibilityRole="button"
-          accessibilityLabel={`View SMPE Record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityLabel={`View ${examinationForms[examinationType(record)].label} Record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
           accessibilityHint="Opens this saved medical record"
           onPress={() => viewSubmittedRecord(record)}
           style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed]}>
           <Text style={styles.medicalHistoryRecordsButtonText}>View record</Text>
         </Pressable>
         {approved && <Pressable accessibilityRole="button"
-          accessibilityLabel={`Print your SMPE record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityLabel={`Print your ${examinationForms[examinationType(record)].label} record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
           accessibilityHint="Opens the phone's print screen. You can also save the form as a PDF."
           accessibilityState={{ busy: printingRecordId === record.id, disabled: printingRecordId !== null }}
           disabled={printingRecordId !== null} onPress={() => printSubmittedRecord(record)}
@@ -6418,7 +6337,7 @@ function Records({
       </View>}
       {showingSubmittedDetails && !statusRecord ? <View style={styles.recordStatusCard}>
         <Text style={styles.recordStatusCardTitle}>Record unavailable</Text>
-        <Text style={styles.recordSubmittedDetailValue}>This SMPE record is not available right now. Use the back arrow to return to Medical History.</Text>
+        <Text style={styles.recordSubmittedDetailValue}>This medical record is not available right now. Use the back arrow to return to Medical History.</Text>
       </View> : medicalHistorySearchQuery ? <>
         <Text style={styles.recordListSectionTitle}>Matching medical history</Text>
         {medicalHistorySearchResults.length ? medicalHistorySearchResults.map(renderHistoryCard) : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical history matches that search.</Text></View>}
@@ -6427,9 +6346,9 @@ function Records({
           <Image accessibilityLabel="Alphastar Clinic logo" source={profileLogoImage} resizeMode="contain" style={styles.recordSubmittedDetailLogo} />
           <View>
             <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
-            {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
-            <Text style={styles.recordReviewHeading}>Guardian Information</Text>
-            {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
+            {examinationPersonalFields(examinationType(statusRecord)).filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
+            <Text style={styles.recordReviewHeading}>{examinationType(statusRecord) === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
+            {examinationPersonalFields(examinationType(statusRecord)).filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
             <Text style={styles.recordReviewHeading}>Medical History</Text>
             {medicalHistoryQuestions.map(([key, label]) => {
               const answer = statusRecord.medicalHistory?.[key];
@@ -6441,6 +6360,7 @@ function Records({
             {!!statusRecord.physicalAssessment?.remarks && <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>Remarks</Text><Text style={styles.recordSubmittedDetailValue}>{statusRecord.physicalAssessment.remarks}</Text></View>}
           </View>
           <SmpeFormPreview
+            examinationType={examinationType(statusRecord)}
             showForm={false}
             personalBackground={submittedPersonal}
             medicalHistory={statusRecord.medicalHistory || {}}
@@ -6470,9 +6390,10 @@ function Records({
   }
 
   if (step === 0) {
+    const availableForms = (["smape", "mape"] as const).filter(kind => !recordSearchQuery || [kind, examinationForms[kind].title, ...records.filter(record => examinationType(record) === kind).map(record => record.medicalRecordId || "")].some(value => value.toLowerCase().includes(recordSearchQuery)));
     const openForm = () => {
       if (!smpeDraftReady) return;
-      if (patientDrafts.peek(patientUid, "smpe")) {
+      if (patientDrafts.peek(patientUid, draftName)) {
         onSavedRecordOpenChange(Boolean(activeRecordId));
         onFormOpenChange(true);
         setStep(1);
@@ -6511,38 +6432,19 @@ function Records({
       <View style={styles.recordAvailableRow}>
         <Text style={styles.recordListSectionTitle}>Available</Text>
       </View>
-      {showStudentRecord ? <View style={styles.recordListItem}>
-        <Image
-          accessibilityLabel="Alphastar Clinic logo"
-          resizeMode="contain"
-          source={profileLogoImage}
-          style={styles.recordListLogo}
-        />
-        <View style={styles.recordListCopy}>
-          <Text numberOfLines={2} style={styles.recordListTitle}>Student Medical &amp; Physical Examination</Text>
-          <Text numberOfLines={2} style={styles.recordListText}>{latestRecord ? "Review or edit your submitted form" : "Select the arrow to open"}</Text>
-        </View>
-        {latestRecord
-          ? <View style={styles.recordListCompletedActions}>
-              <View style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>Complete</Text></View>
-              <Pressable
-                accessibilityHint="Opens your saved record so you can review or edit it"
-                accessibilityRole="button"
-                onPress={() => openSavedRecord(latestRecord, true)}
-                style={({ pressed }) => [styles.recordListEditCue, pressed && styles.recordListEditCuePressed]}
-              >
-                <Text numberOfLines={1} style={styles.recordListEditCueText}>View / edit</Text>
-              </Pressable>
-            </View>
-          : <Pressable
-              accessibilityHint="Opens the Student Medical and Physical Examination form"
-              accessibilityLabel="Open SMPE form"
-              accessibilityRole="button"
-              onPress={openForm}
-              style={({ pressed }) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}
-            ><AppIcon name="chevron-right" size={20} color="#ffffff" /></Pressable>}
-      </View>
-      : <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical record matches that search.</Text></View>}
+      {availableForms.map(kind => {
+        const saved = records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === kind).sort((a,b) => Date.parse(b.submittedAt || b.recordedAt || "") - Date.parse(a.submittedAt || a.recordedAt || ""))[0];
+        return <View key={kind} style={styles.recordListItem}>
+          <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordListLogo}/>
+          <View style={styles.recordListCopy}><Text numberOfLines={2} style={styles.recordListTitle}>{examinationForms[kind].label}</Text><Text numberOfLines={2} style={styles.recordListText}>{examinationForms[kind].title}</Text>{saved && <Text style={styles.recordListText}>{saved.status || "Pending Review"}</Text>}</View>
+          <Pressable accessibilityRole="button" accessibilityLabel={"Open " + examinationForms[kind].label + " form"} onPress={() => {
+            if (kind !== formType) { onChooseForm?.(kind); return; }
+            initialRecordOpened.current = true;
+            openForm();
+          }} style={({pressed}) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}><AppIcon name="chevron-right" size={20} color="#ffffff"/></Pressable>
+        </View>;
+      })}
+      {!availableForms.length && <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical record matches that search.</Text></View>}
       <View style={styles.recordSafetyImageCard}>
         <Image
           accessibilityLabel="Keep Your Records Safe. Learn more about how your medical information is protected."
@@ -6607,7 +6509,7 @@ function Records({
       <View style={styles.recordPersonalGrid}>
   {personalBackgroundFields.map(([key, label]) => <Fragment key={key}>
     {key === "guardianName" && <View style={styles.recordGuardianSectionHeader}>
-      <Text style={styles.recordSectionSubtitle}>Guardian Information</Text>
+      <Text style={styles.recordSectionSubtitle}>{formType === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
     </View>}
     {key === "dateOfBirth"
     ? <DateOfBirthPicker
@@ -6647,7 +6549,7 @@ function Records({
       containerStyle={styles.recordPersonalGridItem}
       error={personalFieldErrors[key]}
       inputRef={(input) => { personalInputRefs.current[key] = input; }}
-      keyboardType={key === "emailAddress" ? "email-address" : key === "contactNumber" || key === "guardianContactNumber" || key === "age" ? "phone-pad" : "default"}
+      keyboardType={key === "emailAddress" ? "email-address" : key === "contactNumber" || key === "guardianContactNumber" || key === "emergencyContactNumber" || key === "age" ? "phone-pad" : "default"}
       label={key === "guardianContactNumber" ? "Guardian's Phone" : label}
       onChangeText={(value) => {
         setPersonalBackground((current) => ({ ...current, [key]: value }));
@@ -6749,6 +6651,7 @@ function Records({
         </View>
       </View>
       {step === 6 && <SmpeFormPreview
+        examinationType={formType}
         personalBackground={{ ...initialPersonal, ...(activeRecord?.personalBackground || {}) }}
         medicalHistory={activeRecord?.medicalHistory || {}}
         medicalHistoryDetails={activeRecord?.medicalHistoryDetails || {}}
@@ -6775,7 +6678,7 @@ function Records({
         />}
         <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
         {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
-        <Text style={styles.recordReviewHeading}>Guardian Information</Text>
+        <Text style={styles.recordReviewHeading}>{formType === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
         {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
         <Text style={styles.recordReviewHeading}>Medical History</Text>
         {medicalHistoryQuestions.map(([key, label]) => {
@@ -7309,7 +7212,7 @@ function ProfileDetailsForm({
     setLeaving(true);
     const epoch = patientDrafts.generation(profile.userId);
     // Every edit already queues an encrypted, account-scoped draft. Discard
-    // removes only this form, never the saved profile or the booking/SMPE draft.
+    // removes only this form, never the saved profile or the booking/SMAPE draft.
     if (!keepDraft) clearProfileDraft(savedProfileRef.current);
     await patientDrafts.flush();
     if (!formMounted.current || epoch !== patientDrafts.generation(profile.userId)) return;
@@ -8337,8 +8240,8 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Before requesting a home-service appointment, complete your name, contact details, and home address in Profile > Profile details. Then open Book Appointment, choose one service, an available date and time, and review your request. If the app asks you to complete an SMPE form, do that before submitting. Staff must confirm the request. Ask them about any service-specific requirements.",
-        "Bago humiling ng home-service appointment, kumpletuhin ang pangalan, contact details, at address sa Profile > Profile details. Buksan ang Book Appointment, pumili ng isang serbisyo at available na petsa at oras, at suriin ang request. Kung hinihingi ng app ang SMPE form, kumpletuhin muna ito bago mag-submit. Kailangan pa rin ng kumpirmasyon ng staff. Itanong sa kanila ang requirements ng napiling serbisyo.",
+        "Before requesting a home-service appointment, complete your name, contact details, and home address in Profile > Profile details. Then open Book Appointment, choose one service, an available date and time, and review your request. If the app asks you to complete an SMAPE form, do that before submitting. Staff must confirm the request. Ask them about any service-specific requirements.",
+        "Bago humiling ng home-service appointment, kumpletuhin ang pangalan, contact details, at address sa Profile > Profile details. Buksan ang Book Appointment, pumili ng isang serbisyo at available na petsa at oras, at suriin ang request. Kung hinihingi ng app ang SMAPE form, kumpletuhin muna ito bago mag-submit. Kailangan pa rin ng kumpirmasyon ng staff. Itanong sa kanila ang requirements ng napiling serbisyo.",
       ),
       [
         { id: "book", kind: "quick", label: "Book an Appointment" },
@@ -8411,13 +8314,13 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Student Medical & Physical Examination is currently the only available medical record form. We recommend completing it if it is needed for your visit.\n\n1. Open Medical Records and select the form.\n2. Fill in your information, medical history, and vital signs.\n3. Review and submit.\n\nCheck its review status in Profile > Medical History. Other forms are coming soon.",
-        "Ang Student Medical & Physical Examination lang ang available na medical record form sa ngayon. Inirerekomenda naming sagutan ito kung kailangan para sa inyong pagbisita.\n\n1. Buksan ang Medical Records at piliin ang form.\n2. Sagutan ang impormasyon, medical history, at vital signs.\n3. Suriin at i-submit.\n\nMakikita ang review status sa Profile > Medical History. Darating pa ang ibang form.",
-        "Student Medical & Physical Examination lang po ang available na medical record form ngayon. We recommend completing it kung kailangan para sa visit ninyo.\n\n1. Open Medical Records at piliin ang form.\n2. Fill in your information, medical history, at vital signs.\n3. Review at i-submit.\n\nCheck its review status sa Profile > Medical History. Other forms are coming soon.",
+        "Open Medical Records and choose SMAPE for Student Medical & Physical Examination, or MAPE for Medical & Physical Examination. SMAPE asks for school and guardian information; MAPE asks for company/occupation and emergency-contact information. Complete the patient sections and available vital signs, review, and submit. Check the clinic review status in Profile > Medical History. A form is not a diagnosis or signed medical clearance.",
+        "Sa Medical Records, piliin ang SMAPE para sa Student Medical & Physical Examination o MAPE para sa Medical & Physical Examination. May school at guardian information ang SMAPE; may company/occupation at emergency-contact information ang MAPE. Sagutan ang patient sections at available na vital signs, suriin, at i-submit. Tingnan ang clinic review status sa Profile > Medical History. Hindi diagnosis o signed medical clearance ang form.",
+        "Sa Medical Records, piliin ang SMAPE o MAPE. SMAPE has school and guardian details; MAPE has company/occupation and emergency-contact details. Complete the patient sections and available vital signs, review, then submit. Check the clinic review status sa Profile > Medical History. Hindi diagnosis o signed medical clearance ang form.",
       ),
       [
         { id: "open-records", kind: "quick", label: "Go to Medical Records" },
-        ...(hasSubmittedSmpe ? [{ id: "edit-smpe", kind: "quick" as const, label: "Edit your SMPE" }] : []),
+        ...(hasSubmittedSmpe ? [{ id: "edit-smpe", kind: "quick" as const, label: "Edit your latest form" }] : []),
         { id: "staff", kind: "staff", label: "Ask Agent Support" },
         { id: "app", kind: "quick", label: "Back to About the App" },
       ],
@@ -8517,9 +8420,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Your privacy matters. The updated Alphastar Privacy Policy explains your account information, SMPE forms, saved drafts, account security, and chat support.\n\nTap View Privacy Policy to read more, then use Back to return to this chat. Terms and Conditions are also available under Profile > Privacy. Ask clinic staff if you have a privacy question.",
-        "Mahalaga ang privacy mo. Ipinaliwanag sa updated Alphastar Privacy Policy ang account details, SMPE forms, saved drafts, seguridad ng account, at chat support.\n\nPindutin ang Basahin ang Privacy Policy, tapos ang Back para bumalik sa chat. Nasa Profile > Privacy rin ang Terms and Conditions. Magtanong sa clinic staff kung may concern ka tungkol sa privacy.",
-        "Mahalaga ang privacy mo. Ipinaliwanag sa updated Alphastar Privacy Policy ang account details, SMPE forms, saved drafts, seguridad ng account, at chat support.\n\nPindutin ang Basahin ang Privacy Policy, tapos ang Back para bumalik sa chat. Nasa Profile > Privacy rin ang Terms and Conditions. Magtanong sa clinic staff kung may concern ka tungkol sa privacy.",
+        "Your privacy matters. The updated Alphastar Privacy Policy explains your account information, SMAPE forms, saved drafts, account security, and chat support.\n\nTap View Privacy Policy to read more, then use Back to return to this chat. Terms and Conditions are also available under Profile > Privacy. Ask clinic staff if you have a privacy question.",
+        "Mahalaga ang privacy mo. Ipinaliwanag sa updated Alphastar Privacy Policy ang account details, SMAPE forms, saved drafts, seguridad ng account, at chat support.\n\nPindutin ang Basahin ang Privacy Policy, tapos ang Back para bumalik sa chat. Nasa Profile > Privacy rin ang Terms and Conditions. Magtanong sa clinic staff kung may concern ka tungkol sa privacy.",
+        "Mahalaga ang privacy mo. Ipinaliwanag sa updated Alphastar Privacy Policy ang account details, SMAPE forms, saved drafts, seguridad ng account, at chat support.\n\nPindutin ang Basahin ang Privacy Policy, tapos ang Back para bumalik sa chat. Nasa Profile > Privacy rin ang Terms and Conditions. Magtanong sa clinic staff kung may concern ka tungkol sa privacy.",
       ),
       [
         { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
@@ -8532,8 +8435,8 @@ function Chat({
 
   function showTermsOverview(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      "The Terms and Conditions explain responsible use of Alphastar, account security, home-service requests, SMPE forms and the limits of automated chat. Sending a booking request is not clinic confirmation, and chat cannot provide a diagnosis or reset your security codes. Tap below to read the full terms; Back returns to this conversation.",
-      "Ipinaliliwanag ng Terms and Conditions ang tamang paggamit ng Alphastar, account security, home-service requests, SMPE forms at limitasyon ng chatbot. Hindi pa clinic confirmation ang booking request. Hindi nagbibigay ng diagnosis o nagre-reset ng security codes ang chat. Pindutin sa ibaba para basahin; Back para bumalik sa usapan."), [
+      "The Terms and Conditions explain responsible use of Alphastar, account security, home-service requests, SMAPE forms and the limits of automated chat. Sending a booking request is not clinic confirmation, and chat cannot provide a diagnosis or reset your security codes. Tap below to read the full terms; Back returns to this conversation.",
+      "Ipinaliliwanag ng Terms and Conditions ang tamang paggamit ng Alphastar, account security, home-service requests, SMAPE forms at limitasyon ng chatbot. Hindi pa clinic confirmation ang booking request. Hindi nagbibigay ng diagnosis o nagre-reset ng security codes ang chat. Pindutin sa ibaba para basahin; Back para bumalik sa usapan."), [
       { id: "open-terms-and-conditions", kind: "quick", label: "View Terms and Conditions" },
       { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
@@ -8554,8 +8457,8 @@ function Chat({
 
   function showMedicalRecordStatus(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      hasSubmittedSmpe ? "A submitted SMPE form is present in your currently loaded account. Open Profile > Medical History > View SMPE Record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Medical History or open Medical Records to complete the form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
-      hasSubmittedSmpe ? "May submitted SMPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Medical History > View SMPE Record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Medical History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
+      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Profile > Medical History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Medical History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
+      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Medical History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Medical History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
       { id: "open-medical-history", kind: "quick", label: "Open Medical History" },
       { id: "open-records", kind: "quick", label: "Go to Medical Records" },
       { id: "staff", kind: "staff", label: "Talk to Agent Support" },
@@ -8566,9 +8469,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "I can answer questions about Alphastar, clinic hours and location, offered services, home-service requests, parking, appointment booking or status, the Queue, and the SMPE medical record. Tell me which one you need. For a diagnosis, treatment, exact price, or test-preparation advice, please contact clinic staff; I cannot provide medical advice.",
-        "Makakatulong ako sa mga tanong tungkol sa Alphastar, oras at lokasyon ng clinic, mga serbisyo, home-service request, parking, pag-book o status ng appointment, Queue, at SMPE medical record. Sabihin kung alin ang kailangan ninyo. Para sa diagnosis, gamutan, eksaktong presyo, o paghahanda sa test, makipag-ugnayan sa clinic staff; hindi ako nagbibigay ng medical advice.",
-        "Makakasagot po ako tungkol sa Alphastar, clinic hours at location, services, home-service requests, parking, appointment booking/status, Queue, at SMPE medical record. Sabihin lang kung alin. For diagnosis, treatment, exact price, or test preparation, please ask clinic staff; hindi po ako nagbibigay ng medical advice.",
+        "I can answer questions about Alphastar, clinic hours and location, offered services, home-service requests, parking, appointment booking or status, the Queue, and the SMAPE medical record. Tell me which one you need. For a diagnosis, treatment, exact price, or test-preparation advice, please contact clinic staff; I cannot provide medical advice.",
+        "Makakatulong ako sa mga tanong tungkol sa Alphastar, oras at lokasyon ng clinic, mga serbisyo, home-service request, parking, pag-book o status ng appointment, Queue, at SMAPE medical record. Sabihin kung alin ang kailangan ninyo. Para sa diagnosis, gamutan, eksaktong presyo, o paghahanda sa test, makipag-ugnayan sa clinic staff; hindi ako nagbibigay ng medical advice.",
+        "Makakasagot po ako tungkol sa Alphastar, clinic hours at location, services, home-service requests, parking, appointment booking/status, Queue, at SMAPE medical record. Sabihin lang kung alin. For diagnosis, treatment, exact price, or test preparation, please ask clinic staff; hindi po ako nagbibigay ng medical advice.",
       ),
       assistantQuickActions,
     );
@@ -8601,8 +8504,8 @@ function Chat({
         "Wala akong verified na final price quote. Tingnan ang presyong ipinapakita para sa napiling serbisyo sa Book Appointment at kumpirmahin sa staff ang kabuuang bayad, home-service fees, at sakop na lugar. Sabihin kung anong serbisyo ang kailangan. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
       ],
       results: [
-        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMPE form and its review status, use Medical Records and Profile > Medical History.",
-        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMPE form at review status, gamitin ang Medical Records at Profile > Medical History.",
+        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Medical History.",
+        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Medical History.",
       ],
       preparation: [
         "Preparation depends on the exact service or test. Ask clinic staff for the instructions before your appointment. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions. Follow the instructions from your clinician; I can help you find booking and support options.",

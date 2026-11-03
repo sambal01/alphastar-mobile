@@ -2,6 +2,7 @@
 // Offline rendering of the actual Medical History card JSX with synthetic records.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript'), assert = require('node:assert/strict');
 const React = require('react'), { renderToStaticMarkup } = require('react-dom/server'), RN = require('react-native-web');
+const {examinationForms,examinationType}=require('./helpers/examinations.cjs');
 const { chromium } = require('../../alphastar-web/.tmp/chat-browser-tools/node_modules/playwright-core');
 const root = path.resolve(__dirname, '..'), output = path.join(root, '.expo/medical-history-layout');
 const source = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
@@ -14,6 +15,7 @@ const properties = stylesNode.initializer.arguments[0].properties.filter(node =>
 const styles = evaluate(`({${properties.map(node => node.getText(ast)).join(',')}})`, { typography: typographyModule.typography });
 const cardNode = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'renderHistoryCard');
 const renderCard = evaluate(`const ${cardNode.getText(ast)}; renderHistoryCard`, {
+  examinationForms,examinationType,
   React, View: RN.View, Text: RN.Text, Pressable: RN.Pressable, ActivityIndicator: RN.ActivityIndicator, styles, printingRecordId: null,
   viewSubmittedRecord() {}, printSubmittedRecord() {},
   formatDate: value => new Date(value).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }),
