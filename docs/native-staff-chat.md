@@ -1,5 +1,11 @@
 # Built-in staff chat — November 2, 2026
 
+## Version 1.0.73/build 74 — feedback comment restored, November 3, 2026
+
+End conversation retains the Help Bot's **Was our staff helpful?** question and restores the labeled Comment field below equal Like / Dislike choices. Choosing a rating is local; **Submit feedback** saves the selected rating and optional trimmed comment through the existing endpoint. The rating is required and the comment is limited to 1,000 characters. Balanced Continue conversation / Submit feedback controls fit the scrollable feedback pane. Continue does not submit feedback. Save failures preserve the comment/rating and stay retryable; duplicate submissions are blocked. The existing return to the saved chatbot main menu occurs only after a confirmed end and is otherwise unchanged.
+
+The website has the matching comment flow in English/Tagalog and removes obsolete provider wording from current chat guidance. Saved transcripts, ownership checks, compatibility code and historical privacy disclosures are preserved. No backend or storage migration is included. See [the release record](release-1.0.73.md) for verification and publication evidence.
+
 ## Version 1.0.72/build 73 — Back, ending and feedback, November 3, 2026
 
 Mobile staff chat has a white Back / End conversation toolbar beneath the teal header, with a thin divider. Back, the header close control, Android modal Back and the backdrop use the same active-chat decision: Continue conversation preserves the thread and unsent draft; End conversation opens an S-avatar Help Bot prompt, **Was our staff helpful?**, with equal Like / Dislike buttons. Choosing either explicitly submits the matching up/down feedback and ends the current cycle through the existing authenticated endpoint. The interface returns to the saved Help Bot's main menu only after the server confirms the end. Failed saves remain retryable; rapid taps cannot create duplicate requests. No default rating is submitted.

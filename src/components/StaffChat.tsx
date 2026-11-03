@@ -19,6 +19,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
   const [text, setText] = useState(""), [error, setError] = useState("");
   const [loading, setLoading] = useState(true), [sending, setSending] = useState(false), [retry, setRetry] = useState(0);
   const [feedback, setFeedback] = useState(false), [rating, setRating] = useState<"up" | "down" | null>(null);
+  const [comment, setComment] = useState("");
   const [clock, setClock] = useState(Date.now());
   const [requestLoading, setRequestLoading] = useState(false);
   const [leavePrompt, setLeavePrompt] = useState(false);
@@ -73,7 +74,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
     if (!previous || row.updatedAt >= previous.updatedAt) {
       if (row.status === "ended" || previous && row.cycle !== previous.cycle) { typing.current.on = false; typing.current.last = 0; }
       current.current = row; setConversation(row);
-      if (previous && row.cycle !== previous.cycle) { pending.current = null; draft.current = ""; feedbackOpen.current = false; setText(""); setRating(null); setFeedback(false); setLeavePrompt(false); }
+      if (previous && row.cycle !== previous.cycle) { pending.current = null; draft.current = ""; feedbackOpen.current = false; setText(""); setRating(null); setComment(""); setFeedback(false); setLeavePrompt(false); }
     }
   }
   useEffect(() => {
@@ -122,12 +123,12 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
     requestTransition.current = kind === "request"; setRequestLoading(kind === "request");
     if (kind === "end") stopTyping();
     try {
-      const [result] = await Promise.all([kind === "request" ? requestStaffConnection(session, row.id, row.cycle) : endStaffConversation(session, row.id, row.cycle, vote!, ""), kind === "request" ? introductionDelay() : Promise.resolve()]);
+      const [result] = await Promise.all([kind === "request" ? requestStaffConnection(session, row.id, row.cycle) : endStaffConversation(session, row.id, row.cycle, vote!, comment.trim()), kind === "request" ? introductionDelay() : Promise.resolve()]);
       if (generation.current !== epoch) return;
       if (kind === "end" && result.conversation.status !== "ended") throw Error("Conversation was not ended.");
-      accept(result.conversation); feedbackOpen.current = false; draft.current = ""; setFeedback(false); setLeavePrompt(false); setRating(null); setText(""); pending.current = null; nearBottom.current = true;
+      accept(result.conversation); feedbackOpen.current = false; draft.current = ""; setFeedback(false); setLeavePrompt(false); setRating(null); setComment(""); setText(""); pending.current = null; nearBottom.current = true;
       if (kind === "end") onEnded();
-    } catch { if (generation.current === epoch) { operationError.current = kind === "end" ? "Unable to save feedback. Tap Like or Dislike to retry." : "Unable to save. Tap Retry."; setError(operationError.current); void refresh.current(); } }
+    } catch { if (generation.current === epoch) { operationError.current = kind === "end" ? "Unable to save feedback. Tap Submit feedback to retry." : "Unable to save. Tap Retry."; setError(operationError.current); void refresh.current(); } }
     finally { if (generation.current === epoch) { busy.current = false; setSending(false); requestTransition.current = false; setRequestLoading(false); } }
   }
   async function earlier() {
@@ -157,7 +158,12 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
           </View>
         </View>)}
         {feedback ? <><View style={s.messageRow}>{profile("initials", "S")}<View style={s.bubbleContent}><Text style={s.messageSender}>Alphastar Help Bot</Text><View style={s.bubbleSurface}><Text style={s.message}>Was our staff helpful?</Text></View></View></View>
-          <View style={s.feedback}><View style={s.rating}>{(["up", "down"] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === "up" ? "Like" : "Dislike"} accessibilityState={{ selected: rating === value, disabled: sending }} disabled={sending} onPress={() => void action("end", value)} style={[s.choice, s.ratingChoice, rating === value && s.chosen, sending && s.disabled]}><Text style={s.emoji}>{value === "up" ? "👍" : "👎"}</Text><Text style={s.ratingCaption}>{value === "up" ? "Like" : "Dislike"}</Text></Pressable>)}</View>{sending ? <ActivityIndicator accessibilityLabel="Saving feedback" color="#0f766e" /> : null}</View>
+          <View style={s.feedback}>
+            <View style={s.rating}>{(["up", "down"] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === "up" ? "Like" : "Dislike"} accessibilityState={{ selected: rating === value, disabled: sending }} disabled={sending} onPress={() => { if (!busy.current) setRating(value); }} style={[s.choice, s.ratingChoice, rating === value && s.chosen, sending && s.disabled]}><Text style={s.emoji}>{value === "up" ? "👍" : "👎"}</Text><Text style={s.ratingCaption}>{value === "up" ? "Like" : "Dislike"}</Text></Pressable>)}</View>
+            <Text style={s.feedbackLabel}>Comment</Text>
+            <TextInput accessibilityLabel="Feedback comment" placeholder="Share your feedback" placeholderTextColor="#7f9c98" value={comment} onChangeText={setComment} onFocus={focusComposer} onContentSizeChange={keepLatestVisible} onBlur={() => { followComposer.current = false; }} maxLength={1000} multiline editable={!sending} style={[s.input, s.comment]} />
+            <View style={s.feedbackActions}><Pressable accessibilityRole="button" disabled={sending} onPress={continueConversation} style={[s.feedbackAction, s.keepChatting]}><Text style={s.keepChattingText}>Continue conversation</Text></Pressable>{primary(sending ? "Saving…" : "Submit feedback", () => void action("end", rating || undefined), sending || !rating, true)}</View>
+          </View>
         </> : null}
         {!feedback && !leavePrompt && (requestLoading || staffTyping) ? <View style={s.typingRow}><ChatTypingIndicator language="english" logoSource={require("../../assets/alphastarlogo.png")} circleAvatar avatarSize={30} label={`${requestLoading ? "Alphastar Support" : firstName(conversation?.connectedName || "Support assistant")} is typing…`} avatarInitials={requestLoading ? "S" : conversation?.connectedAvatar === "initials" ? conversation.connectedInitials || initials(conversation.connectedName) : undefined} /></View> : null}
       </ScrollView>
