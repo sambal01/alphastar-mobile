@@ -1,12 +1,12 @@
 # Built-in staff chat — November 2, 2026
 
-## Local follow-up — Back, ending and feedback, November 3, 2026
+## Version 1.0.72/build 73 — Back, ending and feedback, November 3, 2026
 
 Mobile staff chat has a white Back / End conversation toolbar beneath the teal header, with a thin divider. Back, the header close control, Android modal Back and the backdrop use the same active-chat decision: Continue conversation preserves the thread and unsent draft; End conversation opens an S-avatar Help Bot prompt, **Was our staff helpful?**, with equal Like / Dislike buttons. Choosing either explicitly submits the matching up/down feedback and ends the current cycle through the existing authenticated endpoint. The interface returns to the saved Help Bot's main menu only after the server confirms the end. Failed saves remain retryable; rapid taps cannot create duplicate requests. No default rating is submitted.
 
-The website follows the same Back decision and feedback-to-main-menu flow. Mobile history remains patient-scoped and saved; backgrounding, logout and unmount still do not end it. A later explicit Continue conversation retains the previous transcript and opens the next cycle. Website minimize still preserves the in-memory guest chat, while refresh/page exit retains the existing exit behavior. No backend or storage migration is required. This follow-up is local source only, not a new APK or deployment.
+The website follows the same Back decision and feedback-to-main-menu flow. Mobile history remains patient-scoped and saved; backgrounding, logout and unmount still do not end it. A later explicit Continue conversation retains the previous transcript and opens the next cycle. Website minimize still preserves the in-memory guest chat, while refresh/page exit retains the existing exit behavior. No backend or storage migration is required. Published with Android 1.0.72/build 73; see [the release record](release-1.0.72.md).
 
-Verification: 1,069 mobile/backend Node tests, TypeScript, 20 real-component React Native Web layouts, 10 selected website tests and the synthetic website lifecycle browser fixture passed. Layouts include 320/390/768 widths and keyboard-height panels. No real patient conversation, production mutation, deployment or physical-device test was performed.
+Pre-release verification: 1,069 mobile/backend Node tests, TypeScript, 20 real-component React Native Web layouts, 10 selected website tests and the synthetic website lifecycle browser fixture passed. Layouts include 320/390/768 widths and keyboard-height panels. These checks used no real patient conversation or physical-device installation. Publication and public download verification are recorded in the release note.
 
 ## Mobile follow-up — 1.0.71 / build 72, November 3, 2026
 
