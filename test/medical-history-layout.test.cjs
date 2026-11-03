@@ -49,6 +49,7 @@ function styles(width = 360) {
 }
 async function fixture(records = [], options = {}) {
   const calls = [], prints = [], alerts = [];
+  const resetScroll = () => options.onResetScroll?.();
   const historyBackRequestRef = { current: null };
   let draftState, replaceRecords;
   const context = {
@@ -60,7 +61,7 @@ async function fixture(records = [], options = {}) {
       draftState = draft;
       return [draft, setDraft, next => setDraft(next || initial()), true];
     },
-    useKeyboardFormScroll: () => ({}), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+    useKeyboardFormScroll: () => ({ resetToTop: resetScroll }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: options.width || 360, fontScale: options.fontScale || 1 }), submittedSmpeHeaderLayout,
     Keyboard: { addListener: () => ({ remove() {} }), dismiss() {} },
     Platform: { OS: 'android' },
@@ -699,6 +700,50 @@ test('Medical Records lists SMAPE first and MAPE below, with explicit separate e
   const buttons=f.tree.root.findAllByType('Pressable').filter(node=>/^Open (?:SMAPE|MAPE) form$/.test(node.props.accessibilityLabel||''));
   assert.deepEqual(buttons.map(node=>node.props.accessibilityLabel),['Open SMAPE form','Open MAPE form']);
   await act(()=>buttons[1].props.onPress());assert.deepEqual(f.calls,[['choose','mape']]);await f.close();
+});
+
+test('SMAPE and MAPE Next open Medical History at the top without clearing answers or resetting while answering', async () => {
+  for (const formType of ['smape', 'mape']) {
+    let resets = 0;
+    const f = await fixture([], { formType, statusOnly: false, initialStep: 1,
+      draft: { personal: { firstName: 'Synthetic' } }, onResetScroll: () => resets++ });
+    const next = () => f.tree.root.findAllByType('PrimaryButton').find(node => node.props.label === 'Next');
+    const firstScroll = f.tree.root.findByType('ScrollView');
+    assert.equal(resets, 1);
+    await act(() => next().props.onPress());
+    assert.match(f.text(), /Medical History/);
+    const historyScroll = f.tree.root.findByType('ScrollView');
+    assert.notEqual(historyScroll, firstScroll, 'Each section has a new native viewport instead of inheriting its offset');
+    assert.equal(resets, 2);
+    assert.equal(f.draft().personal.firstName, 'Synthetic');
+    const yes = f.tree.root.findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => text.props.children === 'Yes'));
+    await act(() => yes.props.onPress());
+    assert.equal(f.draft().history.allergy, 'yes');
+    assert.equal(resets, 2, 'Answer changes must not force the patient back to the top');
+    assert.equal(f.tree.root.findByType('ScrollView'), historyScroll);
+    await act(() => next().props.onPress());
+    assert.equal(resets, 3);
+    const back = f.tree.root.findAllByType('Pressable').find(node => node.findAllByType('Text').some(text => text.props.children === 'Back'));
+    await act(() => back.props.onPress());
+    assert.match(f.text(), /Medical History/);
+    assert.equal(resets, 4);
+    assert.equal(f.draft().history.allergy, 'yes');
+    await f.close();
+  }
+});
+
+test('invalid Patient Information stays on the same viewport and history browsing is not reset', async () => {
+  let resets = 0;
+  const f = await fixture([], { statusOnly: false, initialStep: 1, onResetScroll: () => resets++ });
+  const scroll = f.tree.root.findByType('ScrollView');
+  await act(() => f.tree.root.findByType('PrimaryButton').props.onPress());
+  assert.match(f.text(), /This field is required/);
+  assert.equal(resets, 1);
+  assert.equal(f.tree.root.findByType('ScrollView'), scroll);
+  await f.close();
+  const history = await fixture([], { statusOnly: true, onResetScroll: () => resets++ });
+  assert.equal(resets, 1, 'The form-only reset does not interfere with the saved-record history list');
+  await history.close();
 });
 
 test('MAPE opens with company and emergency-contact fields without copying a SMAPE record', async () => {

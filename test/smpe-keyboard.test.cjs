@@ -374,3 +374,25 @@ test('unmount removes keyboard subscriptions and invalidates queued native work'
   assert.equal(r.scrolls.length, 0);
   assert.ok([...r.listeners.values()].every(callbacks => callbacks.size === 0));
 });
+
+test('explicit section reset clears the old offset, keyboard inset and in-flight focus measurements', () => {
+  const r = runtime(), previous = r.field(650);
+  r.scroll.height = 700;
+  r.setOffset(240);
+  r.hook.focusInput(previous);
+  r.keyboard('keyboardDidShow', 500);
+  r.advance(); r.measureAll(); r.render();
+  assert.equal(r.hook.bottomInset, 300);
+  r.scrolls.length = 0;
+  r.hook.focusInput(previous);
+  r.advance(); r.measureNext();
+  r.hook.resetToTop();
+  r.measureAll(); r.advance(); r.render();
+  assert.equal(r.hook.bottomInset, 0);
+  assert.deepEqual(r.scrolls, [{ x: 0, y: 0, animated: false }], 'Late results cannot scroll the new section away from its heading');
+  r.scroll.height = 400;
+  r.hook.focusInput(r.field(450));
+  r.advance(); r.measureAll();
+  assert.deepEqual(r.scrolls.at(-1), { y: 38, animated: true }, 'The new input uses offset zero rather than the previous section offset');
+  r.unmount();
+});

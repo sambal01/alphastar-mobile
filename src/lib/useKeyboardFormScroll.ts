@@ -42,6 +42,15 @@ export function useKeyboardFormScroll(resetKey: string) {
     pending.current = null;
   }, []);
 
+  const resetToTop = useCallback(() => {
+    focusedInput.current = null;
+    cancelPending();
+    scrollY.current = 0;
+    keyboardTop.current = undefined;
+    setBottomInset(0);
+    scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+  }, [cancelPending]);
+
   const keepFocusedVisible = useCallback(() => {
     cancelPending();
     const request = generation.current;
@@ -135,5 +144,5 @@ export function useKeyboardFormScroll(resetKey: string) {
     scrollY.current = event.nativeEvent.contentOffset.y;
   }, []);
 
-  return { scrollRef, bottomInset, focusInput, blurInput, keepFocusedVisible, onScroll, onFocus, onBlur };
+  return { scrollRef, bottomInset, focusInput, blurInput, keepFocusedVisible, onScroll, onFocus, onBlur, resetToTop };
 }

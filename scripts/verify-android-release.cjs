@@ -96,6 +96,8 @@ for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientA
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
 for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
 for(const required of ['schemas/examination-forms.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
+assert.ok(includedSources.includes('src/lib/useKeyboardFormScroll.ts'), 'Medical form scroll controller is missing');
+for (const text of ['medical-form-', 'resetToTop']) assert.ok(bundle.includes(Buffer.from(text)), 'Medical section scroll fix missing: ' + text);
 for (const [name, digest] of Object.entries(snapshot.previous)) {
   const destination = path.join(folder, name), backup = path.join(evidence, 'apk-backups', name);
   if (!fs.existsSync(destination)) {

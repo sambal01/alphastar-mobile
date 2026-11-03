@@ -172,7 +172,7 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
     examinationPersonalFields: () => [['firstName','First name'],['lastName','Last name']],
     examinationContactFields:new Set(),
     usePatientDraft, patientDrafts: store,
-    useKeyboardFormScroll: () => ({ bottomInset: 0 }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+    useKeyboardFormScroll: () => ({ bottomInset: 0, resetToTop: () => {} }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: 360, fontScale: 1 }),
     submittedSmpeHeaderLayout: load('src/lib/smpeSubmittedHeader.ts').submittedSmpeHeaderLayout,
     Keyboard: { addListener: () => ({ remove() {} }), dismiss() {} }, Platform: { OS: 'android' },

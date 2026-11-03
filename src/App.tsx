@@ -5977,6 +5977,11 @@ function Records({
   stepChangeRef.current = onStepChange;
   useEffect(() => { stepChangeRef.current?.(step); }, [step]);
   const recordKeyboard = useKeyboardFormScroll(`${formOpen}:${step}`);
+  useEffect(() => {
+    if (statusOnly || !formOpen || step < 1 || step > 4) return;
+    Keyboard.dismiss();
+    recordKeyboard.resetToTop();
+  }, [formType, formOpen, statusOnly, step, recordKeyboard.resetToTop]);
   const historyScrollRef = useRef<ScrollView | null>(null);
   const recordInsets = useSafeAreaInsets();
   const recordInputRefs = useRef<Record<string, TextInput | null>>({});
@@ -6486,6 +6491,7 @@ function Records({
     style={styles.recordFlow}
   >
     <ScrollView
+      key={`medical-form-${formType}-${step}`}
       ref={recordKeyboard.scrollRef}
       contentContainerStyle={[styles.recordFlowScrollContent, { paddingBottom: 32 + recordKeyboard.bottomInset }]}
       keyboardDismissMode="on-drag"
