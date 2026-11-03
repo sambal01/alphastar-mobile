@@ -124,6 +124,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     Linking: { async openURL(url) { openedUrls.push(url); } },
     Alert: { alert(...args) { alerts.push(args); } },
     blankSupportMessage: () => ({ topic: '', comments: '', reviewed: false }),
+    Keyboard: { dismiss() {} },
     SupportMessageForm: 'SupportMessageForm', Clipboard: { async setStringAsync(value) { clipboardCopies.push(value); } },
     KeyboardAvoidingView: 'KeyboardAvoidingView', View: 'View', Text: 'Text',
     ScrollView: 'ScrollView', TextInput: 'TextInput', Pressable: 'Pressable',
@@ -162,13 +163,13 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     savedConversation: () => savedConversation,
     savedLegalPage: () => savedLegalPage,
     messages: () => render().filter(node => node.type === 'AssistantBubble').map(node => node.props.message),
-    ensureReady() { render(); this.runReplies(2000); },
+    ensureReady() { render(); this.runReplies(context.CHAT_INTRO_DELAY_MS); },
     setComposer(text) { this.ensureReady(); render().find(node => node.type === 'TextInput').props.onChangeText(text); },
     send(text) {
       this.setComposer(text);
       render().find(node => ['Send message', 'Ipadala ang mensahe'].includes(node.props?.accessibilityLabel)).props.onPress();
     },
-    action(action) { this.ensureReady(); render().find(node => node.type === 'AssistantBubble').props.onActionPress(action); },
+    action(action, sourceMessageId) { this.ensureReady(); render().find(node => node.type === 'AssistantBubble').props.onActionPress(action, sourceMessageId); },
     toggleLanguage() { render().find(node => ['Switch chat to Tagalog', 'Gawing English ang chat'].includes(node.props?.accessibilityLabel)).props.onPress(); },
     feedback(id, vote) { render().find(node => node.type === 'AssistantBubble').props.onFeedback(id, vote); },
     displayedMessages() { return render().filter(node => node.type === 'AssistantBubble').map(node => ({ ...node.props, text: context.assistantMessageText(node.props.message, node.props.language) })); },
@@ -420,13 +421,13 @@ test('opening chat normally discards a saved Privacy conversation', () => {
   assert.ok(nav.chatInitialConversations().every(saved => saved === undefined));
 });
 
-test('the main menu appears after the matching two-second opening intro', () => {
+test('the main menu appears after the one-second opening intro', () => {
   const chat = chatHarness();
   assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), true);
   assert.equal(chat.messages().length, 0);
   assert.equal(chat.render().some(node => node.type === 'TextInput'), false, 'Composer is hidden during the intro');
-  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 2000).length, 1);
-  chat.runReplies(2000);
+  assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1000).length, 1);
+  chat.runReplies(1000);
   assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), false);
   assert.equal(chat.snapshot().welcomeTopicsReady, true);
   const menu = chat.messages()[0].actions;
@@ -1014,16 +1015,13 @@ test('negative feedback offers another question or staff without automatically o
   chat.unmount();
 });
 
-test('negative feedback remembers an older answer and shows its simpler guide without touching the draft', () => {
+test('negative feedback explains the current answer without touching the draft', () => {
   const initial = { ...conversation(), assistantLanguage: 'english', bookingStep: 'idle' };
   const chat = chatHarness(initial);
   chat.action({ id: 'about-records', kind: 'quick', label: 'About Medical Records' });
   chat.runReplies(1500);
   const original = chat.messages().at(-1);
   assert.equal(original.feedbackTopic, 'records-guide');
-  chat.action({ id: 'how-to-book', kind: 'quick', label: 'About Home Services' });
-  chat.runReplies(1500);
-  assert.equal(chat.messages().at(-1).feedbackTopic, 'booking-guide');
   chat.feedback(original.id, 'unhelpful');
   chat.feedback(original.id, 'unhelpful');
   assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1500).length, 1);
@@ -1045,6 +1043,60 @@ test('negative feedback remembers an older answer and shows its simpler guide wi
   assert.equal(chat.bookingOpens(), 0); assert.equal(chat.bookingSubmissions(), 0); assert.equal(chat.supportOpens(), 0);
   assert.deepEqual(chat.openedUrls, []); assert.deepEqual(chat.openedAppPages, []);
   chat.unmount();
+});
+
+test('My Schedule, privacy, terms and security topics all provide Back to Main Menu',()=>{
+ for(const id of ['status','privacy-policy','terms-and-conditions','security-help','pin-help','authenticator-help','authenticator-recovery']){
+  const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
+  chat.action({id,kind:'quick',label:id});chat.runReplies();const reply=chat.messages().at(-1),back=reply.actions.find(action=>action.id==='main-menu');
+  assert.ok(back,id);assert.equal(back.label,'Back to Main Menu');chat.action(back,reply.id);chat.runReplies();
+  assert.ok(chat.messages().at(-1).actions.some(action=>action.id==='about'));assert.equal(chat.bookingSubmissions(),0);chat.unmount();
+ }
+});
+
+test('staff handoff returns to the main menu instead of Continue with AlphaStar Assistant',()=>{
+ const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
+ chat.action({id:'staff',kind:'staff',label:'Talk to Agent Support'});chat.runReplies();const handoff=chat.messages().at(-1);
+ assert.equal(handoff.actions.some(action=>action.id==='continue-ai'),false);
+ const back=handoff.actions.find(action=>action.id==='main-menu');assert.equal(back.label,'Back to Main Menu');
+ chat.action(back,handoff.id);chat.runReplies();assert.ok(chat.messages().at(-1).actions.some(action=>action.id==='status'));assert.equal(chat.supportOpens(),0);chat.unmount();
+});
+
+test('stale topic, navigation and feedback controls cannot reopen an earlier topic, even after restoring history',()=>{
+ const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
+ chat.action({id:'privacy-policy',kind:'quick',label:'Privacy Policy'});chat.runReplies();const old=chat.messages().at(-1);
+ const oldBubble=chat.render().find(node=>node.type==='AssistantBubble'&&node.props.message.id===old.id),oldCallback=oldBubble.props.onActionPress;
+ assert.equal(oldBubble.props.actionsActive,true);
+ chat.send('How can I book a home service?');
+ assert.equal(chat.render().filter(node=>node.type==='AssistantBubble'&&node.props.actionsActive).length,0,'Old buttons hide while the next reply is being prepared');
+ oldCallback(old.actions.find(action=>action.id==='open-privacy-policy'),old.id);assert.equal(chat.savedLegalPage(),undefined);
+ chat.runReplies();const latest=chat.messages().at(-1),before=chat.messages().length;
+ assert.equal(chat.render().find(node=>node.type==='AssistantBubble'&&node.props.message.id===old.id).props.actionsActive,false);
+ chat.action(old.actions.find(action=>action.id==='main-menu'),old.id);chat.feedback(old.id,'unhelpful');assert.equal(chat.messages().length,before);
+ assert.equal(chat.render().filter(node=>node.type==='AssistantBubble'&&node.props.actionsActive).length,1);
+ const saved=chat.autoSavedConversation();chat.unmount();const restored=chatHarness(saved);
+ restored.action(old.actions.find(action=>action.id==='open-privacy-policy'),old.id);assert.equal(restored.savedLegalPage(),undefined);
+ assert.equal(restored.render().find(node=>node.type==='AssistantBubble'&&node.props.message.id===latest.id).props.actionsActive,true);restored.unmount();
+});
+
+test('cancel support draft adds only Cancel, clears the draft, and restores topics without sharing comments',()=>{
+ const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
+ chat.action({id:'support-message',kind:'quick',label:'Prepare a Support Message'});
+ const form=chat.render().find(node=>node.type==='SupportMessageForm');form.props.onChange({topic:'app',comments:'Synthetic unsent concern',reviewed:false});chat.render();form.props.onCancel();chat.runReplies();
+ form.props.onChange({topic:'app',comments:'Late cancelled input',reviewed:true});form.props.onPrepare('Late cancelled input');form.props.onCancel();
+ const saved=chat.autoSavedConversation();assert.equal(Boolean(saved.supportFormOpen),false);assert.equal(saved.supportDraft,undefined);
+ assert.equal(saved.messages.at(-2).role,'patient');assert.equal(saved.messages.at(-2).text,'Cancel');assert.ok(saved.messages.at(-1).actions.some(action=>action.id==='support-message'));
+ assert.doesNotMatch(JSON.stringify(saved),/Synthetic unsent concern|Late cancelled input/);assert.equal(chat.supportOpens(),0);assert.equal(chat.bookingSubmissions(),0);chat.unmount();
+});
+
+test('typing a new topic closes the support form without sharing its unfinished draft or disabling the new topic',()=>{
+ const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
+ chat.action({id:'support-message',kind:'quick',label:'Prepare a Support Message'});const form=chat.render().find(node=>node.type==='SupportMessageForm');
+ form.props.onChange({topic:'app',comments:'Unfinished support draft',reviewed:false});chat.render();
+ chat.send('What are the clinic hours?');chat.runReplies();assert.equal(chat.render().some(node=>node.type==='SupportMessageForm'),false);
+ const saved=chat.autoSavedConversation(),latest=chat.messages().at(-1);assert.equal(saved.supportFormOpen,false);assert.equal(saved.supportDraft.comments,'Unfinished support draft');
+ assert.equal(chat.render().find(node=>node.type==='AssistantBubble'&&node.props.message.id===latest.id).props.actionsActive,true);
+ assert.equal(chat.messages().some(message=>message.text.includes('Unfinished support draft')),false);assert.equal(chat.supportOpens(),0);chat.unmount();
 });
 
 test('a recovery action survives chat navigation, uses the chosen language and leaves patient messages unchanged', () => {
@@ -1144,6 +1196,7 @@ test('Prepare a Support Message opens the reference-style form and prepares a co
   form().props.onPrepare('Hello, Alphastar staff.\nThe app does not open.'); chat.runReplies();
   assert.equal(form(), undefined);
   const prepared = chat.messages().at(-1); assert.match(prepared.text, /Prepared message \(not sent\)/);
+  assert.equal(prepared.actions.find(action => action.id === 'staff').label, 'Chat with staff');
   const copy = prepared.actions.find(action => action.kind === 'copy'); assert.equal(chat.clipboardCopies.length, 0);
   chat.action(copy); await Promise.resolve();
   assert.deepEqual(chat.clipboardCopies, ['Hello, Alphastar staff.\nThe app does not open.']);
@@ -1170,5 +1223,7 @@ test('saved support-form drafts survive legal-page snapshots and cancel does not
   const restored = chatHarness(saved), form = restored.render().find(node => node.type === 'SupportMessageForm');
   assert.equal(form.props.draft.topic, 'smpe'); const count = restored.messages().length; form.props.onCancel();
   assert.equal(restored.render().some(node => node.type === 'SupportMessageForm'), false);
-  assert.equal(restored.messages().length, count); assert.equal(restored.supportOpens(), 0); restored.unmount();
+  assert.equal(restored.messages().length, count + 1); assert.equal(restored.messages().at(-1).text, 'Huwag ituloy');
+  restored.runReplies();assert.ok(restored.messages().at(-1).actions.some(action => action.id === 'support-message'));
+  assert.equal(restored.autoSavedConversation().supportDraft, undefined);assert.equal(restored.supportOpens(), 0); restored.unmount();
 });

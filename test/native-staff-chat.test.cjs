@@ -3,9 +3,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const compile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
 function component(api){
   const module={exports:{}},timers=[],delays=[];
-  const listeners={},typing=[];api={sendStaffTyping:async(...args)=>{typing.push(args);},...api};
-  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setTimeout:(fn,ms)=>{if(ms===1000){delays.push(fn);return -delays.length;}return setTimeout(fn,ms);},clearTimeout:id=>{if(typeof id==='number'&&id<0)delays[-id-1]=null;else clearTimeout(id);},setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Image:'Image',Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:(event,fn)=>{listeners[event]=fn;return {remove(){}};}}};if(name==='./ChatTypingIndicator')return ({label,logoSource,avatarInitials})=>React.createElement('View',{accessibilityLabel:label},avatarInitials?React.createElement('Text',null,avatarInitials):React.createElement('Image',{source:logoSource}),React.createElement('Text',null,label));if(name==='../lib/staffChat')return api;if(name==='../../assets/alphastarlogo.png')return 1;if(name==='../lib/chatPresentation'){const helper={exports:{}};vm.runInNewContext(compile('src/lib/chatPresentation.ts'),{exports:helper.exports,module:helper});return helper.exports;}throw Error(name);}});
-  return {Component:module.exports.default,timers,listeners,typing,reveal:()=>Renderer.act(async()=>{for(const fn of delays.splice(0))fn?.();})};
+  const listeners={},typing=[],keyboard={dismissals:0};api={sendStaffTyping:async(...args)=>{typing.push(args);},...api};
+  vm.runInNewContext(compile('src/components/StaffChat.tsx'),{exports:module.exports,module,Date,Map,Error,setTimeout:(fn,ms)=>{if(ms===1000){delays.push(fn);return -delays.length;}return setTimeout(fn,ms);},clearTimeout:id=>{if(typeof id==='number'&&id<0)delays[-id-1]=null;else clearTimeout(id);},setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==='react')return React;if(name==='react/jsx-runtime')return require(name);if(name==='react-native')return {ActivityIndicator:'ActivityIndicator',Image:'Image',Keyboard:{dismiss(){keyboard.dismissals++;}},Pressable:'Pressable',ScrollView:'ScrollView',Text:'Text',TextInput:'TextInput',View:'View',StyleSheet:{create:row=>row},AppState:{currentState:'active',addEventListener:(event,fn)=>{listeners[event]=fn;return {remove(){}};}}};if(name==='./ChatTypingIndicator')return ({label,logoSource,avatarInitials})=>React.createElement('View',{accessibilityLabel:label},avatarInitials?React.createElement('Text',null,avatarInitials):React.createElement('Image',{source:logoSource}),React.createElement('Text',null,label));if(name==='../lib/staffChat')return api;if(name==='../../assets/alphastarlogo.png')return 1;if(name==='../lib/chatPresentation'){const helper={exports:{}};vm.runInNewContext(compile('src/lib/chatPresentation.ts'),{exports:helper.exports,module:helper});return helper.exports;}throw Error(name);}});
+  return {Component:module.exports.default,timers,listeners,typing,keyboard,reveal:()=>Renderer.act(async()=>{for(const fn of delays.splice(0))fn?.();})};
 }
 const merge=(a,b)=>[...new Map([...a,...b].map(row=>[row.id,row])).values()];
 const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
@@ -39,7 +39,7 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  const api={mergeStaffMessages:merge,staffMessageId:()=>"c".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),
  requestStaffConnection:async(_session,id,cycle)=>{requestCount++;assert.equal(id,row.id);assert.equal(cycle,row.cycle);row={...row,status:"waiting",cycle:requestCount,updatedAt:"2026-11-02T05:0"+requestCount+":00Z"};return {conversation:row};},
  endStaffConversation:async(...args)=>{ended=args;row={...row,status:"ended",updatedAt:"2026-11-02T05:01:01Z"};return {conversation:row};}};
- const {Component,reveal}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
+ const {Component,reveal,keyboard}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
  assert.equal(tree.root.findAllByType("ScrollView").length,0);await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,0);
@@ -48,8 +48,12 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  assert.ok(tree.root.findAllByType("Text").some(node=>text(node)==="S"));await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,1);
  await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
- assert.equal(press(tree,"End conversation").props.disabled,true);
+ assert.equal(keyboard.dismissals,1);
+ assert.equal(press(tree,"End conversation").props.disabled,false);
+ await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
+ assert.equal(ended,undefined);assert.match(JSON.stringify(tree.toJSON()),/Choose Helpful or Not helpful/);
  await Renderer.act(async()=>press(tree,"Helpful").props.onPress());
+ assert.doesNotMatch(JSON.stringify(tree.toJSON()),/Choose Helpful or Not helpful/);
  await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("Synthetic feedback"));
  await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
  assert.equal(ended[3],"up");assert.equal(ended[4],"Synthetic feedback");
@@ -123,5 +127,22 @@ test('human typing stays inside the message scroller and does not pull a patient
  assert.equal(moves[0].animated,true);
  const source=fs.readFileSync('src/components/StaffChat.tsx','utf8'); assert.match(source,/circleAvatar avatarSize=\{30\}/);
  assert.match(source,/typingRow: \{[^}]*backgroundColor: "transparent"/);
+ await Renderer.act(async()=>tree.unmount());
+});
+
+test('staff composer has visible placeholder and follows focus, typing, keyboard resize and multiline growth',async()=>{
+ const row=chat();Object.assign(row,{connectedName:'Alphastar Staff',typing:{staff:{expiresAt:Date.now()+60000}}});
+ const {Component,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=> '9'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ const props={session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}},moves=[];let tree;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props),{createNodeMock:element=>element.type==='ScrollView'?{scrollToEnd:options=>moves.push(options)}:null});});await reveal();
+ const history=()=>tree.root.findByType('ScrollView'),field=()=>tree.root.findByType('TextInput');
+ assert.equal(field().props.placeholder,'Type your message...');assert.equal(field().props.placeholderTextColor,'#7f9c98');
+ const readEarlier=async()=>{await Renderer.act(async()=>{history().props.onScrollBeginDrag();history().props.onScroll({nativeEvent:{contentOffset:{y:100},contentSize:{height:2000},layoutMeasurement:{height:400}}});});};
+ await readEarlier();await Renderer.act(async()=>field().props.onFocus());assert.equal(moves.at(-1).animated,true);
+ const beforeResize=moves.length;await Renderer.act(async()=>{tree.update(React.createElement(Component,{...props,height:280}));history().props.onLayout();});assert.ok(moves.length>beforeResize);assert.equal(moves.at(-1).animated,false);
+ await readEarlier();const beforeTyping=moves.length;await Renderer.act(async()=>field().props.onChangeText('My question'));assert.ok(moves.length>beforeTyping);
+ const beforeGrowth=moves.length;await Renderer.act(async()=>field().props.onContentSizeChange({nativeEvent:{contentSize:{height:100}}}));assert.ok(moves.length>beforeGrowth);
+ assert.equal(history().props.style.minHeight,0);assert.equal(field().parent.props.style.flexShrink,0);
+ await readEarlier();const stopped=moves.length;history().props.onContentSizeChange(300,2100);assert.equal(moves.length,stopped,'A deliberate scroll up still allows reading old messages');
  await Renderer.act(async()=>tree.unmount());
 });

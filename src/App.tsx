@@ -25,7 +25,7 @@ import { assistantFeedbackTopic, assistantRecoveryActions, assistantSimplerExpla
 import { privacyPolicyNotice, termsAndConditionsNotice, type PatientLegalNotice } from "./lib/legalNotices";
 import { createHelpPromptCycle } from "./lib/helpPromptCycle";
 import {
-  assistantActionLabel, assistantCopyText, assistantFeedbackCopy, assistantMessageText,
+  assistantActionLabel, assistantActiveMessageId, assistantCopyText, assistantFeedbackCopy, assistantMessageText,
   assistantNavigates, assistantRelativeTime, assistantRequestedLanguage, assistantSentTime,
   assistantWelcomeCopy, CHAT_INTRO_DELAY_MS, CHAT_TIMESTAMP_INTERVAL_MS, CHAT_TOPIC_DELAY_MS,
   type AssistantLocalizedCopy, type ChatFeedback,
@@ -7893,16 +7893,22 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
 function SavedChat({ patientId, ...props }: React.ComponentProps<typeof Chat> & { patientId: string }) {
   const history = usePatientChatHistory(patientId, props.initialConversation);
   const [errorHeight, setErrorHeight] = useState(0);
+  const [introFor, setIntroFor] = useState("");
+  useEffect(() => {
+    setIntroFor("");
+    const timer = setTimeout(() => setIntroFor(patientId), CHAT_INTRO_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [patientId]);
   return <View style={{ height: props.chatHeight + tawkHeaderHeight, width: "100%" }}>
     {!!history.error && <View style={styles.chatHistoryError} onLayout={event => setErrorHeight(event.nativeEvent.layout.height)}>
       <Text accessibilityRole="alert" style={styles.chatHistoryErrorText}>{history.error}</Text>
       <Pressable accessibilityRole="button" onPress={history.retry} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Retry</Text></Pressable>
     </View>}
-    {history.ready ? <Chat {...props} key={`${patientId}:${history.revision}`} chatHeight={Math.max(0, props.chatHeight - (history.error ? errorHeight : 0))}
+    {history.ready && introFor === patientId ? <Chat {...props} key={`${patientId}:${history.revision}`} openingComplete chatHeight={Math.max(0, props.chatHeight - (history.error ? errorHeight : 0))}
       initialConversation={history.value} onConversationChange={history.save} />
       : <View style={styles.assistantIntro}>
         {!history.error && <ActivityIndicator accessibilityLabel="Opening saved chat" color="#0d847b" />}
-        <Pressable accessibilityRole="button" onPress={props.onBack} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Close</Text></Pressable>
+        {!!history.error && <Pressable accessibilityRole="button" onPress={props.onBack} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Close</Text></Pressable>}
       </View>}
   </View>;
 }
@@ -7923,6 +7929,7 @@ function Chat({
   onRefreshAppointments,
   onSubmitAppointment,
   onConversationChange,
+  openingComplete = false,
   patientEmail,
   patientName,
   patientPhone,
@@ -7942,6 +7949,7 @@ function Chat({
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
   onConversationChange?: (conversation: AssistantConversationState) => void;
+  openingComplete?: boolean;
   patientEmail: string;
   patientName: string;
   patientPhone: string;
@@ -7969,7 +7977,7 @@ function Chat({
   const [isTyping, setIsTyping] = useState(false);
   const pendingHandoffSummary = "";
   const [composerText, setComposerText] = useState(initialConversation?.composerText ?? "");
-  const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(initialConversation?.welcomeTopicsReady ?? false);
+  const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(openingComplete || (initialConversation?.welcomeTopicsReady ?? false));
   const [supportFormOpen, setSupportFormOpen] = useState(initialConversation?.supportFormOpen ?? false);
   const [supportDraft, setSupportDraft] = useState<SupportMessageDraft>(() => initialConversation?.supportDraft ?? blankSupportMessage());
   const [messages, setMessages] = useState<AssistantMessage[]>(() => initialConversation?.messages ?? [
@@ -7984,6 +7992,11 @@ function Chat({
       feedbackEligible: false,
     },
   ]);
+  const activeActionMessageRef = useRef("");
+  const supportFormActiveRef = useRef(supportFormOpen);
+  supportFormActiveRef.current = supportFormOpen;
+  const activeActionMessageId = supportFormOpen ? "" : assistantActiveMessageId(messages);
+  activeActionMessageRef.current = activeActionMessageId;
 
   useEffect(() => {
     if (welcomeTopicsReady) return;
@@ -8085,14 +8098,29 @@ function Chat({
   useEffect(() => { onConversationChange?.(captureConversation()); },
     [messages, composerText, assistantLanguage, bookingDraft, bookingStep, welcomeTopicsReady, feedback, isTyping, supportFormOpen, supportDraft, onConversationChange]);
 
-  function openSupportForm() { setBookingStep("idle"); setSupportFormOpen(true); }
+  function openSupportForm() { setBookingStep("idle"); supportFormActiveRef.current = true; setSupportFormOpen(true); }
+  function changeSupportDraft(value: SupportMessageDraft) { if (supportFormActiveRef.current) setSupportDraft(value); }
+  function showMainMenu(language = assistantLanguage) {
+    lastClinicTopicRef.current = "unknown";
+    queueAssistantMessage(replyForLanguage(language, "What would you like help with? Choose a topic below.", "Saan mo kailangan ng tulong? Pumili ng paksa sa ibaba."), assistantQuickActions, undefined, { feedback: false });
+  }
+  function cancelSupportForm() {
+    if (!supportFormActiveRef.current || isSubmittingBooking || pendingAssistantMessagesRef.current.length) return;
+    supportFormActiveRef.current = false;
+    Keyboard.dismiss(); setSupportFormOpen(false); setSupportDraft(blankSupportMessage());
+    appendPatientMessage(assistantActionLabel("Cancel", assistantLanguage));
+    showMainMenu();
+  }
   function prepareSupportComment(message: string) {
+    if (!supportFormActiveRef.current || isSubmittingBooking || pendingAssistantMessagesRef.current.length) return;
+    supportFormActiveRef.current = false;
     setSupportFormOpen(false); setSupportDraft(blankSupportMessage());
     appendPatientMessage(assistantLanguage === "english" ? "Prepare message" : "Gumawa ng message");
     queueAssistantMessage(`${assistantLanguage === "english" ? "Prepared message (not sent)" : "Handang message (hindi pa naipadala)"}\n\n${message}`, [
       { id: `copy-support:${assistantMessageId()}`, kind: "copy", label: "Copy message", value: message },
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "staff", kind: "staff", label: "Chat with staff" },
       { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
+      { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { feedback: false });
   }
 
@@ -8140,7 +8168,7 @@ function Chat({
   }
 
   function handleFeedback(messageId: string, vote: ChatFeedback) {
-    if (isSubmittingBooking || pendingAssistantMessagesRef.current.length || feedbackRef.current[messageId]) return;
+    if (messageId !== activeActionMessageRef.current || isSubmittingBooking || pendingAssistantMessagesRef.current.length || feedbackRef.current[messageId]) return;
     const message = messages.find(item => item.id === messageId);
     if (!message || message.role !== "assistant" || message.greetingName || message.feedbackEligible === false) return;
     feedbackRef.current = { ...feedbackRef.current, [messageId]: vote };
@@ -8152,6 +8180,7 @@ function Chat({
   }
 
   function appendPatientMessage(text: string) {
+    activeActionMessageRef.current = "";
     const patientMessage = makeAssistantMessage("patient", text);
     setMessages((current) => [...current, patientMessage]);
     return patientMessage;
@@ -8302,6 +8331,7 @@ function Chat({
         ...(!preparedMessage && appointments.length ? [{ id: "prepare-schedule", kind: "quick" as const, label: "Prepare schedule message" }] : []),
         { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
       undefined, { topic: "appointment-status", ...(preparedMessage ? { feedback: false } : {}) },
     );
@@ -8464,6 +8494,7 @@ function Chat({
         { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
         { id: "open-terms-and-conditions", kind: "quick", label: "View Terms and Conditions" },
         { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
     );
   }
@@ -8474,6 +8505,7 @@ function Chat({
       "Ipinaliliwanag ng Terms and Conditions ang tamang paggamit ng Alphastar, account security, home-service requests, SMPE forms at limitasyon ng chatbot. Hindi pa clinic confirmation ang booking request. Hindi nagbibigay ng diagnosis o nagre-reset ng security codes ang chat. Pindutin sa ibaba para basahin; Back para bumalik sa usapan."), [
       { id: "open-terms-and-conditions", kind: "quick", label: "View Terms and Conditions" },
       { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
+      { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { topic: "terms" });
   }
 
@@ -8485,6 +8517,7 @@ function Chat({
       { id: "authenticator-recovery", kind: "quick", label: "Lost Authenticator or Recovery Codes" },
       { id: "open-security-settings", kind: "quick", label: "Open Security Settings" },
       { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { topic });
   }
 
@@ -8561,7 +8594,7 @@ function Chat({
       [
         { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
         { id: "connect-human", kind: "quick", label: "Chat with staff" },
-        { id: "continue-ai", kind: "quick", label: "Continue with AlphaStar Assistant" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
     );
   }
@@ -8878,6 +8911,7 @@ function Chat({
   function handleSendMessage() {
     const text = composerText.trim();
     if (!text || isSubmittingBooking || !welcomeTopicsReady || pendingAssistantMessagesRef.current.length) return;
+    if (supportFormActiveRef.current) { supportFormActiveRef.current = false; setSupportFormOpen(false); }
 
     const requestedLanguage = assistantRequestedLanguage(text);
     if (requestedLanguage) languagePinnedRef.current = true;
@@ -8926,7 +8960,13 @@ function Chat({
     handleGeneralMessage(text, language, patientMessage);
   }
 
-  function handleActionPress(action: AssistantAction) {
+  function handleActionPress(action: AssistantAction, sourceMessageId?: string) {
+    if (sourceMessageId) {
+      if (sourceMessageId !== activeActionMessageRef.current) return;
+      const offered = messages.find(message => message.id === sourceMessageId)?.actions?.find(item => item.id === action.id && item.kind === action.kind);
+      if (!offered) return;
+      action = offered;
+    }
     if (isSubmittingBooking || !welcomeTopicsReady || (pendingAssistantMessagesRef.current.length && !assistantNavigates(action.id))) return;
     const previousDelay = browseReplyDelayRef.current;
     browseReplyDelayRef.current = CHAT_TOPIC_DELAY_MS;
@@ -9054,8 +9094,7 @@ function Chat({
       return;
     }
     if (action.id === "main-menu") {
-      lastClinicTopicRef.current = "unknown";
-      queueAssistantMessage("What would you like help with? Choose a topic below.", assistantQuickActions);
+      showMainMenu(language);
       return;
     }
     if (action.id === "parking") {
@@ -9110,7 +9149,7 @@ function Chat({
     }
 
     if (action.id === "continue-ai") {
-      queueAssistantMessage("No problem. We can continue here. What would you like help with?", assistantQuickActions);
+      showMainMenu(language);
       return;
     }
 
@@ -9213,14 +9252,15 @@ function Chat({
               language={assistantLanguage}
               now={timestampNow}
               isBusy={isTyping || isSubmittingBooking}
+              actionsActive={message.id === activeActionMessageId}
               feedback={feedback[message.id]}
               onFeedback={handleFeedback}
             />
           ))}
           {supportFormOpen && <SupportMessageForm draft={supportDraft} language={assistantLanguage}
-            disabled={isTyping || isSubmittingBooking} onChange={setSupportDraft} onPrepare={prepareSupportComment}
+            disabled={isTyping || isSubmittingBooking} onChange={changeSupportDraft} onPrepare={prepareSupportComment}
             onLayout={offset => { supportFormOffsetRef.current = offset; }}
-            onCancel={() => { setSupportFormOpen(false); setSupportDraft(blankSupportMessage()); }} />}
+            onCancel={cancelSupportForm} />}
           {isTyping && <TypingIndicator language={assistantLanguage} />}
         </ScrollView> : <View style={styles.assistantIntro} accessibilityRole="progressbar" accessibilityLabel={assistantLanguage === "english" ? "Opening Alphastar Help Bot" : "Binubuksan ang Alphastar Help Bot"}>
           <ActivityIndicator size="large" color="#0d847b" />
@@ -9274,14 +9314,16 @@ function AssistantBubble({
   language = "english",
   now = Date.now(),
   isBusy = false,
+  actionsActive = true,
   feedback,
   onFeedback,
 }: {
   message: AssistantMessage;
-  onActionPress: (action: AssistantAction) => void;
+  onActionPress: (action: AssistantAction, sourceMessageId?: string) => void;
   language?: AssistantLanguage;
   now?: number;
   isBusy?: boolean;
+  actionsActive?: boolean;
   feedback?: ChatFeedback;
   onFeedback?: (messageId: string, vote: ChatFeedback) => void;
 }) {
@@ -9325,7 +9367,7 @@ function AssistantBubble({
         <Text accessibilityLiveRegion="none" style={[styles.assistantTimestamp, isPatient && styles.assistantPatientTimestamp]}>
           {timeLabel}
         </Text>
-        {!isPatient && !isSystem && !message.greetingName && message.feedbackEligible !== false && onFeedback && <View
+        {actionsActive && !isPatient && !isSystem && !message.greetingName && message.feedbackEligible !== false && onFeedback && <View
           accessibilityLabel={tagalog ? "Nakatulong ba ito?" : "Was this helpful?"} style={styles.assistantFeedback}>
           <Text accessibilityLiveRegion="polite" allowFontScaling={false} style={styles.assistantFeedbackText}>
             {feedback ? (feedback === "helpful" ? (tagalog ? "Salamat! Nakatulong ang sagot." : "Thanks! This answer helped.") : (tagalog ? "Salamat. Piliin ang susunod na hakbang sa ibaba." : "Thanks. Choose a next step below.")) : (tagalog ? "Nakatulong ba ito?" : "Did this help?")}
@@ -9345,11 +9387,11 @@ function AssistantBubble({
             </Pressable>)}
           </View>
         </View>}
-        {!!message.actions?.length && <View style={styles.assistantActionWrap}>
+        {actionsActive && !!message.actions?.length && <View style={styles.assistantActionWrap}>
           {message.actions.map(action => {
             const disabled = isBusy && !assistantNavigates(action.id);
             return <Pressable key={action.id} accessibilityRole="button" disabled={disabled}
-              accessibilityState={{ disabled }} onPress={() => onActionPress(action)}
+              accessibilityState={{ disabled }} onPress={() => onActionPress(action, message.id)}
               style={({ pressed }) => [styles.assistantActionButton, action.kind === "staff" && styles.assistantStaffButton,
                 disabled && styles.assistantActionDisabled, pressed && styles.assistantActionPressed]}>
               <Text allowFontScaling={false} style={[styles.assistantActionText, action.kind === "staff" && styles.assistantStaffButtonText]}>

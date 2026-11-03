@@ -1,5 +1,15 @@
 # Built-in staff chat — November 2, 2026
 
+## Mobile follow-up — 1.0.71 / build 72, November 3, 2026
+
+Chat with Us opens with a spinner-only, one-second minimum presentation delay; the normal loader no longer has a Close button. Saved-history hydration must also finish before mounting the chat. Passing the completed opening state to the Help Bot avoids a second introduction delay. Failed history loads still offer Retry/Close and never replace a saved conversation with an empty transcript. Normal in-chat close/back behavior remains available.
+
+The staff composer shows **Type your message...** with an explicit placeholder color. Focusing or typing follows the latest messages; message-list layout changes and multiline growth keep the bottom typing row above the composer as the existing keyboard-aware panel resizes. A deliberate drag upward stops following, so older messages remain readable until the patient focuses/types again or scrolls back to the bottom. No fixed/sticky typing background or second keyboard-height inset was added.
+
+**End conversation** dismisses the keyboard and opens the existing feedback flow. Its final action is tappable when idle; without a rating it displays **Choose Helpful or Not helpful.** instead of silently doing nothing. A real Helpful/Not helpful choice is still required by the existing backend, and nothing is ended or rated automatically. Duplicate requests, send retries, mobile continuation and saved history are unchanged.
+
+All **729** mobile Node tests and `npx tsc --noEmit` pass. Eleven offline real-component layout previews include visible composer/typing rows at 320/390/768 widths and keyboard-height panels. Opening tests check the 999ms/1000ms boundary, slow history restoration, error recovery and timer cleanup. Staff-chat tests cover focus, typing, viewport shrink, multiline growth, deliberate upward scrolling and real rating validation. These are synthetic renderer/web checks, not a physical Android keyboard test. Version 1.0.71/build 72 packages this follow-up and passed actual APK signature/manifest/source verification; see [the release record](release-1.0.71.md) for publication status. Pending backend connection-lock changes remain excluded.
+
 ## Version 1.0.70/build 71 — scrolling typing row
 
 Human-chat typing now lives at the end of the message `ScrollView`, not in a separate fixed footer. Its transparent row scrolls away with older messages; bottom-follow remains enabled only when the patient is already near the bottom. System **S**, saved staff initials and the clinic logo share the same 30 px bordered circle as message avatars. Missing connected initials fall back to the connected name. The ordinary rule-based chatbot keeps its existing unframed logo.

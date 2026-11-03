@@ -18,8 +18,9 @@ let browser;
 (async()=>{
  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});const page=await browser.newPage();
  await page.route('**/*',route=>/^(file|data):/.test(route.request().url())?route.continue():route.abort());
- for(const[width,height]of[[320,568],[390,844],[768,1024]])for(const mode of ['system-typing','feedback']){
-  fixture={conversation:{provider:'alphastar',id:'synthetic',status:mode==='feedback'?'connected':'welcome',cycle:1,visitorName:'Synthetic Visitor'},messages,loading:false,sending:mode==='system-typing',requestLoading:mode==='system-typing',feedback:mode==='feedback',rating:'up',comment:'Synthetic helpful support',clock:Date.parse('2026-11-02T05:01:30Z')};
+ for(const[width,height]of[[320,568],[390,844],[768,1024],[320,300],[390,320]])for(const mode of (height<400?['staff-typing']:['system-typing','feedback','staff-typing'])){
+  const now=Date.parse('2026-11-03T05:01:30Z');
+  fixture={conversation:{provider:'alphastar',id:'synthetic',status:mode==='system-typing'?'welcome':'connected',cycle:1,visitorName:'Synthetic Visitor',connectedName:'Alphastar Staff',connectedAvatar:'clinic',typing:mode==='staff-typing'?{staff:{expiresAt:now+60000}}:{}},messages:mode==='staff-typing'?Array.from({length:20},(_,i)=>({...messages[i%2],id:'synthetic-'+i})):messages,loading:false,sending:mode==='system-typing',requestLoading:mode==='system-typing',feedback:mode==='feedback',rating:'up',comment:'Synthetic helpful support',clock:now};
   const App=()=>{index=0;return React.createElement(Component,{session:{uid:'synthetic',idToken:'synthetic'},height,onBack(){}});};
   RN.AppRegistry.registerComponent('SupportPreview',()=>App);const app=RN.AppRegistry.getApplication('SupportPreview');
   const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+renderToStaticMarkup(app.getStyleElement())+'<style>html,body{height:100%;margin:0}body>div{height:100vh}</style>'+renderToStaticMarkup(app.element);
@@ -27,8 +28,15 @@ let browser;
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.documentElement.scrollHeight<=innerHeight+1),true,mode+' fits '+width);
   for(const button of await page.getByRole('button').all()){const box=await button.boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=height+1,'Action fits '+mode+'/'+width);}
   if(mode==='feedback'){const boxes=await Promise.all(['Helpful','Not helpful'].map(name=>page.getByRole('button',{name,exact:true}).boundingBox()));assert.ok(Math.abs(boxes[0].width-boxes[1].width)<1);}
-  else {const typing=page.getByRole('progressbar');assert.ok((await typing.textContent()).includes('S'));assert.equal(await typing.locator('img').count(),0);}
+  else if(mode==='system-typing'){const typing=page.getByRole('progressbar');assert.ok((await typing.textContent()).includes('S'));assert.equal(await typing.locator('img').count(),0);}
+  else {
+   await page.getByTestId('staff-chat-history').evaluate(node=>{node.scrollTop=node.scrollHeight;});
+   const input=page.getByPlaceholder('Type your message...');assert.equal(await input.count(),1);
+   const [history,typing,composer]=await Promise.all([page.getByTestId('staff-chat-history').boundingBox(),page.getByRole('progressbar').boundingBox(),input.boundingBox()]);
+   assert.ok(typing.y>=history.y&&typing.y+typing.height<=history.y+history.height+1&&typing.y+typing.height<=composer.y,'Typing is visible above the composer '+width+'/'+height);
+   assert.equal(await page.getByRole('button',{name:'End conversation',exact:true}).isEnabled(),true);
+  }
   await page.screenshot({path:path.join(out,mode+'-'+width+'.png')});
  }
- console.log('PASS: Six real-component native/web layout previews: System S typing, support name, feedback cards and balanced actions at 320/390/768. Synthetic state only; not a physical-device test.');
+ console.log('PASS: Eleven real-component native/web layouts: System S typing, feedback actions, visible staff composer placeholder and unobscured typing at 320/390/768 including keyboard-height panels. Synthetic state only; not a physical-device test.');
 })().finally(async()=>{if(browser)await browser.close();}).catch(error=>{console.error(error);process.exitCode=1;});

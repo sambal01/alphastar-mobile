@@ -18,7 +18,7 @@ const styles = vm.runInNewContext(ts.transpileModule(`({${chatStyles.map(node =>
 }).outputText, { typography: new Proxy({}, { get: () => ({}) }), tawkHeaderHeight: 44, ...theme });
 const flatten = style => Object.assign({}, ...(Array.isArray(style) ? style.filter(Boolean) : [style]));
 const nodes = element => !element || typeof element !== 'object' ? [] : [element, ...React.Children.toArray(element.props?.children).flatMap(nodes)];
-function bubble(message, { language = 'english', feedback, isBusy = false, now = message.createdAt + 60000 } = {}) {
+function bubble(message, { language = 'english', feedback, isBusy = false, actionsActive = true, now = message.createdAt + 60000 } = {}) {
   const calls = [], actions = [], declaration = find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'AssistantBubble');
   class Value { interpolate({ outputRange }) { return outputRange[outputRange.length - 1]; } }
   const context = { ...presentation, React, styles, Image: 'Image', View: 'View', Text: 'Text', Pressable: 'Pressable', AppIcon: 'AppIcon',
@@ -28,7 +28,7 @@ function bubble(message, { language = 'english', feedback, isBusy = false, now =
   const fn = vm.runInNewContext(ts.transpileModule(`${declaration.getText(ast)}; AssistantBubble`, {
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
   }).outputText, context);
-  const tree = fn({ message, language, feedback, isBusy, now, onFeedback: (...args) => calls.push(args), onActionPress: action => actions.push(action) });
+  const tree = fn({ message, language, feedback, isBusy, actionsActive, now, onFeedback: (...args) => calls.push(args), onActionPress: (action, messageId) => actions.push({ action, messageId }) });
   return { tree, nodes: nodes(tree), calls, actions };
 }
 
@@ -50,6 +50,19 @@ test('schedule message and reference can be selected and copied without a send a
   assert.ok(f.nodes.some(node => node.type === 'Text' && node.props.children === message.text && node.props.selectable === true));
   assert.equal(f.actions.length, 0);
   assert.equal(presentation.assistantActionLabel('Prepare schedule message', 'tagalog'), 'Ihanda ang mensahe tungkol sa schedule');
+});
+
+test('older topic controls and feedback are hidden while their message text stays readable',()=>{
+ const message={id:'previous-topic',role:'assistant',text:'Previous answer stays saved.',createdAt:1,actions:[{id:'main-menu',kind:'quick',label:'Back to Main Menu'}]};
+ const old=bubble(message,{actionsActive:false});assert.ok(old.nodes.some(node=>node.props?.children===message.text));
+ assert.equal(old.nodes.filter(node=>node.type==='Pressable').length,0);
+ const current=bubble(message);const action=current.nodes.find(node=>node.type==='Pressable'&&!node.props.accessibilityLabel);action.props.onPress();
+ assert.equal(current.actions[0].messageId,message.id);assert.equal(current.actions[0].action.id,'main-menu');
+ assert.equal(presentation.assistantActiveMessageId([message,{id:'patient',role:'patient'}]),'');
+ assert.equal(presentation.assistantActiveMessageId([message,{id:'notice',role:'system'}]),message.id);
+ assert.equal(presentation.assistantActionLabel('Chat with staff','tagalog'),'Makipag-chat sa staff');
+ assert.equal(presentation.assistantActionLabel('Continue with AlphaStar Assistant','english'),'Back to Main Menu');
+ assert.equal(presentation.assistantActionLabel('Continue with AlphaStar Assistant','tagalog'),'Balik sa Menu');
 });
 
 test('relative timestamps update through minute, hour and day boundaries without altering the sent time', () => {
@@ -132,7 +145,7 @@ test('topic buttons use website teal/white styling, remain 44px tappable, and sh
   const actions = f.nodes.filter(node => node.type === 'Pressable' && !node.props.accessibilityLabel);
   assert.equal(actions[0].props.disabled, true, 'Repeated browse taps cannot queue duplicate replies');
   assert.equal(actions[1].props.disabled, false, 'Explicit page navigation can preserve the pending reply');
-  assert.equal(presentation.CHAT_INTRO_DELAY_MS, 2000);
+  assert.equal(presentation.CHAT_INTRO_DELAY_MS, 1000);
   assert.equal(presentation.CHAT_TOPIC_DELAY_MS, 1500);
 });
 

@@ -3,7 +3,7 @@ export type ChatFeedback = "helpful" | "unhelpful";
 export type AssistantLocalizedCopy = { english: string; tagalog: string; taglish?: string };
 
 export const CHAT_TEAL = "#0d847b";
-export const CHAT_INTRO_DELAY_MS = 2000;
+export const CHAT_INTRO_DELAY_MS = 1000;
 export const CHAT_TOPIC_DELAY_MS = 1500;
 export const CHAT_TIMESTAMP_INTERVAL_MS = 15000;
 
@@ -23,6 +23,7 @@ export const assistantWelcomeCopy: AssistantLocalizedCopy = {
 const TAGALOG_LABELS: Record<string, string> = {
   "About Alphastar": "Tungkol sa Alphastar", "About the App": "Tungkol sa App",
   "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Agent Support": "Kausapin ang Support",
+  "Chat with staff": "Makipag-chat sa staff", "Cancel": "Huwag ituloy",
   "Prepare schedule message": "Ihanda ang mensahe tungkol sa schedule",
   "Prepare a Support Message": "Gumawa ng Message para sa Staff",
   "Copy message": "Kopyahin ang message",
@@ -47,7 +48,16 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Explain More Simply": "Ipaliwanag nang Mas Simple", "Choose Another Topic": "Pumili ng Ibang Paksa",
 };
 export function assistantActionLabel(label: string, language: ChatLanguage) {
-  return language === "english" ? label : TAGALOG_LABELS[label] || label;
+  const currentLabel = label === "Continue with AlphaStar Assistant" ? "Back to Main Menu" : label;
+  return language === "english" ? currentLabel : TAGALOG_LABELS[currentLabel] || currentLabel;
+}
+
+export function assistantActiveMessageId(messages: readonly { id: string; role: string }[]) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === "patient") return "";
+    if (messages[index].role === "assistant") return messages[index].id;
+  }
+  return "";
 }
 
 const TAGALOG_LITERALS: Record<string, string> = {

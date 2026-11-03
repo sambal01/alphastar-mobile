@@ -3,7 +3,7 @@
     "name": "Alphastar",
     "slug": "alphastar",
     "scheme": "com.alphastar.mobile",
-    "version": "1.0.70",
+    "version": "1.0.71",
     "orientation": "portrait",
     "icon": "./assets/alphastarlogo.png",
     "userInterfaceStyle": "light",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.alphastar.mobile",
-      "versionCode": 71,
+      "versionCode": 72,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "INTERNET"
