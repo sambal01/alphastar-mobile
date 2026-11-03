@@ -1190,6 +1190,8 @@ export default function App() {
   const [tawkPromptVisible, setTawkPromptVisible] = useState(false);
   const [tawkPromptMounted, setTawkPromptMounted] = useState(false);
   const [humanSupportBubbleOpen, setHumanSupportBubbleOpen] = useState(false);
+  const humanSupportBackRequestRef = useRef<(() => void) | null>(null);
+  const [staffChatMenuFor, setStaffChatMenuFor] = useState("");
   const [authError, setAuthError] = useState("");
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [googlePickerOpen, setGooglePickerOpen] = useState(false);
@@ -1205,6 +1207,7 @@ export default function App() {
   useEffect(() => {
     if (session?.uid && restoredPatientUidRef.current === session.uid) return;
     setAppointmentSuccessVisible(false);
+    setStaffChatMenuFor("");
     medicalHistoryReturnRef.current = null;
     medicalHistoryRecordIdRef.current = null;
     assistantPrivacyReturnRef.current = null;
@@ -1854,6 +1857,11 @@ export default function App() {
   }
 
   function closeHumanSupport() {
+    if (humanSupportBackRequestRef.current) { humanSupportBackRequestRef.current(); return; }
+    dismissHumanSupport();
+  }
+
+  function dismissHumanSupport() {
     Keyboard.dismiss();
     setHumanSupportBubbleOpen(false);
     const previousScreen =
@@ -1861,6 +1869,12 @@ export default function App() {
         ? previousScreenRef.current
         : "dashboard";
     setScreen(previousScreen);
+  }
+
+  function returnToAssistantMenu() {
+    setStaffChatMenuFor(session?.uid || "");
+    dismissHumanSupport();
+    if (previousScreenRef.current !== "chat") showTawkAssistant();
   }
 
   useEffect(() => {
@@ -4778,6 +4792,8 @@ export default function App() {
             onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
             hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
             onOpenHumanSupport={openHumanSupport}
+            mainMenuRequest={staffChatMenuFor === session.uid}
+            onMainMenuShown={() => setStaffChatMenuFor("")}
             onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
             onRefreshAppointments={() => refreshData(session)}
             onSubmitAppointment={submitAssistantAppointment}
@@ -4790,7 +4806,9 @@ export default function App() {
           <HumanSupport
             key={session.uid}
             chatHeight={fullChatAvailableHeight}
-            onBack={closeHumanSupport}
+            onBack={dismissHumanSupport}
+            onEnded={returnToAssistantMenu}
+            requestBackRef={humanSupportBackRequestRef}
             patientId={data?.profile?.patientNumber || session.uid}
             session={session}
             tawkConfig={tawkChatConfig}
@@ -4831,7 +4849,9 @@ export default function App() {
                 <HumanSupport
                   key={session.uid}
                   chatHeight={humanSupportPanelLayout.height}
-                  onBack={closeHumanSupport}
+                  onBack={dismissHumanSupport}
+                  onEnded={returnToAssistantMenu}
+                  requestBackRef={humanSupportBackRequestRef}
                   patientId={data?.profile?.patientNumber || session.uid}
                   session={session}
                   tawkConfig={tawkChatConfig}
@@ -4867,6 +4887,8 @@ export default function App() {
                   onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
                   hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
                   onOpenHumanSupport={openHumanSupport}
+                  mainMenuRequest={staffChatMenuFor === session.uid}
+                  onMainMenuShown={() => setStaffChatMenuFor("")}
                   onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
                   onRefreshAppointments={() => refreshData(session)}
                   onSubmitAppointment={submitAssistantAppointment}
@@ -7929,6 +7951,8 @@ function Chat({
   onRefreshAppointments,
   onSubmitAppointment,
   onConversationChange,
+  mainMenuRequest = false,
+  onMainMenuShown,
   openingComplete = false,
   patientEmail,
   patientName,
@@ -7949,6 +7973,8 @@ function Chat({
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
   onConversationChange?: (conversation: AssistantConversationState) => void;
+  mainMenuRequest?: boolean;
+  onMainMenuShown?: () => void;
   openingComplete?: boolean;
   patientEmail: string;
   patientName: string;
@@ -8104,6 +8130,11 @@ function Chat({
     lastClinicTopicRef.current = "unknown";
     queueAssistantMessage(replyForLanguage(language, "What would you like help with? Choose a topic below.", "Saan mo kailangan ng tulong? Pumili ng paksa sa ibaba."), assistantQuickActions, undefined, { feedback: false });
   }
+  useEffect(() => {
+    if (!mainMenuRequest || !welcomeTopicsReady) return;
+    setBookingStep("idle"); supportFormActiveRef.current = false; setSupportFormOpen(false);
+    showMainMenu(); onMainMenuShown?.();
+  }, [mainMenuRequest, welcomeTopicsReady]);
   function cancelSupportForm() {
     if (!supportFormActiveRef.current || isSubmittingBooking || pendingAssistantMessagesRef.current.length) return;
     supportFormActiveRef.current = false;
@@ -9304,8 +9335,8 @@ function Chat({
   );
 }
 
-function HumanSupport({ chatHeight, onBack, session }: { chatHeight: number; onBack: () => void; patientId: string; session: Session; tawkConfig: TawkChatConfig }) {
-  return <StaffChat key={session.uid} session={session} height={chatHeight} onBack={onBack} />;
+function HumanSupport({ chatHeight, onBack, onEnded, requestBackRef, session }: { chatHeight: number; onBack: () => void; onEnded: () => void; requestBackRef: React.RefObject<(() => void) | null>; patientId: string; session: Session; tawkConfig: TawkChatConfig }) {
+  return <StaffChat key={session.uid} session={session} height={chatHeight} onBack={onBack} onEnded={onEnded} requestBackRef={requestBackRef} />;
 }
 
 function AssistantBubble({

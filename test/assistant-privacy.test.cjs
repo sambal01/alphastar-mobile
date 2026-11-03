@@ -83,6 +83,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   let pendingEffects = [];
   let savedConversation;
   let savedLegalPage;
+  let mainMenusShown = 0;
   const context = {
     ...require('./helpers/chat-presentation.cjs'),
     ...require('./helpers/chat-feedback.cjs'),
@@ -145,6 +146,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     onOpenBooking() { bookingOpens++; },
     onSubmitAppointment: async () => { bookingSubmissions++; }, onOpenPrivacyPolicy: (value, page) => { savedConversation = value; savedLegalPage = page; },
     onConversationChange: value => { autoSavedConversation = value; },
+    onMainMenuShown() { mainMenusShown++; props.mainMenuRequest = false; },
   };
   function render() {
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -160,6 +162,8 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   }
   return {
     render,
+    requestMainMenu() { props.mainMenuRequest = true; render(); },
+    mainMenusShown: () => mainMenusShown,
     savedConversation: () => savedConversation,
     savedLegalPage: () => savedLegalPage,
     messages: () => render().filter(node => node.type === 'AssistantBubble').map(node => node.props.message),
@@ -204,6 +208,7 @@ function navigationHarness(screen = 'dashboard') {
   let pendingState = {};
   const context = {
     screen, session: { uid: 'patient-1' }, tawkBubbleOpen: screen !== 'chat',
+    humanSupportBackRequestRef: { current: null },
     tawkPromptVisible: true, humanSupportBubbleOpen: true, keyboardDismissals: 0,
     rescheduleTarget: null,
     appointmentForm: { date: '2026-10-01', notes: 'Keep this draft', serviceName: 'CBC', time: '08:00' },
@@ -223,6 +228,7 @@ function navigationHarness(screen = 'dashboard') {
     setTawkPromptVisible(value) { pendingState.tawkPromptVisible = value; },
     setTawkBubbleOpen(value) { pendingState.tawkBubbleOpen = value; },
     setHumanSupportBubbleOpen(value) { pendingState.humanSupportBubbleOpen = value; },
+    setStaffChatMenuFor(value) { pendingState.staffChatMenuFor = value; },
     setRescheduleTarget(value) { pendingState.rescheduleTarget = value; },
     setAppointmentForm(value) { pendingState.appointmentForm = typeof value === 'function' ? value(context.appointmentForm) : value; },
     setScreen(value) { pendingState.screen = value; },
@@ -230,6 +236,7 @@ function navigationHarness(screen = 'dashboard') {
   evaluate([
     'openScreen', 'openTawkAssistant', 'showTawkAssistant',
     'openAssistantPrivacyPolicy', 'returnFromPrivacyPolicy', 'openAssistantPage', 'openAssistantBooking',
+    'closeHumanSupport', 'dismissHumanSupport', 'returnToAssistantMenu',
   ].map(declaration).join('\n'), context);
   return {
     context,
@@ -1226,4 +1233,32 @@ test('saved support-form drafts survive legal-page snapshots and cancel does not
   assert.equal(restored.messages().length, count + 1); assert.equal(restored.messages().at(-1).text, 'Huwag ituloy');
   restored.runReplies();assert.ok(restored.messages().at(-1).actions.some(action => action.id === 'support-message'));
   assert.equal(restored.autoSavedConversation().supportDraft, undefined);assert.equal(restored.supportOpens(), 0); restored.unmount();
+});
+
+test('ending staff chat returns to the saved chatbot main menu exactly once without clearing earlier conversations', () => {
+  const original = { ...conversation(), bookingStep: 'idle', assistantLanguage: 'english', supportFormOpen: true };
+  const chat = chatHarness(original); chat.ensureReady();
+  chat.requestMainMenu(); chat.runReplies();
+  assert.equal(chat.mainMenusShown(), 1);
+  assert.equal(chat.render().some(node => node.type === 'SupportMessageForm'), false);
+  const messages = chat.messages();
+  for (const message of original.messages) assert.ok(messages.some(row => row.id === message.id));
+  assert.match(messages.at(-1).text, /What would you like help with/);
+  assert.ok(messages.at(-1).actions.some(action => action.id === 'support-message'));
+  chat.render(); chat.runReplies(); assert.equal(chat.mainMenusShown(), 1);
+  assert.equal(chat.messages().length, messages.length);
+  assert.equal(chat.supportOpens(), 0); assert.equal(chat.bookingSubmissions(), 0);
+  chat.unmount();
+});
+
+test('mobile outer Back delegates to the active chat; successful feedback opens the correct patient main menu', () => {
+  for (const screen of ['dashboard', 'chat']) {
+    const nav = navigationHarness(screen); nav.context.previousScreenRef.current = screen;
+    let requested = 0; nav.context.humanSupportBackRequestRef.current = () => { requested++; };
+    nav.call('closeHumanSupport'); assert.equal(requested, 1); assert.equal(nav.context.humanSupportBubbleOpen, true);
+    nav.call('returnToAssistantMenu');
+    assert.equal(nav.context.humanSupportBubbleOpen, false); assert.equal(nav.context.screen, screen);
+    assert.equal(nav.context.staffChatMenuFor, 'patient-1');
+    assert.equal(nav.context.tawkBubbleOpen, screen !== 'chat');
+  }
 });

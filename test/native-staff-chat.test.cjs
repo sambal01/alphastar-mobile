@@ -35,11 +35,11 @@ test("saved mobile chat retries one message id, keeps authors, and never ends on
 });
 
 test("mobile welcome requests support, feedback ends read-only and continuation starts a new cycle",async()=>{
- let row=chat(undefined,"welcome",[{id:"welcome",sender:"system",name:"System",text:"Welcome to AlphaStar Clinic Support.",time:"2026-11-02T05:00:00Z"}]),requestCount=0,ended;
+ let row=chat(undefined,"welcome",[{id:"welcome",sender:"system",name:"System",text:"Welcome to AlphaStar Clinic Support.",time:"2026-11-02T05:00:00Z"}]),requestCount=0,ended,menus=0;
  const api={mergeStaffMessages:merge,staffMessageId:()=>"c".repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),
  requestStaffConnection:async(_session,id,cycle)=>{requestCount++;assert.equal(id,row.id);assert.equal(cycle,row.cycle);row={...row,status:"waiting",cycle:requestCount,updatedAt:"2026-11-02T05:0"+requestCount+":00Z"};return {conversation:row};},
  endStaffConversation:async(...args)=>{ended=args;row={...row,status:"ended",updatedAt:"2026-11-02T05:01:01Z"};return {conversation:row};}};
- const {Component,reveal,keyboard}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){}};
+ const {Component,reveal,keyboard}=component(api),props={session:{uid:"synthetic",idToken:"synthetic-token"},height:500,onBack(){},onEnded(){menus++;}};
  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
  assert.equal(tree.root.findAllByType("ScrollView").length,0);await reveal();
  assert.equal(tree.root.findAllByType("TextInput").length,0);
@@ -49,14 +49,10 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  assert.equal(tree.root.findAllByType("TextInput").length,1);
  await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
  assert.equal(keyboard.dismissals,1);
- assert.equal(press(tree,"End conversation").props.disabled,false);
- await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
- assert.equal(ended,undefined);assert.match(JSON.stringify(tree.toJSON()),/Choose Helpful or Not helpful/);
- await Renderer.act(async()=>press(tree,"Helpful").props.onPress());
- assert.doesNotMatch(JSON.stringify(tree.toJSON()),/Choose Helpful or Not helpful/);
- await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("Synthetic feedback"));
- await Renderer.act(async()=>press(tree,"End conversation").props.onPress());
- assert.equal(ended[3],"up");assert.equal(ended[4],"Synthetic feedback");
+ assert.equal(ended,undefined);assert.match(JSON.stringify(tree.toJSON()),/Was our staff helpful\?/);
+ assert.equal(tree.root.findAllByType("TextInput").length,0);
+ await Renderer.act(async()=>press(tree,"Like").props.onPress());
+ assert.equal(ended[3],"up");assert.equal(ended[4],"");assert.equal(menus,1);
  assert.equal(tree.root.findAllByType("TextInput").length,0);
  await Renderer.act(async()=>tree.unmount());
  await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,props));});
@@ -66,6 +62,31 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  await reveal();
  assert.equal(requestCount,2);assert.equal(row.cycle,2);assert.ok(press(tree,"End conversation"));
  await Renderer.act(async()=>tree.unmount());
+});
+
+test('Back, close and device-back offer Continue or End without losing the draft or ending implicitly', async()=>{
+ const row=chat(),requestBackRef={current:null};let ends=0,backs=0;
+ const {Component,reveal}=component({mergeStaffMessages:merge,staffMessageId:()=> '7'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async()=>{ends++;}});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){backs++;},requestBackRef}));});await reveal();
+ await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText('Keep this unsent draft'));
+ for(const leave of [()=>press(tree,'Back to Chat with Us').props.onPress(),()=>press(tree,'Close staff chat').props.onPress(),()=>requestBackRef.current()]){
+  await Renderer.act(async()=>leave());assert.ok(press(tree,'Continue conversation'));assert.ok(press(tree,'End conversation'));assert.equal(ends,0);assert.equal(backs,0);
+  await Renderer.act(async()=>press(tree,'Continue conversation').props.onPress());assert.equal(tree.root.findByType('TextInput').props.value,'Keep this unsent draft');
+ }
+ const toolbar=tree.root.findByProps({testID:'staff-chat-toolbar'});assert.equal(toolbar.props.style.borderBottomWidth,1);assert.equal(toolbar.findAllByType('Pressable').length,2);
+ await Renderer.act(async()=>requestBackRef.current());await Renderer.act(async()=>press(tree,'End conversation').props.onPress());assert.ok(press(tree,'Like'));assert.ok(press(tree,'Dislike'));assert.equal(ends,0);
+ await Renderer.act(async()=>tree.unmount());assert.equal(requestBackRef.current,null);
+});
+
+test('Dislike saves once, failed feedback stays retryable, and returning to the menu waits for a confirmed end',async()=>{
+ const row=chat(),calls=[];let menus=0,fail=true,finish;
+ const {Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async(...args)=>{calls.push(args);if(fail)throw Error('Synthetic outage');return new Promise(resolve=>{finish=()=>resolve({conversation:{...row,status:'ended'}});});}});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){},onEnded(){menus++;}}));});await reveal();
+ await Renderer.act(async()=>press(tree,'End conversation').props.onPress());await Renderer.act(async()=>press(tree,'Dislike').props.onPress());
+ assert.equal(menus,0);assert.ok(press(tree,'Dislike'));assert.match(JSON.stringify(tree.toJSON()),/Unable to save/);
+ fail=false;await Renderer.act(async()=>{const dislike=press(tree,'Dislike');dislike.props.onPress();dislike.props.onPress();});
+ assert.equal(calls.length,2);assert.equal(calls[1][3],'down');assert.equal(press(tree,'Like').props.disabled,true);assert.equal(press(tree,'Dislike').props.disabled,true);assert.equal(menus,0);
+ await Renderer.act(async()=>finish());assert.equal(menus,1);assert.equal(tree.root.findAllByType('TextInput').length,0);await Renderer.act(async()=>tree.unmount());
 });
 
 test("initial and retry loading never display a saved transcript behind the spinner",async()=>{
