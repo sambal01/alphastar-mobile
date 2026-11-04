@@ -95,6 +95,22 @@ test('ten-second Home-button/app-switch round trips preserve every mounted patie
   }
 });
 
+test('legacy saved-form preview resumes Patient Information while explicit History details retain their selected record', async () => {
+  for (const examinationType of ['smape', 'mape']) {
+    const saved = { screen: 'records', recordsFormOpen: true, recordsSavedFormOpen: true, examinationType, smpeStep: 6 };
+    assert.equal(patientNavigation(saved).smpeStep, 1);
+    const f = fixture(saved);
+    await f.resumeSavedPatientSession(patient, f.now() - 10_000, () => true);
+    assert.equal(f.state.smpeStep, 1);
+    assert.equal(f.state.examinationType, examinationType);
+    for (const destination of ['profile', 'notifications']) {
+      const history = patientNavigation({ ...saved, medicalHistoryReturn: destination, medicalHistoryRecordId: 'exact-' + examinationType });
+      assert.equal(history.smpeStep, 6);
+      assert.equal(history.medicalHistoryRecordId, 'exact-' + examinationType);
+    }
+  }
+});
+
 test('warm resume at the ten-minute boundary opens the PIN gate without resetting the activity deadline or revealing Home early', () => {
   const f = fixture({ screen: 'records', recordsFormOpen: true, smpeStep: 2 });
   f.ctx.sessionRef.current = patient; f.state.session = patient; f.state.screen = 'records';

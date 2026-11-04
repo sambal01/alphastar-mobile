@@ -30,7 +30,7 @@ export function patientNavigation(value: unknown): PatientNavigation {
     profileDetailsOpen: page === "profile" && saved.profileDetailsOpen === true,
     recordsFormOpen: formOpen, recordsSavedFormOpen: formOpen && saved.recordsSavedFormOpen === true,
     examinationType: saved.examinationType === "mape" ? "mape" : "smape",
-    smpeStep: formOpen && Number.isInteger(saved.smpeStep) && Number(saved.smpeStep) >= 1 && Number(saved.smpeStep) <= 6 && saved.smpeStep !== 5 ? Number(saved.smpeStep) : formOpen && !history ? 1 : 0,
+    smpeStep: formOpen && Number.isInteger(saved.smpeStep) && Number(saved.smpeStep) >= 1 && Number(saved.smpeStep) <= 6 && saved.smpeStep !== 5 ? !history && saved.smpeStep === 6 ? 1 : Number(saved.smpeStep) : formOpen && !history ? 1 : 0,
     bookingStep: page === "appointments" && Number.isInteger(saved.bookingStep) && Number(saved.bookingStep) >= 0 && Number(saved.bookingStep) <= 4 ? Number(saved.bookingStep) : 0,
     scheduleHistoryOpen: page === "schedule" && saved.scheduleHistoryOpen === true,
     rescheduleAppointmentId: page === "reschedule" ? id(saved.rescheduleAppointmentId) : null,

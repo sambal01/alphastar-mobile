@@ -2302,16 +2302,18 @@ export default function App() {
     profileScrollOffsetRef.current = 0;
   }, [session?.uid]);
 
-  function openMedicalHistory(recordId = "") {
+  function openMedicalHistory() {
     recordsStepRef.current = 0;
     setRecordsResumeStep(0);
+    setOpenLatestRecordForEdit(false);
+    setRecordsSavedFormOpen(false);
     if (screen === "notifications") {
       medicalHistoryNotificationsReturnRef.current = previousScreenRef.current === "notifications"
         ? "dashboard"
         : previousScreenRef.current;
     }
     medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "profile";
-    medicalHistoryRecordIdRef.current = screen === "notifications" ? recordId || null : null;
+    medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(true);
     openScreen("records");
   }
@@ -3502,7 +3504,7 @@ export default function App() {
       medicalRecordNotice.includes("student medical") ||
       medicalRecordNotice.includes("medical history")
     )) {
-      openMedicalHistory(notification.referenceId || "");
+      openMedicalHistory();
       return;
     }
 
@@ -4539,7 +4541,7 @@ export default function App() {
             numberOfLines={1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "Save/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Records" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Records" : "Queue"}
           </Text>}
         </View>
       )}
@@ -5977,7 +5979,7 @@ function Records({
     () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
     [],
   );
-  const [step, setStep] = useState(formOpen ? initialStep : 0);
+  const [step, setStep] = useState(formOpen ? !statusOnly && initialStep === 6 ? 1 : initialStep : 0);
   const stepChangeRef = useRef(onStepChange);
   stepChangeRef.current = onStepChange;
   useEffect(() => { stepChangeRef.current?.(step); }, [step]);
@@ -6003,6 +6005,9 @@ function Records({
   }
   const activeRecordId = smpeDraft.recordId;
   const setActiveRecordId = (value: React.SetStateAction<string | null>) => setSmpeField("recordId", value);
+  useEffect(() => {
+    if (!statusOnly && formOpen && smpeDraftReady) onSavedRecordOpenChange(Boolean(activeRecordId));
+  }, [activeRecordId, formOpen, smpeDraftReady, statusOnly, onSavedRecordOpenChange]);
   const [medicalRecordSuccessVisible, setMedicalRecordSuccessVisible] = useState(false);
   const [lastSubmitWasEdit, setLastSubmitWasEdit] = useState(false);
   const [recordSearch, setRecordSearch] = useState("");
@@ -6079,7 +6084,7 @@ function Records({
   const statusRecord = effectiveStatusRecordId
     ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || examinationReference(record.medicalRecordId) === examinationReference(effectiveStatusRecordId))) || null
     : latestRecord;
-  const statusSummaryRecords = effectiveStatusRecordId && statusRecord ? [statusRecord] : submittedMedicalRecords;
+  const statusSummaryRecords = submittedMedicalRecords;
   const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
   const viewSubmittedRecord = (record: MedicalRecord) => {
     // Viewing an already loaded record needs no network request or Android
@@ -6132,7 +6137,7 @@ function Records({
     };
   }, [historyBackRequestRef, statusOnly, step, onHistoryRecordChange]);
 
-  function openSavedRecord(record: MedicalRecord, startAtForm = false) {
+  function openSavedRecord(record: MedicalRecord, startAtForm = true) {
     onSavedRecordOpenChange(true);
     // Returning from PIN lock must not replace edits with the saved record.
     if (startAtForm && activeRecordId === record.id && patientDrafts.peek(patientUid, draftName)) {
@@ -6412,7 +6417,7 @@ function Records({
         return;
       }
       if (latestRecord) {
-        openSavedRecord(latestRecord);
+        openSavedRecord(latestRecord, true);
         return;
       }
       onSavedRecordOpenChange(false);
@@ -6446,14 +6451,23 @@ function Records({
       </View>
       {availableForms.map(kind => {
         const saved = records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === kind).sort((a,b) => Date.parse(b.submittedAt || b.recordedAt || "") - Date.parse(a.submittedAt || a.recordedAt || ""))[0];
+        const openSelectedForm = () => {
+          if (kind !== formType) { onChooseForm?.(kind); return; }
+          initialRecordOpened.current = true;
+          openForm();
+        };
         return <View key={kind} style={styles.recordListItem}>
           <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordListLogo}/>
-          <View style={styles.recordListCopy}><Text numberOfLines={2} style={styles.recordListTitle}>{examinationForms[kind].label}</Text><Text numberOfLines={2} style={styles.recordListText}>{examinationForms[kind].title}</Text>{saved && <Text style={styles.recordListText}>{saved.status || "Pending Review"}</Text>}</View>
-          <Pressable accessibilityRole="button" accessibilityLabel={"Open " + examinationForms[kind].label + " form"} onPress={() => {
-            if (kind !== formType) { onChooseForm?.(kind); return; }
-            initialRecordOpened.current = true;
-            openForm();
-          }} style={({pressed}) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}><AppIcon name="chevron-right" size={20} color="#ffffff"/></Pressable>
+          <View style={styles.recordListCopy}>
+            <Text numberOfLines={2} ellipsizeMode="tail" style={styles.recordListTitle}>{saved ? examinationForms[kind].title : examinationForms[kind].label}</Text>
+            <Text style={styles.recordListText}>{saved ? "Review or edit your submitted form" : examinationForms[kind].title}</Text>
+          </View>
+          {saved ? <View style={styles.recordListCompletedActions}>
+            <View accessibilityLabel={examinationForms[kind].label + " form completed and submitted"} style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>Complete</Text></View>
+            <Pressable accessibilityRole="button" accessibilityLabel={"View or edit " + examinationForms[kind].label + " form"} accessibilityHint="Opens your editable patient form; saved vital signs remain read-only" onPress={openSelectedForm}
+              style={({pressed}) => [styles.recordListEditCue, pressed && styles.recordListEditCuePressed]}><Text style={styles.recordListEditCueText}>View / edit</Text></Pressable>
+          </View> : <Pressable accessibilityRole="button" accessibilityLabel={"Open " + examinationForms[kind].label + " form"} onPress={openSelectedForm}
+            style={({pressed}) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}><AppIcon name="chevron-right" size={20} color="#ffffff"/></Pressable>}
         </View>;
       })}
       {!availableForms.length && <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical record matches that search.</Text></View>}
@@ -13146,14 +13160,14 @@ const styles = StyleSheet.create({
   recordAvailableRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 12 },
   recordListArrow: { alignItems: "center", backgroundColor: "#0f8f82", borderRadius: 10, height: 40, justifyContent: "center", marginLeft: 10, width: 40 },
   recordListArrowPressed: { backgroundColor: "#0b766b", transform: [{ scale: 0.97 }] },
-  recordListCompletedActions: { alignItems: "center", gap: 6, marginLeft: 8 },
-  recordListCompleteBadge: { alignItems: "center", backgroundColor: "#e4f7ee", borderRadius: 8, justifyContent: "center", minHeight: 28, paddingHorizontal: 8 },
+  recordListCompletedActions: { alignItems: "stretch", flexShrink: 0, gap: 6, marginLeft: 8, width: 86 },
+  recordListCompleteBadge: { alignItems: "center", backgroundColor: "#e4f7ee", borderRadius: 8, justifyContent: "center", minHeight: 30, paddingHorizontal: 6, paddingVertical: 4 },
   recordListCompleteText: { ...typography.buttonSmall, color: "#086b53", fontSize: 11 },
   recordListCopy: { flex: 1, minWidth: 0, paddingRight: 4 },
   recordListIcon: { alignItems: "center", backgroundColor: "#e7f8f6", borderRadius: 12, height: 42, justifyContent: "center", marginRight: 13, width: 42 },
-  recordListLogo: { height: 60, marginRight: 14, width: 60 },
+  recordListLogo: { flexShrink: 0, height: 54, marginRight: 10, width: 54 },
   recordListItem: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#bde4da", borderRadius: 18, borderWidth: 1, elevation: 2, flexDirection: "row", marginBottom: 16, minHeight: 112, paddingHorizontal: 15, paddingVertical: 14, shadowColor: "#0b5f56", shadowOffset: { height: 3, width: 0 }, shadowOpacity: 0.07, shadowRadius: 8 },
-  recordListEditCue: { alignItems: "center", borderColor: "#9bd8cc", borderRadius: 7, borderWidth: 1, justifyContent: "center", minHeight: 40, minWidth: 76, paddingHorizontal: 7 },
+  recordListEditCue: { alignItems: "center", borderColor: "#9bd8cc", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 40, paddingHorizontal: 6, paddingVertical: 8 },
   recordListEditCuePressed: { backgroundColor: "#effaf7", transform: [{ scale: 0.97 }] },
   recordListEditCueText: { ...typography.buttonSmall, color: "#0f766e", fontSize: 10 },
   recordListSectionTitle: { ...typography.section, color: "#173f3c", fontSize: 18, lineHeight: 24 },

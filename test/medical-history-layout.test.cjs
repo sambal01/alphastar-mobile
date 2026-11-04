@@ -41,7 +41,7 @@ const { typography } = typographyExports;
 const flattenStyle = style => Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
 const stylesNode = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'styles');
 const selectedStyles = stylesNode.initializer.arguments[0].properties.filter(node =>
-  /^(medicalHistory(Header|Empty|RecordsButton)|record(Status|Submitted|Detail|Search|ListArrow|LandingHeader)|smpe(FormHeader|HeaderTitle|Preview|Print)|bookAppointmentHeader|mintSectionHeader|notification(Header|Title|BackButton))/.test(node.name?.getText(ast)));
+  /^(medicalHistory(Header|Empty|RecordsButton)|record(Status|Submitted|Detail|Search|List|LandingHeader|StartContent)|smpe(FormHeader|HeaderTitle|Preview|Print)|bookAppointmentHeader|mintSectionHeader|notification(Header|Title|BackButton))/.test(node.name?.getText(ast)));
 function styles(width = 360) {
   return evaluate(`({${selectedStyles.map(node => node.getText(ast)).join(',')}})`, {
     typography, cardSurface, colors, headerDividerShadow, SCREEN: { width }, clamp: (value, min, max) => Math.max(min, Math.min(max, value)),
@@ -51,15 +51,20 @@ async function fixture(records = [], options = {}) {
   const calls = [], prints = [], alerts = [];
   const resetScroll = () => options.onResetScroll?.();
   const historyBackRequestRef = { current: null };
-  let draftState, replaceRecords;
+  let draftState, replaceRecords, closeEditor;
+  const rememberedDrafts = new Map();
   const context = {
     ...examinations,
     React, Fragment: React.Fragment, useState: React.useState, useMemo: React.useMemo,
     useEffect: React.useEffect, useRef: React.useRef, styles: styles(options.width || 360),
-    usePatientDraft: (_, __, initial) => {
-      const [draft, setDraft] = React.useState(() => ({ ...initial(), ...options.draft }));
+    usePatientDraft: (_, name, initial) => {
+      const [draft, setDraft] = React.useState(() => rememberedDrafts.get(name) || ({ ...initial(), ...options.draft }));
       draftState = draft;
-      return [draft, setDraft, next => setDraft(next || initial()), true];
+      return [draft, next => setDraft(previous => {
+        const value = typeof next === 'function' ? next(previous) : next;
+        if (options.rememberDrafts && value !== previous) rememberedDrafts.set(name, value);
+        return value;
+      }), next => { rememberedDrafts.delete(name); setDraft(next || initial()); }, true];
     },
     useKeyboardFormScroll: () => ({ resetToTop: resetScroll }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: options.width || 360, fontScale: options.fontScale || 1 }), submittedSmpeHeaderLayout,
@@ -70,7 +75,7 @@ async function fixture(records = [], options = {}) {
     personalChoiceOptions: {}, keyboardPersonalFieldKeys: ['firstName'],
     medicalHistoryQuestions: options.realQuestions ? smpeQuestions : [['allergy', 'Allergy']],
     physicalAssessmentFields: options.realPreview ? smpePhysicalFields : [['remarks', 'Remarks']],
-    profileLogoImage: 'logo', medicalHistoryImage: 'medical-history', recordSafetyImage: 'safety', patientDrafts: { peek: () => undefined }, formatDate: value => value || '',
+    profileLogoImage: 'logo', medicalHistoryImage: 'medical-history', recordSafetyImage: 'safety', patientDrafts: { peek: (_, name) => options.rememberDrafts ? rememberedDrafts.get(name) : undefined }, formatDate: value => value || '',
     friendlyErrorMessage: error => error.message,
     launchSmpePrintPreview: async data => { calls.push('print'); prints.push(data); await options.launchPrint?.(data); }, Alert: { alert: (...values) => alerts.push(values) },
     fetch: () => { throw new Error('The cellular connection is unavailable'); },
@@ -96,18 +101,25 @@ async function fixture(records = [], options = {}) {
     const [recordRows, setRecordRows] = React.useState(records);
     replaceRecords = setRecordRows;
     const [statusRecordId, setStatusRecordId] = React.useState(options.statusRecordId || null);
+    const [formOpen, setFormOpen] = React.useState(options.formOpen ?? true);
+    const [formType, setFormType] = React.useState(options.formType || 'smape');
+    closeEditor = () => setFormOpen(false);
     const onHistoryRecordChange = React.useCallback(id => {
       if (options.trackRecords) calls.push(['record', id]);
       setStatusRecordId(id);
     }, []);
     const onStepChange = React.useCallback(step => calls.push(['step', step]), []);
     return React.createElement(Records, {
-      patientUid: options.patientUid || 'fixture', formType: options.formType || 'smape', onChooseForm: value => calls.push(['choose',value]), busy: false, formOpen: options.formOpen ?? true, openLatestRecordForEdit: false,
-      onFormOpenChange: value => { if (options.trackForm) calls.push(['form', value]); },
+      key: options.interactive ? formType : undefined,
+      patientUid: options.patientUid || 'fixture', formType, onChooseForm: value => {
+        calls.push(['choose',value]);
+        if (options.interactive) { setFormType(value); setFormOpen(true); }
+      }, busy: false, formOpen: options.interactive ? formOpen : options.formOpen ?? true, openLatestRecordForEdit: false,
+      onFormOpenChange: value => { if (options.trackForm) calls.push(['form', value]); if (options.interactive) setFormOpen(value); },
       onSavedRecordOpenChange() {}, onOpenNotifications() {}, onOpenPrivacyPolicy() {},
       onOpenMedicalRecords: () => calls.push('records'), onSubmit: options.onSubmit || (() => {}), profile: null,
       statusOnly: options.statusOnly ?? true, statusRecordId, records: recordRows,
-      initialStep: options.initialStep, onStepChange: options.trackSteps ? onStepChange : undefined,
+      initialStep: options.interactive ? 1 : options.initialStep, onStepChange: options.trackSteps ? onStepChange : undefined,
       historyBackRequestRef, onHistoryRecordChange,
     });
   }
@@ -117,6 +129,7 @@ async function fixture(records = [], options = {}) {
     viewButton(recordId) { return tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel?.startsWith('View SMAPE Record') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))); },
     actionButton(recordId) { return tree.root.findAllByType('Pressable').find(node => /^Print your SMAPE record/.test(node.props.accessibilityLabel || '') && (!recordId || node.props.accessibilityLabel.endsWith(recordId))) || this.viewButton(recordId); },
     async updateRecords(next) { await act(() => replaceRecords(next)); },
+    async backToMedicalRecords() { assert.ok(options.interactive); await act(() => closeEditor()); },
     async search(value) { await act(() => tree.root.findByType('TextInput').props.onChangeText(value)); },
     async backToHistory() {
       assert.equal(typeof historyBackRequestRef.current, 'function', 'The fixed header can return to the History list');
@@ -298,7 +311,7 @@ test('notification-selected SMAPE and all review status colors remain accurate i
       { id: 'older', medicalRecordId: 'SMAPE-SELECTED', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status, staffRemarks: 'Fictional clinic feedback' },
       { id: 'newer', medicalRecordId: 'SMAPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review' },
     ], { statusRecordId: 'older' });
-    assert.ok(f.viewButton('SMAPE-SELECTED')); assert.equal(f.viewButton('SMAPE-NEWER'), undefined);
+    assert.ok(f.viewButton('SMAPE-SELECTED')); assert.ok(f.viewButton('SMAPE-NEWER'));
     assert.match(f.text(), /Fictional clinic feedback/);
     const label = f.tree.root.findAllByType('Text').find(node => node.props.children === (status === 'Approved' ? 'Completed' : status));
     assert.equal(Object.assign({}, ...label.props.style.filter(Boolean)).color, color);
@@ -498,7 +511,7 @@ function recordsHeader(history = false, width = 360, options = {}) {
   });
 }
 
-test('both Fill up and Save/edit SMAPE have a fixed Security Settings divider without moving their title or back button', () => {
+test('both Fill up and View/edit SMAPE have a fixed Security Settings divider without moving their title or back button', () => {
   const securityAst = ts.createSourceFile('SecuritySettings.tsx', fs.readFileSync('src/components/SecuritySettings.tsx', 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   function securityHeaderStyle(node) {
     if (ts.isPropertyAssignment(node) && node.name.getText(securityAst) === 'header') return node.initializer.getText(securityAst);
@@ -516,7 +529,7 @@ test('both Fill up and Save/edit SMAPE have a fixed Security Settings divider wi
     assert.equal(headerStyle.backgroundColor, '#c9f7e9'); assert.equal(headerStyle.flexShrink, 0);
     assert.equal(headerStyle.minHeight, 54); assert.equal(headerStyle.paddingTop, 2);
     assert.equal(headerStyle.paddingHorizontal, styles(width).notificationHeader.paddingHorizontal);
-    assert.equal(title.props.children, savedFormOpen ? 'Save/edit your SMAPE form' : 'Fill up your SMAPE Form');
+    assert.equal(title.props.children, savedFormOpen ? 'View/edit your SMAPE form' : 'Fill up your SMAPE Form');
     assert.equal(titleStyle.fontSize, 20); assert.equal(titleStyle.lineHeight, 28);
     assert.equal(titleStyle.flex, 1); assert.equal(titleStyle.minWidth, 0);
     assert.equal(title.props.numberOfLines, 1); assert.equal(title.props.adjustsFontSizeToFit, true);
@@ -860,4 +873,133 @@ test('saved SMAPE and MAPE vital signs are gray, read-only, and reflect later cl
     await f.close();
     const fresh=await fixture([],{formType,statusOnly:false,realPreview:true,initialStep:3});for(const input of fresh.tree.root.findAllByType('FloatingPatientInput'))assert.equal(input.props.editable,true);await fresh.close();
   }
+});
+
+const pairedSubmissions = ['smape', 'mape'].map((kind, index) => ({
+  id: kind + '-saved', examinationType: kind, medicalRecordId: kind.toUpperCase() + '-SYNTHETIC',
+  patientSubmitted: true, recordType: 'patient_medical_record', status: index ? 'Approved' : 'Pending Review',
+  submittedAt: '2026-11-04T01:00:00Z', personalBackground: { firstName: kind + '-patient' },
+  physicalAssessment: { height: index ? '170' : '165' },
+}));
+
+test('submitted Medical Records match the Complete and View/edit card, without implying clinic approval', async () => {
+  for (const records of [pairedSubmissions, pairedSubmissions.slice(0, 1), []]) {
+    const f = await fixture(records, { statusOnly: false, formOpen: false });
+    for (const kind of ['smape', 'mape']) {
+      const saved = records.some(record => record.examinationType === kind), label = kind.toUpperCase();
+      const buttons = f.tree.root.findAllByType('Pressable');
+      const action = buttons.find(node => node.props.accessibilityLabel === (saved ? 'View or edit ' : 'Open ') + label + ' form');
+      assert.ok(action);
+      assert.equal(buttons.some(node => node.props.accessibilityLabel === (saved ? 'Open ' : 'View or edit ') + label + ' form'), false);
+      if (saved) {
+        const card = action.parent.parent;
+        assert.ok(card.findAllByType('Text').some(node => node.props.children === examinations.examinationForms[kind].title));
+        assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Review or edit your submitted form'));
+        assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Complete'));
+        assert.match(action.props.accessibilityHint, /saved vital signs remain read-only/);
+      }
+    }
+    assert.equal(f.tree.root.findAllByType('Text').filter(node => node.props.children === 'Complete').length, records.length);
+    await f.close();
+  }
+  const history = await fixture(pairedSubmissions);
+  assert.match(history.text(), /Pending Review/);
+  await history.close();
+});
+
+test('repeated View/edit and Back open the correct editable SMAPE or MAPE, never the image preview', async () => {
+  const f = await fixture(pairedSubmissions, { interactive: true, rememberDrafts: true, statusOnly: false,
+    formOpen: false, realPreview: true, trackSteps: true });
+  for (const kind of ['smape', 'smape', 'mape', 'mape', 'smape', 'mape']) {
+    const button = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'View or edit ' + kind.toUpperCase() + ' form');
+    assert.ok(button);
+    await act(() => button.props.onPress());
+    assert.equal(f.tree.root.findAllByType('SmpeFormPreview').length, 0);
+    const firstName = f.tree.root.findAllByType('FloatingPatientInput').find(node => node.props.accessibilityLabel === 'First Name');
+    assert.ok(firstName, 'View/edit opens Patient Information');
+    assert.equal(firstName.props.value, kind + '-patient');
+    assert.notEqual(firstName.props.editable, false);
+    assert.equal(f.tree.root.findAllByType('Image').filter(node => node.props.source === 'bundled-medical-template').length, 0);
+    await f.backToMedicalRecords();
+    assert.ok(f.tree.root.findAllByType('Text').some(node => node.props.children === 'Available'));
+  }
+  assert.equal(f.calls.some(call => call[0] === 'step' && call[1] === 6), false);
+  await f.close();
+});
+
+test('View/edit preserves unsaved answers separately across repeated Back and SMAPE/MAPE switches', async () => {
+  const f = await fixture(pairedSubmissions, { interactive: true, rememberDrafts: true, statusOnly: false, formOpen: false, realPreview: true });
+  for (const [kind, expected, replacement] of [
+    ['smape', 'smape-patient', 'Edited student'], ['smape', 'Edited student', null],
+    ['mape', 'mape-patient', 'Edited adult'], ['smape', 'Edited student', null], ['mape', 'Edited adult', null],
+  ]) {
+    await act(() => f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityLabel === 'View or edit ' + kind.toUpperCase() + ' form').props.onPress());
+    const input = f.tree.root.findAllByType('FloatingPatientInput').find(node => node.props.accessibilityLabel === 'First Name');
+    assert.equal(input.props.value, expected);
+    if (replacement) await act(() => input.props.onChangeText(replacement));
+    assert.equal(f.draft().recordId, kind + '-saved');
+    await f.backToMedicalRecords();
+  }
+  await f.close();
+});
+
+test('legacy non-history preview navigation restores the editor, not a template or history detail', async () => {
+  for (const formType of ['smape', 'mape']) {
+    const f = await fixture(pairedSubmissions, { formType, statusOnly: false, initialStep: 6, realPreview: true, trackSteps: true });
+    assert.ok(f.tree.root.findAllByType('FloatingPatientInput').some(node => node.props.accessibilityLabel === 'First Name'));
+    assert.equal(f.tree.root.findAllByType('SmpeFormPreview').length, 0);
+    assert.equal(f.calls.some(call => call[0] === 'step' && call[1] === 6), false);
+    await f.close();
+  }
+});
+
+test('notifications show every submitted form and explicit View still opens only the selected record', async () => {
+  for (const records of [pairedSubmissions, pairedSubmissions.slice(0, 1), pairedSubmissions.slice(1)]) {
+    for (const selected of records) {
+      const f = await fixture(records, { statusRecordId: selected.id, realPreview: true });
+      const actions = () => f.tree.root.findAllByType('Pressable').filter(node => /^View (SMAPE|MAPE) Record/.test(node.props.accessibilityLabel || ''));
+      assert.equal(actions().length, records.length);
+      for (const record of records) {
+        const action = actions().find(node => node.props.accessibilityLabel === 'View ' + record.examinationType.toUpperCase() + ' Record ' + record.medicalRecordId);
+        assert.ok(action);
+        await act(() => action.props.onPress());
+        assert.match(f.text(), new RegExp(record.personalBackground.firstName));
+        const other = pairedSubmissions.find(candidate => candidate.id !== record.id);
+        assert.equal(f.tree.root.findAllByType('Text').some(node => node.props.children === other.personalBackground.firstName), false,
+          `Viewing ${record.id} after notification ${selected.id}; names: ${f.tree.root.findAllByType('Text').map(node => node.props.children).filter(value => String(value).includes('-patient')).join(',')}`);
+        assert.equal(f.tree.root.findAllByType('Image').filter(node => node.props.source === 'bundled-medical-template').length, 0);
+        await f.backToHistory();
+        assert.equal(actions().length, records.length);
+      }
+      await f.close();
+    }
+  }
+});
+
+test('opening Medical History from either notification resets stale editor state and preserves notification Back', () => {
+  for (const screen of ['notifications', 'profile']) {
+    const calls = [], context = { screen, recordsStepRef: { current: 6 }, previousScreenRef: { current: 'profile' },
+      medicalHistoryReturnRef: { current: null }, medicalHistoryRecordIdRef: { current: 'mape-saved' }, medicalHistoryNotificationsReturnRef: { current: 'dashboard' },
+      setRecordsResumeStep: value => calls.push(['step', value]), setOpenLatestRecordForEdit: value => calls.push(['edit', value]),
+      setRecordsSavedFormOpen: value => calls.push(['saved', value]), setRecordsFormOpen: value => calls.push(['form', value]), openScreen: value => calls.push(['screen', value]),
+    };
+    evaluate(`${functionCode('openMedicalHistory')}; openMedicalHistory();`, context);
+    assert.equal(context.recordsStepRef.current, 0);
+    assert.equal(context.medicalHistoryRecordIdRef.current, null);
+    assert.equal(context.medicalHistoryReturnRef.current, screen);
+    assert.deepEqual(calls, [['step', 0], ['edit', false], ['saved', false], ['form', true], ['screen', 'records']]);
+  }
+});
+
+test('SMAPE and MAPE notification taps open the combined History list and ignore notices for another patient', () => {
+  const calls = [], context = { session: { uid: 'synthetic-owner' }, screen: 'notifications',
+    isNotificationRead: () => true, navLabels: { records: 'Medical Records' }, screenTitles: {},
+    openMedicalHistory: (...args) => calls.push(args), Alert: { alert() { throw new Error('A medical-record notice should open History'); } },
+  };
+  const open = evaluate(`${functionCode('notificationTargetScreen')}; ${functionCode('openNotification')}; openNotification`, context);
+  for (const type of ['smape', 'mape']) open({ id: type + '-notice', userId: 'synthetic-owner', type: 'medical_record',
+    referenceType: 'medicalRecords', referenceId: type + '-saved', title: type.toUpperCase() + ' approved', read: true });
+  assert.deepEqual(calls, [[], []], 'The clicked form does not restrict the submitted forms list');
+  open({ id: 'other-owner', userId: 'someone-else', type: 'medical_record', referenceType: 'medicalRecords' });
+  assert.equal(calls.length, 2);
 });
