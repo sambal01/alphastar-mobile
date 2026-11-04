@@ -1,6 +1,6 @@
 import { bookingRequest } from "./lib/booking";
-import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, type ExaminationType } from "./lib/examinations";
-import { buildExaminationPrintHtml, type ExaminationPrintData } from "./lib/examinationPrint";
+import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, type ExaminationType } from "./lib/examinations";
+import { buildExaminationPrintHtml, examinationLayout, type ExaminationPrintData } from "./lib/examinationPrint";
 import ExaminationFormPreview from "./components/ExaminationFormPreview";
 import ServiceTimeSlots from "./components/ServiceTimeSlots";
 import BookingDatePicker from "./components/BookingDatePicker";
@@ -5642,8 +5642,7 @@ const physicalAssessmentFields = [
 ] as const;
 
 const smpeTemplateAssets = { smape: Asset.fromModule(require("../assets/SMAPE.jpg")), mape: Asset.fromModule(require("../assets/MAPE.jpg")) };
-const smpePrintWidth = 595;
-const smpePrintHeight = smpePrintWidth * 1024 / 765;
+const smpePrintWidth = 595.27559;
 
 async function loadSmpeTemplateBase64(type: ExaminationType = "smape") {
   const smpeTemplateAsset = smpeTemplateAssets[type];
@@ -5716,7 +5715,8 @@ async function launchSmpePrintPreview(data: {
       printWindow.document.write(html);
       printWindow.document.close();
     } else {
-      await Print.printAsync({ html, width: smpePrintWidth, height: smpePrintHeight });
+      const layout = examinationLayout(data, medicalHistoryQuestions);
+      await Print.printAsync({ html, width: smpePrintWidth, height: Math.max(841.88976, layout.height * smpePrintWidth / layout.form.width), margins: { top: 0, bottom: 0, left: 0, right: 0 } });
     }
   } catch (error) {
     printWindow?.close();
@@ -5732,6 +5732,7 @@ function FloatingPatientInput({
   accessibilityLabel,
   autoCapitalize,
   containerStyle,
+  editable = true,
   error,
   inputRef,
   keyboardType,
@@ -5747,6 +5748,7 @@ function FloatingPatientInput({
   accessibilityLabel: string;
   autoCapitalize?: TextInputProps["autoCapitalize"];
   containerStyle?: ViewStyle;
+  editable?: boolean;
   error?: string;
   inputRef?: (input: TextInput | null) => void;
   keyboardType?: TextInputProps["keyboardType"];
@@ -5773,7 +5775,7 @@ function FloatingPatientInput({
     }).start();
   }, [labelProgress, shouldFloat]);
 
-  return <View style={[styles.recordFloatingField, containerStyle]}>
+  return <View style={[styles.recordFloatingField, !editable && { backgroundColor: "#edf0ef", borderColor: "#d5dcd9" }, containerStyle]}>
     <Animated.Text
       allowFontScaling={false}
       adjustsFontSizeToFit
@@ -5795,6 +5797,9 @@ function FloatingPatientInput({
     </Animated.Text>
     <TextInput
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !editable }}
+      editable={editable}
+      selectTextOnFocus={editable}
       autoCapitalize={autoCapitalize}
       ref={inputRef}
       keyboardType={keyboardType}
@@ -5812,7 +5817,7 @@ function FloatingPatientInput({
       onSubmitEditing={onSubmitEditing}
       placeholder=""
       returnKeyType={returnKeyType}
-      style={[styles.recordFieldInput, styles.recordCompactInput, styles.recordFloatingInput, focused && styles.recordFloatingInputActive, error && styles.recordFloatingInputError]}
+      style={[styles.recordFieldInput, styles.recordCompactInput, styles.recordFloatingInput, focused && styles.recordFloatingInputActive, error && styles.recordFloatingInputError, !editable && { backgroundColor: "#edf0ef", color: "#61716d" }]}
       value={value}
     />
     {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
@@ -6024,7 +6029,9 @@ function Records({
   const [medicalHistoryErrors, setMedicalHistoryErrors] = useState<Record<string, string>>({});
   const medicalHistoryDetails = smpeDraft.details;
   const setMedicalHistoryDetails = (value: React.SetStateAction<Record<string, string>>) => setSmpeField("details", value);
-  const physicalAssessment = smpeDraft.physical;
+  const savedVitalRecord = records.find(record => record.id === activeRecordId);
+  const vitalsLocked = Boolean(savedVitalRecord);
+  const physicalAssessment = vitalsLocked ? { ...smpeDraft.physical, ...Object.fromEntries(physicalAssessmentFields.map(([key]) => [key, String(savedVitalRecord?.physicalAssessment?.[key] ?? "")])) } : smpeDraft.physical;
   const setPhysicalAssessment = (value: React.SetStateAction<typeof smpeDraft.physical>) => setSmpeField("physical", value);
   const latestRecord = useMemo(() => records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === formType).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records, formType]);
   const initialRecordOpened = useRef(false);
@@ -6033,19 +6040,19 @@ function Records({
     initialRecordOpened.current = true;
     if (!patientDrafts.peek(patientUid, draftName) && latestRecord) openSavedRecord(latestRecord, true);
   }, [statusOnly, formOpen, smpeDraftReady, latestRecord?.id, step]);
-  const recordSearchQuery = recordSearch.trim().toLowerCase();
+  const recordSearchQuery = examinationReference(recordSearch.trim()).toLowerCase();
   const showStudentRecord = !recordSearchQuery || [
     "student medical & physical examination",
     "student medical and physical examination",
     "smpe",
     "form",
-    latestRecord?.medicalRecordId || "",
+    examinationReference(latestRecord?.medicalRecordId),
     latestRecord?.submittedAt || latestRecord?.recordedAt || "",
   ].some((value) => value.toLowerCase().includes(recordSearchQuery));
   useEffect(() => {
     if (smpeDraftReady && openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
   }, [smpeDraftReady, openLatestRecordForEdit, latestRecord?.id, formType]);
-  const medicalHistorySearchQuery = medicalHistorySearch.trim().toLowerCase();
+  const medicalHistorySearchQuery = examinationReference(medicalHistorySearch.trim()).toLowerCase();
   const submittedMedicalRecords = useMemo(
     () => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || "")),
     [records],
@@ -6056,7 +6063,7 @@ function Records({
           "student medical & physical examination",
           "student medical and physical examination",
           "smpe",
-          record.medicalRecordId || "",
+          examinationReference(record.medicalRecordId),
           record.status || "",
           String(record.status || "").trim().toLowerCase() === "approved" ? "Completed" : record.status || "Pending Review",
           formatDate(record.submittedAt || record.recordedAt),
@@ -6070,7 +6077,7 @@ function Records({
     : [];
   const effectiveStatusRecordId = selectedStatusRecordId || statusRecordId;
   const statusRecord = effectiveStatusRecordId
-    ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || record.medicalRecordId === effectiveStatusRecordId)) || null
+    ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || examinationReference(record.medicalRecordId) === examinationReference(effectiveStatusRecordId))) || null
     : latestRecord;
   const statusSummaryRecords = effectiveStatusRecordId && statusRecord ? [statusRecord] : submittedMedicalRecords;
   const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
@@ -6284,7 +6291,7 @@ function Records({
         </View>
         {!!record.medicalRecordId && <View style={styles.recordSubmittedMetaCopy}>
           <Text style={styles.recordSubmittedMetaLabel}>Record ID</Text>
-          <Text selectable style={styles.recordSubmittedMetaValue}>{record.medicalRecordId}</Text>
+          <Text selectable style={styles.recordSubmittedMetaValue}>{examinationReference(record.medicalRecordId)}</Text>
         </View>}
       </View>
       {!!record.staffRemarks && <View style={styles.recordStatusRemarksPanel}>
@@ -6293,14 +6300,14 @@ function Records({
       </View>}
       <View style={styles.recordSubmittedActions}>
         <Pressable accessibilityRole="button"
-          accessibilityLabel={`View ${examinationForms[examinationType(record)].label} Record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityLabel={`View ${examinationForms[examinationType(record)].label} Record${record.medicalRecordId ? ` ${examinationReference(record.medicalRecordId)}` : ""}`}
           accessibilityHint="Opens this saved medical record"
           onPress={() => viewSubmittedRecord(record)}
           style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed]}>
           <Text style={styles.medicalHistoryRecordsButtonText}>View record</Text>
         </Pressable>
         {approved && <Pressable accessibilityRole="button"
-          accessibilityLabel={`Print your ${examinationForms[examinationType(record)].label} record${record.medicalRecordId ? ` ${record.medicalRecordId}` : ""}`}
+          accessibilityLabel={`Print your ${examinationForms[examinationType(record)].label} record${record.medicalRecordId ? ` ${examinationReference(record.medicalRecordId)}` : ""}`}
           accessibilityHint="Opens the phone's print screen. You can also save the form as a PDF."
           accessibilityState={{ busy: printingRecordId === record.id, disabled: printingRecordId !== null }}
           disabled={printingRecordId !== null} onPress={() => printSubmittedRecord(record)}
@@ -6395,7 +6402,7 @@ function Records({
   }
 
   if (step === 0) {
-    const availableForms = (["smape", "mape"] as const).filter(kind => !recordSearchQuery || [kind, examinationForms[kind].title, ...records.filter(record => examinationType(record) === kind).map(record => record.medicalRecordId || "")].some(value => value.toLowerCase().includes(recordSearchQuery)));
+    const availableForms = (["smape", "mape"] as const).filter(kind => !recordSearchQuery || [kind, examinationForms[kind].title, ...records.filter(record => examinationType(record) === kind).map(record => examinationReference(record.medicalRecordId))].some(value => value.toLowerCase().includes(recordSearchQuery)));
     const openForm = () => {
       if (!smpeDraftReady) return;
       if (patientDrafts.peek(patientUid, draftName)) {
@@ -6637,6 +6644,7 @@ function Records({
         accessibilityLabel={label}
         autoCapitalize="none"
         containerStyle={styles.recordPhysicalGridItem}
+        editable={!vitalsLocked}
         inputRef={(input) => { recordInputRefs.current[`vital-${key}`] = input; }}
         onFocusChange={setPersonalInputFocused}
         onFocus={() => recordKeyboard.focusInput(recordInputRefs.current[`vital-${key}`])}
@@ -6671,7 +6679,7 @@ function Records({
             </View>
           </View>
           {(activeRecord?.medicalRecordId || activeRecord?.submittedAt) && <View style={styles.recordDetailMetadata}>
-            {activeRecord?.medicalRecordId && <Text style={styles.recordDetailMeta}>Record ID: {activeRecord.medicalRecordId}</Text>}
+            {activeRecord?.medicalRecordId && <Text style={styles.recordDetailMeta}>Record ID: {examinationReference(activeRecord.medicalRecordId)}</Text>}
             {activeRecord?.submittedAt && <Text style={styles.recordDetailMeta}>Submitted: {formatDate(activeRecord.submittedAt)}</Text>}
           </View>}
           {activeRecord?.staffRemarks && <Text style={styles.recordStatusRemarks}>Staff remarks: {activeRecord.staffRemarks}</Text>}

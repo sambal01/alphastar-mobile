@@ -202,8 +202,8 @@ test('empty History does not count clinic records or confuse an empty search wit
   await f.close();
 });
 test('the History layout keeps submitted statuses, searching, and in-app record viewing intact', async () => {
-  const f = await fixture([{ id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional' }, submittedAt: '2026-10-08', status: 'Approved', medicalRecordId: 'SMPE-fixture' }]);
-  assert.match(f.text(), /Completed/); assert.match(f.text(), /SMPE-fixture/);
+  const f = await fixture([{ id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional' }, submittedAt: '2026-10-08', status: 'Approved', medicalRecordId: 'SMAPE-fixture' }]);
+  assert.match(f.text(), /Completed/); assert.match(f.text(), /SMAPE-fixture/);
   assert.doesNotMatch(f.text(), /No records submitted yet/);
   const print = f.viewButton();
   assert.ok(print); await act(() => print.props.onPress()); assert.deepEqual(f.calls, []);
@@ -211,13 +211,13 @@ test('the History layout keeps submitted statuses, searching, and in-app record 
   await f.backToHistory();
   await f.search('Fictional'); assert.match(f.text(), /Matching medical history/); assert.match(f.text(), /Completed/);
   await f.search('not-found'); assert.match(f.text(), /No medical history matches that search/);
-  await f.search(''); assert.match(f.text(), /SMPE-fixture/);
+  await f.search(''); assert.match(f.text(), /SMAPE-fixture/);
   await f.close();
 });
 
 test('Medical History uses non-clickable white/teal cards, stacked status and inset submission details', async () => {
   const record = { id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record',
-    submittedAt: '2026-10-08T03:20:00Z', medicalRecordId: 'SMPE-FICTIONAL-LONG-REFERENCE', personalBackground: { firstName: 'Fictional' } };
+    submittedAt: '2026-10-08T03:20:00Z', medicalRecordId: 'SMAPE-FICTIONAL-LONG-REFERENCE', personalBackground: { firstName: 'Fictional' } };
   for (const width of [316, 320, 360, 390, 480, 768]) for (const fontScale of [1, 1.3, 2]) {
     const f = await fixture([record], { width, fontScale });
     const title = f.tree.root.findByProps({ children: 'Student Medical & Physical Examination' });
@@ -248,10 +248,10 @@ test('Medical History uses non-clickable white/teal cards, stacked status and in
 });
 
 test('completed SMAPE shows separate View and Print actions; search cards are not clickable either', async () => {
-  const record = { id: 'saved', medicalRecordId: 'SMPE-COMPLETE', patientSubmitted: true, recordType: 'patient_medical_record',
+  const record = { id: 'saved', medicalRecordId: 'SMAPE-COMPLETE', patientSubmitted: true, recordType: 'patient_medical_record',
     status: 'Approved', submittedAt: '2026-10-08', personalBackground: { firstName: 'Fictional' } };
   const f = await fixture([record]);
-  for (const search of ['', 'SMPE-COMPLETE', 'Completed']) {
+  for (const search of ['', 'SMAPE-COMPLETE', 'Completed']) {
     if (search) await f.search(search);
     const title = f.tree.root.findByProps({ children: 'Student Medical & Physical Examination' });
     const card = title.parent.parent;
@@ -267,24 +267,24 @@ test('completed SMAPE shows separate View and Print actions; search cards are no
 
 test('submitted forms are newest first without a sort control and each View button opens its own saved form', async () => {
   const records = [
-    { id: 'older', medicalRecordId: 'SMPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status: 'Approved', personalBackground: { firstName: 'Older' } },
-    { id: 'newer', medicalRecordId: 'SMPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review', personalBackground: { firstName: 'Newer' } },
+    { id: 'older', medicalRecordId: 'SMAPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status: 'Approved', personalBackground: { firstName: 'Older' } },
+    { id: 'newer', medicalRecordId: 'SMAPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review', personalBackground: { firstName: 'Newer' } },
     { id: 'clinic', medicalRecordId: 'NON-SMAPE', recordType: 'clinic_note', recordedAt: '2026-10-09' },
   ];
   const before = JSON.stringify(records), f = await fixture(records);
   const title = f.tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'header');
   assert.equal(title.props.children.join(''), 'Submitted Forms (2)');
   const buttons = f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel?.startsWith('View SMAPE Record'));
-  assert.deepEqual(buttons.map(node => node.props.accessibilityLabel), ['View SMAPE Record SMPE-NEWER', 'View SMAPE Record SMPE-OLDER']);
+  assert.deepEqual(buttons.map(node => node.props.accessibilityLabel), ['View SMAPE Record SMAPE-NEWER', 'View SMAPE Record SMAPE-OLDER']);
   await act(() => buttons[1].props.onPress());
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Older');
   await f.backToHistory();
-  await act(() => f.viewButton('SMPE-NEWER').props.onPress());
+  await act(() => f.viewButton('SMAPE-NEWER').props.onPress());
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Newer');
   assert.equal(f.prints.length, 0, 'Viewing does not launch Android print services');
   await f.backToHistory();
   assert.equal(JSON.stringify(records), before, 'Restyling and viewing do not change submitted data');
-  await f.search('Older'); assert.match(f.text(), /Matching medical history/); assert.doesNotMatch(f.text(), /SMPE-NEWER/);
+  await f.search('Older'); assert.match(f.text(), /Matching medical history/); assert.doesNotMatch(f.text(), /SMAPE-NEWER/);
   const result = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityHint === 'Opens this saved medical record');
   await act(() => result.props.onPress());
   assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
@@ -295,10 +295,10 @@ test('submitted forms are newest first without a sort control and each View butt
 test('notification-selected SMAPE and all review status colors remain accurate in the new cards', async () => {
   for (const [status, color] of [['Approved', '#187245'], ['Rejected', '#b42318'], ['Needs Correction', '#995c00']]) {
     const f = await fixture([
-      { id: 'older', medicalRecordId: 'SMPE-SELECTED', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status, staffRemarks: 'Fictional clinic feedback' },
-      { id: 'newer', medicalRecordId: 'SMPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review' },
+      { id: 'older', medicalRecordId: 'SMAPE-SELECTED', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06', status, staffRemarks: 'Fictional clinic feedback' },
+      { id: 'newer', medicalRecordId: 'SMAPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08', status: 'Pending Review' },
     ], { statusRecordId: 'older' });
-    assert.ok(f.viewButton('SMPE-SELECTED')); assert.equal(f.viewButton('SMPE-NEWER'), undefined);
+    assert.ok(f.viewButton('SMAPE-SELECTED')); assert.equal(f.viewButton('SMAPE-NEWER'), undefined);
     assert.match(f.text(), /Fictional clinic feedback/);
     const label = f.tree.root.findAllByType('Text').find(node => node.props.children === (status === 'Approved' ? 'Completed' : status));
     assert.equal(Object.assign({}, ...label.props.style.filter(Boolean)).color, color);
@@ -307,7 +307,7 @@ test('notification-selected SMAPE and all review status colors remain accurate i
 });
 
 test('a missing selected record never falls back to another patient submission, and Back restores the full list', async () => {
-  const record = { id: 'available', medicalRecordId: 'SMPE-AVAILABLE', patientSubmitted: true,
+  const record = { id: 'available', medicalRecordId: 'SMAPE-AVAILABLE', patientSubmitted: true,
     recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional available record' } };
   const f = await fixture([record], { statusRecordId: 'unavailable', initialStep: 6, realPreview: true });
   assert.match(f.text(), /Record unavailable/);
@@ -316,17 +316,17 @@ test('a missing selected record never falls back to another patient submission, 
   assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
   assert.equal(f.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityLabel === 'Print SMAPE record').length, 0);
   await f.backToHistory();
-  assert.ok(f.viewButton('SMPE-AVAILABLE'));
+  assert.ok(f.viewButton('SMAPE-AVAILABLE'));
   assert.equal(f.tree.root.findByType('TextInput').props.value, '');
   await f.close();
 });
 
 test('repeated View taps open the selected record immediately even if networking and printing fail', async () => {
   const f = await fixture([
-    { id: 'older', medicalRecordId: 'SMPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06' },
-    { id: 'newer', medicalRecordId: 'SMPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08' },
+    { id: 'older', medicalRecordId: 'SMAPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-06' },
+    { id: 'newer', medicalRecordId: 'SMAPE-NEWER', patientSubmitted: true, recordType: 'patient_medical_record', submittedAt: '2026-10-08' },
   ], { launchPrint: () => { throw new Error('Android print services are unavailable'); }, trackSteps: true });
-  const press = f.viewButton('SMPE-OLDER').props.onPress;
+  const press = f.viewButton('SMAPE-OLDER').props.onPress;
   await act(() => { press(); press(); });
   assert.equal(f.prints.length, 0);
   assert.deepEqual(f.alerts, []);
@@ -334,12 +334,12 @@ test('repeated View taps open the selected record immediately even if networking
   assert.deepEqual(f.calls, [['step', 0], ['step', 6]]);
   assert.equal(f.tree.root.findAllByType('ActivityIndicator').length, 0);
   assert.doesNotMatch(f.text(), /Opening SMAPE Record/);
-  await f.backToHistory(); assert.ok(f.viewButton('SMPE-NEWER'));
+  await f.backToHistory(); assert.ok(f.viewButton('SMAPE-NEWER'));
   await f.close();
 });
 
 test('the native SMAPE viewer shows a centered transparent logo above clean saved text without the broken form image, search or extra back button', async () => {
-  const record = { id: 'cellular', medicalRecordId: 'SMPE-CELLULAR', patientSubmitted: true,
+  const record = { id: 'cellular', medicalRecordId: 'SMAPE-CELLULAR', patientSubmitted: true,
     recordType: 'patient_medical_record', status: 'Approved',
     personalBackground: { firstName: 'Fictional patient', lastName: 'Sample', dateOfBirth: '2008-10-08', guardianName: 'Fictional guardian' },
     medicalHistory: { frequentSevereHeadache: 'yes' },
@@ -378,13 +378,13 @@ test('the native SMAPE viewer shows a centered transparent logo above clean save
 
 test('approved card printing uses only that saved record, guards duplicate taps and leaves viewing available after failure', async () => {
   let rejectPrint;
-  const older = { id: 'older', medicalRecordId: 'SMPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Approved', submittedAt: '2026-10-06',
+  const older = { id: 'older', medicalRecordId: 'SMAPE-OLDER', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Approved', submittedAt: '2026-10-06',
     personalBackground: { firstName: 'Older fictional patient' }, medicalHistory: { allergy: 'yes' },
     medicalHistoryDetails: { allergy: 'Fictional allergy' }, physicalAssessment: { remarks: 'Fictional older note' } };
-  const f = await fixture([older, { ...older, id: 'newer', medicalRecordId: 'SMPE-NEWER', submittedAt: '2026-10-08', personalBackground: { firstName: 'Newer fictional patient' } }], {
+  const f = await fixture([older, { ...older, id: 'newer', medicalRecordId: 'SMAPE-NEWER', submittedAt: '2026-10-08', personalBackground: { firstName: 'Newer fictional patient' } }], {
     realPreview: true, launchPrint: () => new Promise((_, reject) => { rejectPrint = reject; }),
   });
-  const printButton = () => f.actionButton('SMPE-OLDER');
+  const printButton = () => f.actionButton('SMAPE-OLDER');
   assert.ok(printButton()); assert.match(printButton().props.accessibilityHint, /save the form as a PDF/);
   const press = printButton().props.onPress;
   let pendingPrint;
@@ -395,17 +395,17 @@ test('approved card printing uses only that saved record, guards duplicate taps 
   await act(async () => { rejectPrint(new Error('Print services unavailable')); await pendingPrint; });
   assert.deepEqual(f.alerts, [['Unable to open print preview', 'Print services unavailable']]);
   assert.equal(printButton().props.disabled, false);
-  await act(() => f.viewButton('SMPE-OLDER').props.onPress());
+  await act(() => f.viewButton('SMAPE-OLDER').props.onPress());
   assert.match(f.text(), /Older fictional patient/);
   assert.doesNotMatch(f.text(), /Print SMAPE record|Print your SMAPE record/);
-  await f.backToHistory(); await act(() => f.viewButton('SMPE-NEWER').props.onPress());
+  await f.backToHistory(); await act(() => f.viewButton('SMAPE-NEWER').props.onPress());
   assert.match(f.text(), /Newer fictional patient/); assert.equal(f.prints.length, 1);
   await f.close();
 });
 
 test('only approved records print; other statuses view, and card taps never start printing', async () => {
   for (const status of [undefined, 'Pending Review', 'Needs Correction', 'Rejected', 'Approved']) {
-    const record = { id: 'saved', medicalRecordId: 'SMPE-STATUS', patientSubmitted: true, recordType: 'patient_medical_record', status, personalBackground: { firstName: 'Fictional status patient' } };
+    const record = { id: 'saved', medicalRecordId: 'SMAPE-STATUS', patientSubmitted: true, recordType: 'patient_medical_record', status, personalBackground: { firstName: 'Fictional status patient' } };
     const f = await fixture([record], { realPreview: true });
     assert.match(f.actionButton().props.accessibilityLabel, status === 'Approved' ? /^Print your SMAPE record/ : /^View SMAPE Record/);
     if (status === 'Approved') {
@@ -425,7 +425,7 @@ test('only approved records print; other statuses view, and card taps never star
 });
 
 test('realtime staff approval changes the action without losing the patient draft or printing stale measurements', async () => {
-  const pending = { id: 'live', medicalRecordId: 'SMPE-LIVE', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Pending Review', physicalAssessment: { height: '150' } };
+  const pending = { id: 'live', medicalRecordId: 'SMAPE-LIVE', patientSubmitted: true, recordType: 'patient_medical_record', status: 'Pending Review', physicalAssessment: { height: '150' } };
   const f = await fixture([pending], { draft: { physical: { height: '999' } } });
   assert.match(f.actionButton().props.accessibilityLabel, /^View SMAPE Record/);
   const approved = { ...pending, status: 'Approved', physicalAssessment: { height: '160' } };
@@ -441,9 +441,9 @@ test('realtime staff approval changes the action without losing the patient draf
 });
 
 test('a search result opens its read-only viewer immediately and clears the search that would hide it', async () => {
-  const f = await fixture([{ id: 'record', medicalRecordId: 'SMPE-SEARCH', patientSubmitted: true,
+  const f = await fixture([{ id: 'record', medicalRecordId: 'SMAPE-SEARCH', patientSubmitted: true,
     recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional search patient' } }]);
-  await f.search('SMPE-SEARCH');
+  await f.search('SMAPE-SEARCH');
   const result = f.tree.root.findAllByType('Pressable').find(node => node.props.accessibilityHint === 'Opens this saved medical record');
   await act(() => result.props.onPress());
   assert.equal(f.tree.root.findAllByType('TextInput').length, 0);
@@ -603,7 +603,7 @@ test('the fixed detail header says Your SMAPE Record and its arrow returns to Me
 });
 
 test('saved detail rows use stacked left-aligned labels and wrapping values without changing submitted data', async () => {
-  const record = { id: 'aligned', medicalRecordId: 'SMPE-ALIGNED', patientSubmitted: true, recordType: 'patient_medical_record',
+  const record = { id: 'aligned', medicalRecordId: 'SMAPE-ALIGNED', patientSubmitted: true, recordType: 'patient_medical_record',
     personalBackground: { firstName: 'Fictional patient with a long name', emailAddress: 'fictional.long.patient@example.invalid',
       guardianName: 'Fictional guardian with a long name' },
     medicalHistory: { frequentSevereHeadache: 'yes' }, medicalHistoryDetails: { frequentSevereHeadache: 'Fictional detail that must wrap below its question' },
@@ -660,11 +660,11 @@ test('SMAPE and MAPE previews use their unmodified templates and six aligned vit
   for(const type of ['smape','mape'])for(const width of [320,390,768]){
     const Preview=examinations.preview({View:'View',Text:'Text',Image:'Image',ScrollView:'ScrollView',StyleSheet:{create:v=>v,absoluteFill:{position:'absolute',inset:0}},useWindowDimensions:()=>({width})});
     let tree;await act(()=>{tree=create(React.createElement(Preview,{...data,examinationType:type,questions:smpeQuestions}));});
-    const image=tree.root.findByType('Image');assert.ok(image.props.source.uri.endsWith(type.toUpperCase()+'.jpg'));assert.equal(image.props.resizeMode,'contain');
-    assert.equal(tree.root.findByType('View').props.style.aspectRatio,765/1024);
+    const image=tree.root.findByType('Image');assert.ok(image.props.source.uri.endsWith(type.toUpperCase()+'.jpg'));assert.equal(image.props.resizeMode,'stretch');
+    const paper=tree.root.findAllByType('View').find(node=>node.props.accessibilityLabel?.startsWith('Read-only preview'));assert.equal(paper.props.style.width/paper.props.style.height,765/1024);
     assert.equal(tree.root.findAllByType('Text').filter(node=>node.props.children==='III. VITAL SIGN').length,0,'The genuine template heading is not covered by a mask');
     const values=tree.root.findAllByType('Text').filter(node=>Object.values(data.physicalAssessment).includes(node.props.children));assert.equal(values.length,6);
-    for(const value of values){const style=flattenStyle(value.props.style);assert.ok(parseFloat(style.top)>94&&parseFloat(style.top)+parseFloat(style.height)<=100);assert.ok(parseFloat(style.left)+parseFloat(style.width)<=100);}
+    for(const value of values){const style=flattenStyle(value.props.style);assert.ok(style.top/paper.props.style.height>.94&&style.top+style.height<=paper.props.style.height);assert.ok(style.left+style.width<=paper.props.style.width);}
     await act(()=>tree.update(React.createElement(Preview,{...data,examinationType:type,questions:smpeQuestions,showForm:false})));assert.equal(tree.root.findAllByType('Image').length,0);await act(()=>tree.unmount());
   }
   assert.equal(JSON.stringify(data),before);
@@ -674,8 +674,8 @@ test('SMAPE and MAPE printing preserves template geometry, escaping and all six 
   const data={personalBackground:{firstName:'Fictional <Patient>'},medicalHistory:{},medicalHistoryDetails:{},physicalAssessment:{height:'165',weight:'60',bloodPressure:'120/80',pulseRate:'72',respiratoryRate:'18',temperature:'36.5'}};
   const before=JSON.stringify(data);
   for(const type of ['smape','mape']){
-    const html=examinations.buildExaminationPrintHtml({...data,examinationType:type},'synthetic-template',smpeQuestions);
-    assert.ok(html.includes('Alphastar '+type.toUpperCase()+' form'));assert.match(html,/Fictional &lt;Patient&gt;/);assert.equal((html.match(/class="vital"/g)||[]).length,6);
+    const html=examinations.buildExaminationPrintHtml({...data,examinationType:type},'/9j/2Q==',smpeQuestions);
+    assert.ok(html.includes('aria-label="'+type.toUpperCase()+' form"'));assert.match(html,/Fictional &lt;Patient&gt;/);assert.equal((html.match(/class="answer vital"/g)||[]).length,6);
     assert.doesNotMatch(html,/class="smpe-vitals-title"|<script>/);for(const value of Object.values(data.physicalAssessment))assert.ok(html.includes('>'+value+'</div>'));
   }
   assert.equal(JSON.stringify(data),before);
@@ -846,4 +846,18 @@ test('SMAPE print remarks omit question 26 for new forms and keep older affirmat
   assert.equal(remarks({ otherMedicalCondition: 'yes' }, { otherMedicalCondition: 'Fictional legacy detail' }, {}), 'Other medical condition: Yes — Fictional legacy detail');
   assert.equal(remarks({ frequentSevereHeadache: 'yes' }, { frequentSevereHeadache: 'Fictional headache detail' }, { remarks: 'Fictional clinic note' }), '1. Fictional headache detail; Fictional clinic note');
   assert.doesNotMatch(remarks({ otherMedicalCondition: 'yes' }, {}, {}), /26\./);
+});
+
+test('saved SMAPE and MAPE vital signs are gray, read-only, and reflect later clinic corrections', async () => {
+  for (const formType of ['smape','mape']) {
+    const record={id:'saved',examinationType:formType,patientSubmitted:true,recordType:'patient_medical_record',physicalAssessment:{height:'165',weight:'60'}};
+    const f=await fixture([record],{formType,statusOnly:false,realPreview:true,initialStep:3,draft:{recordId:'saved',physical:{height:'999',weight:'999'}}});
+    const inputs=()=>f.tree.root.findAllByType('FloatingPatientInput');
+    assert.ok(inputs().length);for(const input of inputs())assert.equal(input.props.editable,false);
+    assert.equal(inputs().find(input=>input.props.label==='Height (cm)').props.value,'165');
+    await f.updateRecords([{...record,physicalAssessment:{height:'166',weight:'61'}}]);
+    assert.equal(inputs().find(input=>input.props.label==='Height (cm)').props.value,'166');
+    await f.close();
+    const fresh=await fixture([],{formType,statusOnly:false,realPreview:true,initialStep:3});for(const input of fresh.tree.root.findAllByType('FloatingPatientInput'))assert.equal(input.props.editable,true);await fresh.close();
+  }
 });

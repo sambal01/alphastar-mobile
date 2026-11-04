@@ -3582,6 +3582,8 @@ app.get("/api/ready", (_req, res) => {
     booking: ready,
     queue: ready,
     medicalRecordTypes: ["smape", "mape"],
+    medicalRecordAssessmentCorrections: true,
+    patientSavedVitalsReadOnly: true,
     service: "alphastar-mobile-backend",
   });
 });
