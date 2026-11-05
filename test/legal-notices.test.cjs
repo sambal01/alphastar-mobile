@@ -35,7 +35,7 @@ function renderNotice(notice, width = 320, rejectLink = false) {
 }
 
 test('privacy and terms have one content revision, unique readable sections, and safe reference/contact links', () => {
-  assert.equal(LEGAL_NOTICES_UPDATED, 'November 2, 2026');
+  assert.equal(LEGAL_NOTICES_UPDATED, 'November 5, 2026');
   for (const notice of [privacyPolicyNotice, termsAndConditionsNotice]) {
     assert.equal(notice.updatedAt, LEGAL_NOTICES_UPDATED);
     assert.ok(notice.introduction.length > 60);
@@ -45,13 +45,13 @@ test('privacy and terms have one content revision, unique readable sections, and
       assert.ok(section.title && section.body);
       for (const link of section.links || []) assert.ok(link.url.startsWith('https://') || link.url === 'mailto:info@alphastarlabclinic.com');
     }
-    assert.doesNotMatch(JSON.stringify(notice), /Globe|Subscriber|SIM card|indemnify|charge.?back/i);
+    assert.doesNotMatch(JSON.stringify(notice), /Globe|Subscriber|SIM card|indemnify|charge.?back|tawk\.?to|agent support/i);
   }
 });
 
 test('privacy covers current app features without claiming blanket consent, all-cache encryption, instant deletion, or server retention periods', () => {
-  const sections = Object.fromEntries(privacyPolicyNotice.sections.map(section => [section.id, section.body]));
-  for (const id of ['scope', 'information', 'purposes', 'access', 'providers', 'drafts', 'security', 'chat', 'records', 'retention', 'choices', 'minors', 'contact', 'updates']) assert.ok(sections[id]);
+  const sections = Object.fromEntries(privacyPolicyNotice.sections.map(section => [section.id, [section.body, ...(section.bullets || [])].join(' ')]));
+  for (const id of ['scope', 'information', 'purposes', 'access', 'providers', 'drafts', 'security', 'chat', 'staff-chat', 'records', 'retention', 'choices', 'minors', 'contact', 'updates']) assert.ok(sections[id]);
   assert.match(sections.drafts, /seven-day window/);
   assert.match(sections.drafts, /Not every cached copy uses the draft encryption layer/);
   assert.match(sections.retention, /does not delete your clinic account/);
@@ -63,9 +63,13 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.match(sections.chat, /no automatic expiry and remains after logout/);
   assert.match(sections.chat, /Closing chat or a storage error does not clear the conversation/);
   assert.doesNotMatch(sections.chat, /Clear Chat/);
-  assert.match(sections.chat, /your account name, email and patient identifier are shared/);
-  assert.match(sections.chat, /Your booking reference and Help Bot transcript are not automatically shared/);
-  assert.match(sections.chat, /authorized clinic staff/);
+  assert.match(sections.chat, /rule-based English\/Tagalog guides, not a generative AI service/);
+  assert.match(sections['staff-chat'], /your account name, email and patient identifier are shared/);
+  assert.match(sections['staff-chat'], /Your booking reference and Help Bot transcript are not automatically shared/);
+  assert.match(sections['staff-chat'], /authorized clinic staff/);
+  assert.match(sections['staff-chat'], /ratings and comments are optional/);
+  assert.match(sections['staff-chat'], /does not delete the saved staff transcript/);
+  assert.match(sections['staff-chat'], /feedback form is visible to authorized clinic staff/);
   assert.match(sections.chat, /not backed up or synchronized to another device/);
   assert.match(sections.records, /outside the app's access controls/);
   assert.ok(privacyPolicyNotice.sections.find(section => section.id === 'choices').links.some(link => link.url === 'https://privacy.gov.ph/data-privacy-act/'));
@@ -78,6 +82,8 @@ test('terms describe home-service confirmation, medical limits and respectful us
   assert.match(sections.changes, /do not introduce an automatic charge, penalty, or refund promise/);
   assert.match(sections.smpe, /does not replace a clinician's examination/);
   assert.match(sections.support, /do not wait for this chat/);
+  assert.match(sections.support, /neither is required to end a conversation/);
+  assert.match(sections.privacy, /built-in staff messaging is covered by these notices/);
   assert.match(sections.content, /not a waiver of clinical responsibilities/);
   assert.ok(termsAndConditionsNotice.sections.find(section => section.id === 'conduct').bullets.length >= 4);
 });

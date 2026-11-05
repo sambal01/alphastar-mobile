@@ -15,7 +15,7 @@ export type PatientLegalNotice = {
 
 // Update this date only when the notice changes, not every time the app opens.
 // Clinic review is required before release. See docs/patient-legal-notices.md.
-export const LEGAL_NOTICES_UPDATED = "November 2, 2026";
+export const LEGAL_NOTICES_UPDATED = "November 5, 2026";
 const clinicEmail = { label: "Email Alphastar Clinic", url: "mailto:info@alphastarlabclinic.com" };
 
 export const privacyPolicyNotice: PatientLegalNotice = {
@@ -50,10 +50,10 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "providers", title: "Services that help the app work",
-      body: "The app uses Google/Firebase for authentication, patient data, and uploaded files, and the clinic backend hosted on Render for supported account and appointment operations. Email providers deliver account-verification messages. Address lists come from PSGC Cloud; those requests retrieve location lists rather than send your full home address. Built-in staff messaging uses the Alphastar Firebase/Render backend. Previous Tawk.to conversations remain separate. These providers may process connection details and data needed for their service, including outside the Philippines. Opening an external website, email app, or support channel is also subject to that service's privacy practices.",
+      body: "The app uses Google/Firebase for authentication, patient data, uploaded files, and saved Staff Support conversations. The clinic backend hosted on Render handles supported account, appointment, medical-form, and staff-messaging operations. Email providers deliver account-verification messages. Address lists come from PSGC Cloud; those requests retrieve location lists rather than send your full home address. These providers may process connection details and data needed for their service, including outside the Philippines. Opening an external website or email app is also subject to that service's privacy practices.",
       links: [
         { label: "Firebase privacy information", url: "https://firebase.google.com/support/privacy" },
-        { label: "tawk.to Privacy Policy", url: "https://www.tawk.to/privacy-policy/" },
+        { label: "Render Privacy Policy", url: "https://render.com/privacy" },
       ],
     },
     {
@@ -65,8 +65,24 @@ export const privacyPolicyNotice: PatientLegalNotice = {
       body: "You can sign in with email/password or Google. Google manages the Google account password; the app's Change Password flow is for email/password accounts. Account PINs use protected verification records rather than readable PIN values. The app normally locks after ten minutes of inactivity and returns to Home after a successful PIN unlock. Briefly switching apps should keep your current page. These safeguards reduce risk but cannot guarantee that a device or online service is always secure. Never share your PIN, password, or email code.",
     },
     {
-      id: "chat", title: "Chat With Us and Staff Support",
-      body: "The Help Bot uses built-in guides, not a generative AI service. It can use the account information supplied to the chat for supported status features. On supported Android devices, messages, timestamps, English/Tagalog choices, feedback and unfinished chat drafts are saved encrypted on this device, separately for each patient account. Saved chat has no automatic expiry and remains after logout so the same patient can resume after signing in again. Closing chat or a storage error does not clear the conversation. Clearing app data, reinstalling the app or losing the device encryption key may prevent recovery. Chat is not backed up or synchronized to another device by this feature. Storage failure or unsupported web storage is shown in the chat rather than falling back to a plaintext transcript. Feedback is not automatically sent to clinic staff. Prepare a Support Message makes a draft for your review; it does not send it. My Schedule can prepare a message using loaded home-service details and the booking reference. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Your booking reference and Help Bot transcript are not automatically shared. Staff messages are saved on the clinic backend and can be resumed after signing in to the same patient account. Older messages remain available through Earlier messages. Removing a notification does not delete staff conversations. Staff availability and delivery depend on connectivity. Agent conversations are not copied into this local Help Bot history. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
+      id: "chat", title: "Help Bot and saved chat",
+      body: "The Help Bot uses built-in, rule-based English/Tagalog guides, not a generative AI service. It matches questions to supported clinic topics and can use your available account information for supported status features. Its replies are automated guidance, not messages from a staff member.",
+      bullets: [
+        "On supported Android devices, messages, timestamps, language choices, Help Bot feedback, and unfinished chat drafts are saved encrypted on this device, separately for each patient account. Help Bot feedback is not automatically sent to clinic staff.",
+        "Saved chat has no automatic expiry and remains after logout so the same patient can resume after signing in again. Closing chat or a storage error does not clear the conversation. Clearing app data, reinstalling the app, or losing the device encryption key may prevent recovery.",
+        "Help Bot chat is not backed up or synchronized to another device by this feature. Storage failure or unsupported web storage is shown in the chat rather than falling back to a plaintext transcript.",
+        "Prepare a Support Message makes a draft for your review; it does not send it. My Schedule can prepare a message using loaded home-service details and the booking reference.",
+      ],
+    },
+    {
+      id: "staff-chat", title: "Staff Support conversations and feedback",
+      body: "Staff Support is Alphastar's own messaging service for conversations with authorized clinic staff, separate from the Help Bot. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Your booking reference and Help Bot transcript are not automatically shared.",
+      bullets: [
+        "Staff messages, sender information, timestamps, connection status, and any feedback you submit are saved on the clinic backend. Authorized staff and administrators can review conversations and feedback for support duties. A clinic display name does not make the staff account anonymous to the clinic.",
+        "Staff conversations can be resumed after signing in to the same patient account. Older messages remain available through Earlier messages. Logging out, closing chat, ending a conversation, or removing a notification does not delete the saved staff transcript. Ending moves the conversation to staff chat history; a later mobile support request can reopen the conversation.",
+        "Like/Dislike ratings and comments are optional. You can end a conversation without either. Feedback submitted through the staff-chat feedback form is visible to authorized clinic staff; it is different from local Help Bot feedback.",
+        "Messages and temporary typing indicators update while connected. Typing indicators show activity, not a guarantee that a message was sent, read, or answered. Staff conversations are not copied into the local Help Bot history. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
+      ],
     },
     {
       id: "records", title: "Medical forms, printing, and notifications",
@@ -133,7 +149,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "support", title: "Help Bot and clinic support",
-      body: "The Help Bot is an automated guide, not a clinician or a live staff member. Topic replies, English/Tagalog translations, timestamps, and like/dislike feedback help you use the app; they do not confirm a booking, diagnose a condition, or guarantee a staff response. Opening Staff Support is a separate step, and staff availability can vary. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
+      body: "The Help Bot is a rule-based automated guide, not a clinician or a live staff member. Its replies do not confirm a booking, diagnose a condition, or guarantee a staff response. Staff Support is Alphastar's separate messaging service with authorized clinic personnel. Messages are saved for support and follow-up; ending the conversation does not delete its transcript. Like/Dislike ratings and comments are optional, and neither is required to end a conversation. Staff availability and delivery depend on connectivity; a typing indicator is not a promise of an immediate reply. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
     },
     {
       id: "conduct", title: "Use the app respectfully",
@@ -147,7 +163,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "privacy", title: "Privacy and external services",
-      body: "Read the Privacy Policy to understand account information, health forms, drafts, service providers, and support handoffs. Only provide information you are authorized to share. Links and third-party support tools have their own terms and privacy practices. Do not submit unnecessary sensitive information through those channels. Reading these terms does not give blanket permission to use health information for unrelated purposes.",
+      body: "Read the Privacy Policy to understand account information, health forms, saved drafts, service providers, and Staff Support conversations. Only provide information you are authorized to share. Alphastar's built-in staff messaging is covered by these notices. External websites, email, and other contact links have their own terms and privacy practices. Do not submit unnecessary sensitive information through those channels. Reading these terms does not give blanket permission to use health information for unrelated purposes.",
     },
     {
       id: "content", title: "App content and reasonable limitations",
