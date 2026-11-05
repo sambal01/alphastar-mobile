@@ -65,7 +65,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
       body: "You can sign in with email/password or Google. Google manages the Google account password; the app's Change Password flow is for email/password accounts. Account PINs use protected verification records rather than readable PIN values. The app normally locks after ten minutes of inactivity and returns to Home after a successful PIN unlock. Briefly switching apps should keep your current page. These safeguards reduce risk but cannot guarantee that a device or online service is always secure. Never share your PIN, password, or email code.",
     },
     {
-      id: "chat", title: "Chat With Us and Agent Support",
+      id: "chat", title: "Chat With Us and Staff Support",
       body: "The Help Bot uses built-in guides, not a generative AI service. It can use the account information supplied to the chat for supported status features. On supported Android devices, messages, timestamps, English/Tagalog choices, feedback and unfinished chat drafts are saved encrypted on this device, separately for each patient account. Saved chat has no automatic expiry and remains after logout so the same patient can resume after signing in again. Closing chat or a storage error does not clear the conversation. Clearing app data, reinstalling the app or losing the device encryption key may prevent recovery. Chat is not backed up or synchronized to another device by this feature. Storage failure or unsupported web storage is shown in the chat rather than falling back to a plaintext transcript. Feedback is not automatically sent to clinic staff. Prepare a Support Message makes a draft for your review; it does not send it. My Schedule can prepare a message using loaded home-service details and the booking reference. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Your booking reference and Help Bot transcript are not automatically shared. Staff messages are saved on the clinic backend and can be resumed after signing in to the same patient account. Older messages remain available through Earlier messages. Removing a notification does not delete staff conversations. Staff availability and delivery depend on connectivity. Agent conversations are not copied into this local Help Bot history. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
     },
     {
@@ -87,7 +87,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "contact", title: "Privacy questions or concerns",
-      body: "Use Profile > Agent Support or email info@alphastarlabclinic.com and ask to speak with the person responsible for patient privacy. Say what you need, such as access, correction, account closure, or a privacy concern. The clinic may need to verify your identity. Do not include a password, PIN, verification code, or full medical record in an initial message.",
+      body: "Use Profile > Staff Support or email info@alphastarlabclinic.com and ask to speak with the person responsible for patient privacy. Say what you need, such as access, correction, account closure, or a privacy concern. The clinic may need to verify your identity. Do not include a password, PIN, verification code, or full medical record in an initial message.",
       links: [clinicEmail],
     },
     {
@@ -113,7 +113,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "credentials", title: "Protect your login and PIN",
-      body: "Keep your password, six-digit PIN, and email verification codes private. Use Security Settings for supported changes. Email/password accounts use the app's password-change verification flow; Google passwords are managed through Google. Sign out when using a shared phone and tell clinic staff if you suspect unauthorized access. Do not send credentials in Chat With Us or Agent Support.",
+      body: "Keep your password, six-digit PIN, and email verification codes private. Use Security Settings for supported changes. Email/password accounts use the app's password-change verification flow; Google passwords are managed through Google. Sign out when using a shared phone and tell clinic staff if you suspect unauthorized access. Do not send credentials in Chat With Us or Staff Support.",
     },
     {
       id: "requests", title: "Home-service requests need confirmation",
@@ -129,11 +129,11 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "drafts", title: "Drafts, mobile data, and app availability",
-      body: "A saved draft only keeps unfinished work on your device; it does not send a clinic request. Draft recovery can fail after the recovery window, storage problems, clearing app data, or reinstalling. Review your answers when reopening a form. Internet access through working mobile data or Wi-Fi is needed for sign-in, live status, submissions, account-security changes, and Agent Support. Cached pages may not show the latest information. Check the confirmation or status before repeating a submission.",
+      body: "A saved draft only keeps unfinished work on your device; it does not send a clinic request. Draft recovery can fail after the recovery window, storage problems, clearing app data, or reinstalling. Review your answers when reopening a form. Internet access through working mobile data or Wi-Fi is needed for sign-in, live status, submissions, account-security changes, and Staff Support. Cached pages may not show the latest information. Check the confirmation or status before repeating a submission.",
     },
     {
       id: "support", title: "Help Bot and clinic support",
-      body: "The Help Bot is an automated guide, not a clinician or a live staff member. Topic replies, English/Tagalog translations, timestamps, and like/dislike feedback help you use the app; they do not confirm a booking, diagnose a condition, or guarantee a staff response. Opening Agent Support is a separate step, and staff availability can vary. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
+      body: "The Help Bot is an automated guide, not a clinician or a live staff member. Topic replies, English/Tagalog translations, timestamps, and like/dislike feedback help you use the app; they do not confirm a booking, diagnose a condition, or guarantee a staff response. Opening Staff Support is a separate step, and staff availability can vary. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
     },
     {
       id: "conduct", title: "Use the app respectfully",
@@ -155,7 +155,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "contact", title: "Questions, concerns, and updates",
-      body: "Contact clinic staff through Profile > Agent Support or info@alphastarlabclinic.com if you need an explanation, help with a request, or a correction. Check the Last updated date for changes. A revised notice does not silently create new charges or replace any consent that is legally required. Keep using current app versions and review the notices when features change.",
+      body: "Contact clinic staff through Profile > Staff Support or info@alphastarlabclinic.com if you need an explanation, help with a request, or a correction. Check the Last updated date for changes. A revised notice does not silently create new charges or replace any consent that is legally required. Keep using current app versions and review the notices when features change.",
       links: [clinicEmail],
     },
   ],

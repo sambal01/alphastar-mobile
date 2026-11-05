@@ -81,6 +81,7 @@ for (const text of ['Chat with staff', 'Chat with clinic staff inside Alphastar.
 for (const text of ['Yes, connect me to support', 'Was our staff helpful?', 'End conversation', 'Continue conversation', 'Like', 'Dislike', 'Continue this conversation?', 'Feedback comment', 'Share your feedback', 'Submit feedback']) assert.ok(bundle.includes(Buffer.from(text)), 'Support lifecycle missing: ' + text);
 for (const text of ['is typing…', 'Alphastar Staff', '/typing', 'Just now']) assert.ok(bundle.includes(Buffer.from(text)) || bundle.includes(Buffer.from(text, 'utf16le')), 'Chat identity/typing update missing: ' + text);
 for (const text of ['Alphastar Support (System Message)', 'Alphastar Help Bot', 'Unable to save feedback. Tap Submit feedback to retry.']) assert.ok(bundle.includes(Buffer.from(text)) || bundle.includes(Buffer.from(text, 'utf16le')), 'Updated support presentation missing: ' + text);
+for (const text of ['Staff Support', 'Talk to Staff Support', 'Feedback is optional.', 'Comment (optional)']) assert.ok(bundle.includes(Buffer.from(text)), 'Optional staff-feedback update missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
 const includedSources = [], unusedSources = [];

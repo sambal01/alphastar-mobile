@@ -791,7 +791,7 @@ const assistantQuickActions: AssistantAction[] = [
   { id: "terms-and-conditions", kind: "quick", label: "Terms and Conditions" },
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
   { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
-  { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+  { id: "staff", kind: "staff", label: "Talk to Staff Support" },
 ];
 
 const assistantAppActions: AssistantAction[] = [
@@ -1044,7 +1044,7 @@ const screenTitles: Record<Screen, string> = {
   reschedule: "Reschedule appointment",
   chat: "Alphastar Assistant",
   dashboard: "Dashboard",
-  humanSupport: "Agent Support",
+  humanSupport: "Staff Support",
   notifications: "Notifications",
   payments: "Payments",
   profile: "Profile",
@@ -7109,7 +7109,7 @@ function Profile({
 
       <Text allowFontScaling={false} style={styles.profileSection}>Need Help?</Text>
       <View style={styles.profileMenuGroup}>
-        <MenuRow onPress={onOpenAgentSupport} text="Agent Support" />
+        <MenuRow onPress={onOpenAgentSupport} text="Staff Support" />
       </View>
 
       <Text allowFontScaling={false} style={styles.profileSection}>Privacy</Text>
@@ -7831,7 +7831,7 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
           {section.links?.map((link) => (
             <Pressable key={link.url} accessibilityRole="link" accessibilityLabel={link.label}
               accessibilityHint={link.url.startsWith("mailto:") ? "Opens your email app; no message is sent automatically" : "Opens this reference in your browser"}
-              onPress={() => { void Linking.openURL(link.url).catch(() => Alert.alert("Unable to open link", "Please try again, or contact Alphastar through Profile > Agent Support or info@alphastarlabclinic.com.")); }}
+              onPress={() => { void Linking.openURL(link.url).catch(() => Alert.alert("Unable to open link", "Please try again, or contact Alphastar through Profile > Staff Support or info@alphastarlabclinic.com.")); }}
               style={({ pressed }) => [styles.legalNoticeLink, pressed && styles.notificationBackButtonPressed]}>
               <Text allowFontScaling={false} style={styles.legalNoticeLinkText}>{link.label}</Text>
             </Pressable>
@@ -8090,7 +8090,7 @@ function Chat({
     lastStatusTopicRef.current = "queue";
     queueAssistantMessage(currentQueueSummary, [
       { id: "queue-status", kind: "quick", label: "My Queue" },
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "staff", kind: "staff", label: "Talk to Staff Support" },
     ]);
   }
 
@@ -8234,7 +8234,7 @@ function Chat({
       queueAssistantMessage(assistantBookingSummary(nextDraft), [
         { id: "confirm-booking", kind: "confirm", label: "Confirm appointment request" },
         { id: "edit-booking", kind: "edit", label: "Edit details" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
       ]);
     }
   }
@@ -8258,7 +8258,7 @@ function Chat({
       [
         { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "about", kind: "quick", label: "Back to About Alphastar" },
       ],
     );
@@ -8273,7 +8273,7 @@ function Chat({
       ),
       [
         { id: "book", kind: "quick", label: "Book an Appointment" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
       ],
     );
   }
@@ -8292,7 +8292,7 @@ function Chat({
         { id: "open-schedule", kind: "quick", label: "Open Appointment Schedule" },
         ...(!preparedMessage && appointments.length ? [{ id: "prepare-schedule", kind: "quick" as const, label: "Prepare schedule message" }] : []),
         { id: "book", kind: "quick", label: "Book an Appointment" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
       undefined, { topic: "appointment-status", ...(preparedMessage ? { feedback: false } : {}) },
@@ -8332,7 +8332,7 @@ function Chat({
       ),
       [
         { id: "book", kind: "quick", label: "Go to Book Appointment" },
-        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "staff", kind: "staff", label: "Ask Staff Support" },
         { id: "app", kind: "quick", label: "Back to About the App" },
       ],
     );
@@ -8349,7 +8349,7 @@ function Chat({
       [
         { id: "open-records", kind: "quick", label: "Go to Medical Records" },
         ...(hasSubmittedSmpe ? [{ id: "edit-smpe", kind: "quick" as const, label: "Edit your latest form" }] : []),
-        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "staff", kind: "staff", label: "Ask Staff Support" },
         { id: "app", kind: "quick", label: "Back to About the App" },
       ],
     );
@@ -8365,7 +8365,7 @@ function Chat({
       ),
       [
         { id: "open-queue", kind: "quick", label: "Go to Queue" },
-        { id: "staff", kind: "staff", label: "Ask Agent Support" },
+        { id: "staff", kind: "staff", label: "Ask Staff Support" },
         { id: "app", kind: "quick", label: "Back to About the App" },
       ],
     );
@@ -8382,7 +8382,7 @@ function Chat({
       ),
       [
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "about", kind: "quick", label: "Back to About Alphastar" },
       ],
     );
@@ -8455,7 +8455,7 @@ function Chat({
       [
         { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
         { id: "open-terms-and-conditions", kind: "quick", label: "View Terms and Conditions" },
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
     );
@@ -8478,7 +8478,7 @@ function Chat({
       { id: "authenticator-help", kind: "quick", label: "Authenticator Setup and Sign-in" },
       { id: "authenticator-recovery", kind: "quick", label: "Lost Authenticator or Recovery Codes" },
       { id: "open-security-settings", kind: "quick", label: "Open Security Settings" },
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "staff", kind: "staff", label: "Talk to Staff Support" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { topic });
   }
@@ -8489,7 +8489,7 @@ function Chat({
       hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Medical History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Medical History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
       { id: "open-medical-history", kind: "quick", label: "Open Medical History" },
       { id: "open-records", kind: "quick", label: "Go to Medical Records" },
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "staff", kind: "staff", label: "Talk to Staff Support" },
     ], undefined, { topic: "records-status" });
   }
 
@@ -8512,8 +8512,8 @@ function Chat({
         "Ako ang automated clinic assistant ng AlphaStar, hindi staff o doktor. Gumagamit ako ng built-in clinic at app guides, hindi generative AI service. Makakatulong ako sa serbisyo, pag-book, paggamit ng app, at appointment o queue information sa inyong account. Hindi ako nagbibigay ng diagnosis, password, o kumpirmasyon ng clinic.",
       ],
       "account-help": [
-        "For email login, use the email registered to your patient account. If you forgot your password, use Forgot password on the login screen and follow its verification steps.\n\nIf an OTP email is missing, check the email spelling and Spam/Junk folder, then use Resend when the timer allows. Google sign-in uses your selected Google account. Never send your password or OTP in this chat. If it still fails, contact Agent Support; I cannot retrieve or send verification codes.",
-        "Para sa email login, gamitin ang email ng inyong patient account. Kung nakalimutan ang password, pindutin ang Forgot password sa login screen at sundin ang verification steps.\n\nKung walang OTP email, tingnan ang spelling ng email at Spam/Junk folder. Gamitin ang Resend kapag puwede na sa timer. Ang Google sign-in ay gumagamit ng napiling Google account. Huwag ipadala sa chat ang password o OTP. Kung hindi pa rin gumana, humingi ng tulong sa Agent Support; hindi ako nakakakuha o nagpapadala ng code.",
+        "For email login, use the email registered to your patient account. If you forgot your password, use Forgot password on the login screen and follow its verification steps.\n\nIf an OTP email is missing, check the email spelling and Spam/Junk folder, then use Resend when the timer allows. Google sign-in uses your selected Google account. Never send your password or OTP in this chat. If it still fails, contact Staff Support; I cannot retrieve or send verification codes.",
+        "Para sa email login, gamitin ang email ng inyong patient account. Kung nakalimutan ang password, pindutin ang Forgot password sa login screen at sundin ang verification steps.\n\nKung walang OTP email, tingnan ang spelling ng email at Spam/Junk folder. Gamitin ang Resend kapag puwede na sa timer. Ang Google sign-in ay gumagamit ng napiling Google account. Huwag ipadala sa chat ang password o OTP. Kung hindi pa rin gumana, humingi ng tulong sa Staff Support; hindi ako nakakakuha o nagpapadala ng code.",
       ],
       "profile-help": [
         "Open Profile > Profile details. Enter your house/unit number, street, village or subdivision, province, city/municipality, barangay, and 4-digit ZIP. All address fields are required. Select the province before the city. Check the ZIP for your actual postal area; house numbers alone do not determine it. Tap Save profile details after changing a field. The button stays disabled if nothing changed. Your saved address is used for home-service requests.",
@@ -8544,7 +8544,7 @@ function Chat({
     if (!answer) return;
     queueAssistantMessage(replyForLanguage(language, answer[0], answer[1]), [
       ...(topic === "identity" ? [{ id: "about", kind: "quick" as const, label: "About Alphastar" }] : []),
-      { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+      { id: "staff", kind: "staff", label: "Talk to Staff Support" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { topic });
   }
@@ -8599,7 +8599,7 @@ function Chat({
           "Hindi po ako nagbibigay ng diagnosis, prescription, o medical conclusion. Pwede kitang tulungan mag-book o i-connect sa Alphastar staff.",
           "I cannot provide diagnosis or prescription po. I can help with appointment booking or connect you with Alphastar staff.",
         ),
-        [{ id: "staff", kind: "staff", label: "Talk to Agent Support" }],
+        [{ id: "staff", kind: "staff", label: "Talk to Staff Support" }],
         undefined, { feedback: false },
       );
       return;
@@ -8767,7 +8767,7 @@ function Chat({
           "Your appointment request has been submitted successfully. Please wait for confirmation from Alphastar Laboratory.",
           [
             { id: "status", kind: "status", label: "Check Appointment Status" },
-            { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+            { id: "staff", kind: "staff", label: "Talk to Staff Support" },
           ],
         ),
       ]);
@@ -8954,7 +8954,7 @@ function Chat({
       if (!copy) return;
       appendPatientMessage(assistantActionLabel(action.label, assistantLanguage));
       queueAssistantMessage(replyForLanguage(assistantLanguage, copy.english, copy.tagalog), [
-        { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "main-menu", kind: "quick", label: "Choose Another Topic" },
       ], CHAT_TOPIC_DELAY_MS, { feedback: false });
       return;
@@ -9078,7 +9078,7 @@ function Chat({
       void Linking.openURL(url).catch(() => {
         queueAssistantMessage("The clinic website could not be opened. Please try again or contact clinic staff.", [
           { id: action.id, kind: "quick", label: "Try Again" },
-          { id: "staff", kind: "staff", label: "Talk to Agent Support" },
+          { id: "staff", kind: "staff", label: "Talk to Staff Support" },
           { id: "about", kind: "quick", label: "Back to About Alphastar" },
         ]);
       });

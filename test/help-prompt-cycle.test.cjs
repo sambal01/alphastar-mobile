@@ -108,7 +108,7 @@ test('interrupted prompt exit animation cannot unmount the new prompt after reop
   assert.equal(mounted, true); assert.ok(stopped >= 2);
 });
 
-test('opening Agent Support clears the prompt and hides the native green chat launcher', () => {
+test('opening Staff Support clears the prompt and hides the native green chat launcher', () => {
   const events = [], context = { screen: 'dashboard', previousScreenRef: { current: 'profile' },
     setTawkPromptVisible: value => events.push(['visible', value]), setTawkPromptMounted: value => events.push(['mounted', value]),
     tawkPromptProgress: { stopAnimation() {}, setValue: value => events.push(['opacity', value]) },
@@ -122,7 +122,7 @@ test('opening Agent Support clears the prompt and hides the native green chat la
   assert.ok(events.some(event => event[0] === 'support' && event[1] === true));
   const condition = find(node => ts.isJsxExpression(node) && node.getText(ast).includes('styles.tawkNavDock') && node.getText(ast).includes('screen === "dashboard"'));
   const shown = vm.runInNewContext(compile(`(${condition.expression.getText(ast)})`), { React, exports: {}, screen: 'dashboard', tawkBubbleOpen: false, humanSupportBubbleOpen: true });
-  assert.equal(shown, false, 'Launcher never renders under Agent Support');
+  assert.equal(shown, false, 'Launcher never renders under Staff Support');
 });
 
 test('human support renders native staff messaging without a third-party startup launcher', () => {

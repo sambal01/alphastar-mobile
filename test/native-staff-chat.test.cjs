@@ -51,7 +51,7 @@ test("mobile welcome requests support, feedback ends read-only and continuation 
  assert.equal(keyboard.dismissals,1);
  assert.equal(ended,undefined);assert.match(JSON.stringify(tree.toJSON()),/Was our staff helpful\?/);
  assert.equal(tree.root.findByType("TextInput").props.accessibilityLabel,"Feedback comment");
- assert.equal(press(tree,"Submit feedback").props.disabled,true);
+ assert.equal(press(tree,"End conversation").props.disabled,false);
  await Renderer.act(async()=>tree.root.findByType("TextInput").props.onChangeText("  Synthetic helpful support  "));
  await Renderer.act(async()=>press(tree,"Like").props.onPress());
  assert.equal(ended,undefined,"Selecting a rating must leave time to enter a comment");assert.equal(menus,0);
@@ -171,6 +171,45 @@ test('human typing stays inside the message scroller and does not pull a patient
  const source=fs.readFileSync('src/components/StaffChat.tsx','utf8'); assert.match(source,/circleAvatar avatarSize=\{30\}/);
  assert.match(source,/typingRow: \{[^}]*backgroundColor: "transparent"/);
  await Renderer.act(async()=>tree.unmount());
+});
+
+test('patients can end with no feedback or a comment without a rating, then return to the main menu', async()=>{
+ for(const comment of ['', '  Synthetic comment without a rating  ']){
+  const row=chat(),calls=[];let ended=0;
+  const {Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async(...args)=>{calls.push(args);return{conversation:{...row,status:'ended'}};}});
+  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){},onEnded(){ended++;}}));});await reveal();
+  await Renderer.act(async()=>press(tree,'End conversation').props.onPress());
+  assert.equal(press(tree,'End conversation').props.disabled,false);assert.match(JSON.stringify(tree.toJSON()),/Feedback is optional/);
+  if(comment)await Renderer.act(async()=>tree.root.findByType('TextInput').props.onChangeText(comment));
+  await Renderer.act(async()=>press(tree,comment?'Submit feedback':'End conversation').props.onPress());
+  assert.equal(calls.length,1);assert.equal(calls[0][3],null);assert.equal(calls[0][4],comment.trim());assert.equal(ended,1);
+  await Renderer.act(async()=>tree.unmount());
+ }
+});
+
+test('a rating can be deselected and a blank end is not blocked or duplicated',async()=>{
+ const row=chat(),calls=[];let finish;
+ const {Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async(...args)=>{calls.push(args);return new Promise(resolve=>{finish=()=>resolve({conversation:{...row,status:'ended'}});});}});
+ let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}));});await reveal();
+ await Renderer.act(async()=>press(tree,'End conversation').props.onPress());
+ await Renderer.act(async()=>press(tree,'Like').props.onPress());await Renderer.act(async()=>press(tree,'Like').props.onPress());
+ assert.equal(press(tree,'Like').props.accessibilityState.selected,false);
+ await Renderer.act(async()=>{const button=press(tree,'End conversation');button.props.onPress();button.props.onPress();});
+ assert.equal(calls.length,1);assert.equal(calls[0][3],null);assert.equal(press(tree,'Close staff chat').props.disabled,false);assert.equal(press(tree,'Back to Chat with Us').props.disabled,false);
+ await Renderer.act(async()=>finish());await Renderer.act(async()=>tree.unmount());
+});
+
+test('failed or pending feedback never traps Back, Close, or device Back and never fabricates a successful end',async()=>{
+ for(const kind of ['failed','pending'])for(const exit of ['Close staff chat','Back to Chat with Us','device']){
+  const row=chat(),requestBackRef={current:null};let backs=0,ends=0,finish;
+  const {Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),endStaffConversation:async()=>{if(kind==='failed')throw Error('Synthetic offline');return new Promise(resolve=>{finish=()=>resolve({conversation:{...row,status:'ended'}});});}});
+  let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){backs++;},onEnded(){ends++;},requestBackRef}));});await reveal();
+  await Renderer.act(async()=>press(tree,'End conversation').props.onPress());
+  await Renderer.act(async()=>{void press(tree,'End conversation').props.onPress();});
+  if(kind==='failed')assert.match(JSON.stringify(tree.toJSON()),/Unable to end/);
+  await Renderer.act(async()=>exit==='device'?requestBackRef.current():press(tree,exit).props.onPress());assert.equal(backs,1);assert.equal(ends,0);
+  await Renderer.act(async()=>tree.unmount());if(finish)await Renderer.act(async()=>finish());assert.equal(ends,0);
+ }
 });
 
 test('staff composer has visible placeholder and follows focus, typing, keyboard resize and multiline growth',async()=>{

@@ -44,7 +44,7 @@ const topicCases = {
   'authenticator-recovery': ['I lost my authenticator', 'I forgot my authenticator code', 'I did not save recovery codes', 'Nawala ang authenticator', 'My phone is broken and I lost 2FA'],
   'records-status': ['I already submitted my SMPE form', 'Is my medical record approved?', 'Status of my SMPE', 'Na-submit na ang medical form ko'],
   identity: ['Are you an AI?', 'Who are you?', 'What can you do?', 'Bot ka ba?', 'Sino ka?'],
-  staff: ['Talk to a human', 'Connect me to support', 'May makakausap ba?', 'What is the clinic phone number?', 'Human please', 'agent support', 'Is an agent online?'],
+  staff: ['Talk to a human', 'Connect me to support', 'May makakausap ba?', 'What is the clinic phone number?', 'Human please', 'agent support', 'staff support', 'Is an agent online?'],
   'booking-guide': ['Help me with booking', 'Help me book an appointment', 'How do I book an appointment?', 'paano magbook?', 'pano magbook?', 'How can I book home service?', 'How do I book an appointment with Alphastar?', 'Saan ako magbook?', 'Paano mag-book sa AlphaStar?', 'Where can I book an appointment?'],
   'records-guide': ['How to fill SMPE form2?', 'Where are my medical records?', 'Help with my medical history'],
   'queue-guide': ['How do I use the queue?', 'Paano ang pila?'],

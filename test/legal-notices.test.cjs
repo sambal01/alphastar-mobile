@@ -122,7 +122,7 @@ test('contact and source links do nothing on render, open only their static URL 
   failed.nodes.find(node => node.type === 'Pressable').props.onPress();
   await Promise.resolve(); await Promise.resolve();
   assert.equal(failed.alerts.length, 1);
-  assert.match(failed.alerts[0][1], /Profile > Agent Support/);
+  assert.match(failed.alerts[0][1], /Profile > Staff Support/);
 });
 
 test('Profile Privacy group includes a separated Terms and Conditions row that opens its own page', () => {

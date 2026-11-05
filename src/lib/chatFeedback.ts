@@ -62,7 +62,7 @@ export function assistantRecoveryActions(message: FeedbackMessage) {
   const topic = message.feedbackTopic ?? assistantFeedbackTopic(message.actions);
   return [
     ...(assistantSimplerExplanation(topic) ? [{ id: `feedback-explain:${message.id}`, kind: "quick" as const, label: "Explain More Simply" }] : []),
-    { id: "staff", kind: "staff" as const, label: "Talk to Agent Support" },
+    { id: "staff", kind: "staff" as const, label: "Talk to Staff Support" },
     { id: "main-menu", kind: "quick" as const, label: "Choose Another Topic" },
   ];
 }

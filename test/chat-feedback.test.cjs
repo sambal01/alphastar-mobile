@@ -22,7 +22,7 @@ test('recovery binds to the rated message, not a newer topic, and offers only sa
   const message = { id: 'old-message', feedbackTopic: 'records-guide', actions: [{ id: 'book' }] };
   assert.deepEqual(plain(feedback.assistantRecoveryActions(message)), [
     { id: 'feedback-explain:old-message', kind: 'quick', label: 'Explain More Simply' },
-    { id: 'staff', kind: 'staff', label: 'Talk to Agent Support' },
+    { id: 'staff', kind: 'staff', label: 'Talk to Staff Support' },
     { id: 'main-menu', kind: 'quick', label: 'Choose Another Topic' },
   ]);
   for (const topic of ['unknown', 'prices', 'preparation', 'privacy-refusal', 'greeting']) {

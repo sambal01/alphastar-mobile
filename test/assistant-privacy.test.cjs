@@ -446,7 +446,7 @@ test('the main menu appears after the one-second opening intro', () => {
     { id: 'terms-and-conditions', label: 'Terms and Conditions' },
     { id: 'security-help', label: 'PIN and Authenticator Help' },
     { id: 'support-message', label: 'Prepare a Support Message' },
-    { id: 'staff', label: 'Talk to Agent Support' },
+    { id: 'staff', label: 'Talk to Staff Support' },
   ]);
   assert.equal(menu.find(action => action.id === 'staff').kind, 'staff');
   chat.action(menu.find(action => action.id === 'about'));
@@ -498,7 +498,7 @@ test('each app guide explains its topic and offers its page, support and the app
     assert.match(reply.text, topic);
     assert.deepEqual(plain(reply.actions.map(({ id, label, kind }) => ({ id, label, kind }))), [
       { id: route, label: routeLabel, kind: 'quick' },
-      { id: 'staff', label: 'Ask Agent Support', kind: 'staff' },
+      { id: 'staff', label: 'Ask Staff Support', kind: 'staff' },
       { id: 'app', label: 'Back to About the App', kind: 'quick' },
     ]);
   }
@@ -714,11 +714,11 @@ test('My Schedule prepares a copyable message with its saved booking reference b
   chat.unmount();
 });
 
-test('Agent Support never receives the prepared message or a restored legacy handoff transcript', () => {
+test('Staff Support never receives the prepared message or a restored legacy handoff transcript', () => {
   const chat = chatHarness({ ...conversation(), bookingStep: 'idle', assistantLanguage: 'english', pendingHandoffSummary: 'PRIVATE old transcript APT-SECRET' });
-  chat.action({ id: 'staff', kind: 'staff', label: 'Talk to Agent Support' }); chat.runReplies();
+  chat.action({ id: 'staff', kind: 'staff', label: 'Talk to Staff Support' }); chat.runReplies();
   assert.equal(chat.supportOpens(), 0, 'Support still needs explicit confirmation');
-  chat.action({ id: 'connect-human', kind: 'quick', label: 'Connect to Agent Support' }); chat.runReplies(); chat.runReplies(260);
+  chat.action({ id: 'connect-human', kind: 'quick', label: 'Connect to Staff Support' }); chat.runReplies(); chat.runReplies(260);
   assert.equal(chat.supportOpens(), 1);
   assert.deepEqual(chat.supportArguments, [[]], 'The app derives patient ID from the signed-in profile, not message contents');
   assert.equal(chat.snapshot().pendingHandoffSummary, '', 'Old transcripts are not carried into new handoffs');
@@ -1063,7 +1063,7 @@ test('My Schedule, privacy, terms and security topics all provide Back to Main M
 
 test('staff handoff returns to the main menu instead of Continue with AlphaStar Assistant',()=>{
  const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
- chat.action({id:'staff',kind:'staff',label:'Talk to Agent Support'});chat.runReplies();const handoff=chat.messages().at(-1);
+ chat.action({id:'staff',kind:'staff',label:'Talk to Staff Support'});chat.runReplies();const handoff=chat.messages().at(-1);
  assert.equal(handoff.actions.some(action=>action.id==='continue-ai'),false);
  const back=handoff.actions.find(action=>action.id==='main-menu');assert.equal(back.label,'Back to Main Menu');
  chat.action(back,handoff.id);chat.runReplies();assert.ok(chat.messages().at(-1).actions.some(action=>action.id==='status'));assert.equal(chat.supportOpens(),0);chat.unmount();

@@ -22,7 +22,7 @@ export const assistantWelcomeCopy: AssistantLocalizedCopy = {
 // are never translated, saved here, or sent to a translation service.
 const TAGALOG_LABELS: Record<string, string> = {
   "About Alphastar": "Tungkol sa Alphastar", "About the App": "Tungkol sa App",
-  "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Agent Support": "Kausapin ang Support",
+  "My Schedule": "Schedule Ko", "Privacy Policy": "Privacy ng Datos", "Talk to Staff Support": "Kausapin ang Support",
   "Chat with staff": "Makipag-chat sa staff", "Cancel": "Huwag ituloy",
   "Prepare schedule message": "Ihanda ang mensahe tungkol sa schedule",
   "Prepare a Support Message": "Gumawa ng Message para sa Staff",
@@ -36,19 +36,19 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Vehicle Parking": "Paradahan", "Home Service": "Home Service", "Is Alphastar Licensed?": "Lisensyado ba ang Alphastar?",
   "Book an Appointment": "Mag-request ng Home Service", "Visit Clinic Website": "Buksan ang Website ng Clinic",
   "Back to About Alphastar": "Balik sa Tungkol sa Alphastar", "Go to Book Appointment": "Buksan ang Book Appointment",
-  "Ask Agent Support": "Magtanong sa Support", "Back to About the App": "Balik sa Tungkol sa App",
+  "Ask Staff Support": "Magtanong sa Support", "Back to About the App": "Balik sa Tungkol sa App",
   "Go to Medical Records": "Buksan ang Medical Records", "Edit your latest form": "I-edit ang pinakabagong form",
   "Go to Queue": "Buksan ang Queue", "My Queue": "Queue Ko", "Ask About Parking": "Magtanong sa Paradahan",
   "Ask About Home Service": "Magtanong sa Home Service", "View Published License": "Tingnan ang Lisensya",
   "Ask About Licensing": "Magtanong sa Lisensya", "View Privacy Policy": "Basahin ang Privacy Policy",
-  "Connect to Agent Support": "Kumonekta sa Support", "Continue with AlphaStar Assistant": "Ituloy ang Chat sa Bot",
+  "Connect to Staff Support": "Kumonekta sa Support", "Continue with AlphaStar Assistant": "Ituloy ang Chat sa Bot",
   "Show Clinic Topics": "Ipakita ang Mga Paksa", "Try Again": "Subukan Ulit", "Edit details": "Baguhin ang Detalye",
   "Confirm appointment request": "Kumpirmahin ang Request", "Check Appointment Status": "Tingnan ang Status",
   "Yes, That Helped": "Oo, Nakatulong", "No, I Still Need Help": "Hindi, Kailangan Pa ng Tulong",
   "Explain More Simply": "Ipaliwanag nang Mas Simple", "Choose Another Topic": "Pumili ng Ibang Paksa",
 };
 export function assistantActionLabel(label: string, language: ChatLanguage) {
-  const currentLabel = label === "Continue with AlphaStar Assistant" ? "Back to Main Menu" : label;
+  const currentLabel = label === "Continue with AlphaStar Assistant" ? "Back to Main Menu" : label.replace(/Agent Support/g, "Staff Support");
   return language === "english" ? currentLabel : TAGALOG_LABELS[currentLabel] || currentLabel;
 }
 
@@ -80,7 +80,7 @@ const TAGALOG_LITERALS: Record<string, string> = {
   "No active queue entry is currently available in your account. Your queue number will appear after clinic check-in.": "Wala pang aktibong queue entry sa account mo. Lalabas ang number kapag na-check in ka ng clinic.",
   "The clinic has not provided an estimated wait.": "Wala pang ibinigay na tantiyang oras ng paghihintay ang clinic.",
   "The clinic website could not be opened. Please try again or contact clinic staff.": "Hindi mabuksan ang website ng clinic. Subukan ulit o magtanong sa staff.",
-  "Opening AlphaStar Agent Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.": "Binubuksan ang Agent Support. I-type at ipadala doon ang concern mo. Hiwalay itong chat sa staff; hindi nito kinukumpirma na available ang staff o naipadala na ang message.",
+  "Opening AlphaStar Staff Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.": "Binubuksan ang Staff Support. I-type at ipadala doon ang concern mo. Hiwalay itong chat sa staff; hindi nito kinukumpirma na available ang staff o naipadala na ang message.",
 };
 
 function literalText(text: string, language: ChatLanguage) {
