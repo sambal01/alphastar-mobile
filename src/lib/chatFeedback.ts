@@ -47,13 +47,13 @@ const simplerGuides: Partial<Record<ClinicAssistantTopic, AssistantLocalizedCopy
 export function assistantFeedbackTopic(actions?: FeedbackMessage["actions"]): ClinicAssistantTopic | undefined {
   const topics: Partial<Record<string, ClinicAssistantTopic>> = {
     "open-records": "records-guide", "edit-smpe": "records-guide",
-    "open-privacy-policy": "privacy", status: "appointment-status", "queue-status": "queue-status",
-    "open-queue": "queue-guide",
+    "open-privacy-policy": "privacy",
   };
   return actions?.length ? topics[actions[0].id] : undefined;
 }
 
 export function assistantSimplerExplanation(topic?: ClinicAssistantTopic): AssistantLocalizedCopy | undefined {
+  if (topic && ["book", "home-service", "booking-guide", "appointment-status", "reschedule", "cancel", "schedule-message"].includes(topic)) return undefined;
   if (topic === "book" || topic === "home-service" || topic === "requirements") topic = "booking-guide";
   return topic ? simplerGuides[topic] : undefined;
 }

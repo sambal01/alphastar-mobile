@@ -15,13 +15,13 @@ export type PatientLegalNotice = {
 
 // Update this date only when the notice changes, not every time the app opens.
 // Clinic review is required before release. See docs/patient-legal-notices.md.
-export const LEGAL_NOTICES_UPDATED = "November 5, 2026";
+export const LEGAL_NOTICES_UPDATED = "November 10, 2026";
 const clinicEmail = { label: "Email Alphastar Clinic", url: "mailto:info@alphastarlabclinic.com" };
 
 export const privacyPolicyNotice: PatientLegalNotice = {
   title: "Privacy Policy",
   brandTitle: "Alphastar\u00a0Privacy\nPolicy",
-  introduction: "This notice explains what Alphastar Mobile handles, why it is needed, and how you can ask about your information. It covers your patient account, home-service requests, SMAPE and MAPE forms, saved drafts, security settings, and support.",
+  introduction: "This notice explains what Alphastar Mobile handles, why it is needed, and how you can ask about your information. It covers your patient account, clinic updates, SMAPE and MAPE forms, saved drafts, security settings, and support.",
   updatedAt: LEGAL_NOTICES_UPDATED,
   sections: [
     {
@@ -33,8 +33,8 @@ export const privacyPolicyNotice: PatientLegalNotice = {
       body: "The information depends on the features you use:",
       bullets: [
         "Account details: your name, email, contact number, sign-in provider, and account identifier. A profile image may also be associated with your account.",
-        "Profile and home-service details: your address, selected service, preferred date and time, notes, and appointment status or history.",
-        "Other clinic-linked records returned for your account, such as queue status or payment records, when present.",
+        "Patient profile details: contact information, address, and other details you save in your account.",
+        "Clinic notifications and other account-linked information returned for your account.",
         "SMAPE and MAPE information: patient details, school/guardian or company/emergency-contact details, medical history, examination answers, vital signs, submission dates, and clinic review status or remarks.",
         "Security information: sign-in sessions, protected PIN verification records, email-verification steps, and security-request status.",
         "Service notifications, locally saved form drafts, and the information you choose to send to clinic support.",
@@ -42,7 +42,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "purposes", title: "Why this information is used",
-      body: "The app uses information to identify your patient account, keep your details up to date, coordinate home-service requests, show your appointment and SMAPE or MAPE status, support clinic review, send service notices or verification emails, and help protect account access. Health information requires an appropriate legal basis, such as specific consent or another basis allowed by Philippine law. Reading this policy is not blanket consent for every use of your data.",
+      body: "The app uses information to identify your patient account, keep your details up to date, show your SMAPE or MAPE status, support clinic review, send record notices or verification emails, and help protect account access. Health information requires an appropriate legal basis, such as specific consent or another basis allowed by Philippine law. Reading this policy is not blanket consent for every use of your data.",
     },
     {
       id: "access", title: "Who may access your information",
@@ -50,7 +50,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "providers", title: "Services that help the app work",
-      body: "The app uses Google/Firebase for authentication, patient data, uploaded files, and saved Staff Support conversations. The clinic backend hosted on Render handles supported account, appointment, medical-form, and staff-messaging operations. Email providers deliver account-verification messages. Address lists come from PSGC Cloud; those requests retrieve location lists rather than send your full home address. These providers may process connection details and data needed for their service, including outside the Philippines. Opening an external website or email app is also subject to that service's privacy practices.",
+      body: "The app uses Google/Firebase for authentication, patient data, uploaded files, and saved Staff Support conversations. The clinic backend hosted on Render handles supported account, medical-form, and staff-messaging operations. Email providers deliver account-verification messages. Address lists come from PSGC Cloud; those requests retrieve location lists rather than send your full home address. These providers may process connection details and data needed for their service, including outside the Philippines. Opening an external website or email app is also subject to that service's privacy practices.",
       links: [
         { label: "Firebase privacy information", url: "https://firebase.google.com/support/privacy" },
         { label: "Render Privacy Policy", url: "https://render.com/privacy" },
@@ -58,7 +58,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "drafts", title: "Saved forms and device storage",
-      body: "Unfinished SMAPE, MAPE, booking, reschedule, and profile forms can be saved as drafts on this device. A draft is not a submitted record or a confirmed appointment. On supported Android devices, persisted drafts are encrypted. Draft recovery has a seven-day window; expired saved drafts are rejected when read. Storage failures, clearing app data, or reinstalling can prevent recovery. The app also keeps patient-data caches and navigation information to help pages reopen. Not every cached copy uses the draft encryption layer. Protect your phone and sign out on shared devices.",
+      body: "Unfinished SMAPE, MAPE, and profile forms can be saved as drafts on this device. A draft is not a submitted medical record. On supported Android devices, persisted drafts are encrypted. Draft recovery has a seven-day window; expired saved drafts are rejected when read. Storage failures, clearing app data, or reinstalling can prevent recovery. The app also keeps patient-data caches and navigation information to help pages reopen. Not every cached copy uses the draft encryption layer. Protect your phone and sign out on shared devices.",
     },
     {
       id: "security", title: "Login, PIN, and email verification",
@@ -71,12 +71,12 @@ export const privacyPolicyNotice: PatientLegalNotice = {
         "On supported Android devices, messages, timestamps, language choices, Help Bot feedback, and unfinished chat drafts are saved encrypted on this device, separately for each patient account. Help Bot feedback is not automatically sent to clinic staff.",
         "Saved chat has no automatic expiry and remains after logout so the same patient can resume after signing in again. Closing chat or a storage error does not clear the conversation. Clearing app data, reinstalling the app, or losing the device encryption key may prevent recovery.",
         "Help Bot chat is not backed up or synchronized to another device by this feature. Storage failure or unsupported web storage is shown in the chat rather than falling back to a plaintext transcript.",
-        "Prepare a Support Message makes a draft for your review; it does not send it. My Schedule can prepare a message using loaded home-service details and the booking reference.",
+        "Prepare a Support Message makes a draft for your review; it does not send it. Appointment details are not automatically added to a support message.",
       ],
     },
     {
       id: "staff-chat", title: "Staff Support conversations and feedback",
-      body: "Staff Support is Alphastar's own messaging service for conversations with authorized clinic staff, separate from the Help Bot. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Your booking reference and Help Bot transcript are not automatically shared.",
+      body: "Staff Support is Alphastar's own messaging service for conversations with authorized clinic staff, separate from the Help Bot. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Appointment details and Help Bot transcripts are not automatically shared.",
       bullets: [
         "Staff messages, sender information, timestamps, connection status, and any feedback you submit are saved on the clinic backend. Authorized staff and administrators can review conversations and feedback for support duties. A clinic display name does not make the staff account anonymous to the clinic.",
         "Staff conversations can be resumed after signing in to the same patient account. Older messages remain available through Earlier messages. Logging out, closing chat, ending a conversation, or removing a notification does not delete the saved staff transcript. Ending moves the conversation to staff chat history; a later mobile support request can reopen the conversation.",
@@ -86,11 +86,11 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "records", title: "Medical forms, printing, and notifications",
-      body: "Submitted SMAPE and MAPE forms are stored for clinic review. Pending, approved, or other review labels describe the form's status; they are not a diagnosis or a promise of clinical clearance. If you print or save a record using your phone's print tools, the resulting copy is outside the app's access controls. Keep it private. With your device notification permission, home-service reminders and staff updates can be sent through Expo and Google FCM or Apple APNs, using a device push token, account identifier and notification content. Delivery depends on connectivity and provider configuration. Notifications remain available in the app; removing one does not remove the underlying appointment or medical record. Device registrations are updated on sign-in and session cleanup; offline sign-out cannot immediately revoke a registration already saved remotely.",
+      body: "Submitted SMAPE and MAPE forms are stored for clinic review. Pending, approved, or other review labels describe the form's status; they are not a diagnosis or a promise of clinical clearance. If you print or save a record using your phone's print tools, the resulting copy is outside the app's access controls. Keep it private. With your device notification permission, record and staff-chat notifications can be sent through Expo and Google FCM or Apple APNs, using a device push token, account identifier and notification content. Delivery depends on connectivity and provider configuration. Notifications remain available in the app; removing one does not remove the underlying medical record. Device registrations are updated on sign-in and session cleanup; offline sign-out cannot immediately revoke a registration already saved remotely.",
     },
     {
       id: "retention", title: "Retention, logout, and deletion requests",
-      body: "Logging out attempts to clear the current account's local drafts, cached patient data, and saved session. It does not delete your clinic account, submitted SMAPE and MAPE forms, or appointment history from the clinic's systems. Clinic records, provider logs, and backups can have different retention requirements. This app does not specify a fixed retention period for every server record. Ask the clinic for its record-specific schedule and how a deletion or account-closure request will be handled, including any information it must retain.",
+      body: "Logging out attempts to clear the current account's local drafts, cached patient data, and saved session. It does not delete your clinic account, submitted SMAPE and MAPE forms, or saved Staff Support conversations from the clinic's systems. Clinic records, provider logs, and backups can have different retention requirements. This app does not specify a fixed retention period for every server record. Ask the clinic for its record-specific schedule and how a deletion or account-closure request will be handled, including any information it must retain.",
     },
     {
       id: "choices", title: "Your choices and privacy rights",
@@ -121,23 +121,23 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
   sections: [
     {
       id: "purpose", title: "What Alphastar Mobile is for",
-      body: "Alphastar Mobile helps patients manage their profile, request available home services, check appointment updates, submit and view SMAPE and MAPE forms, manage account security, and get clinic or app guidance. The app does not book in-person clinic consultations or walk-in visits. Available services and app features may change; confirm a service with clinic staff when needed.",
+      body: "Alphastar Mobile helps patients manage their profile, submit and view SMAPE and MAPE forms, receive clinic notifications, manage account security, and use Staff Support. Available services and app features may change; confirm clinic information with staff when needed.",
     },
     {
       id: "account", title: "Your account and accurate information",
-      body: "Use your own patient account, or act only with valid authority for the patient. Give accurate contact details and a complete home-service address. Keep your details current so the clinic can contact you. If a guardian or representative is needed, follow the clinic's requirements. Do not impersonate another person or use someone else's account or medical information without permission.",
+      body: "Use your own patient account, or act only with valid authority for the patient. Give accurate contact details and keep them current so the clinic can contact you. If a guardian or representative is needed, follow the clinic's requirements. Do not impersonate another person or use someone else's account or medical information without permission.",
     },
     {
       id: "credentials", title: "Protect your login and PIN",
       body: "Keep your password, six-digit PIN, and email verification codes private. Use Security Settings for supported changes. Email/password accounts use the app's password-change verification flow; Google passwords are managed through Google. Sign out when using a shared phone and tell clinic staff if you suspect unauthorized access. Do not send credentials in Chat With Us or Staff Support.",
     },
     {
-      id: "requests", title: "Home-service requests need confirmation",
-      body: "A submitted request is not a confirmed appointment. Staff must confirm the service, location coverage, available schedule, and any fees. Not every clinic service is available at home. Complete any requirements shown in Book Appointment, check your address, and review the request before submitting. Do not rely on a loading screen, draft, or an old cached status as confirmation.",
+      id: "requests", title: "Clinic hours and Staff Support",
+      body: "The clinic and Staff Support operate daily from 7:00 AM to 5:00 PM (Philippine time). Staff chat connections and messages are available only during these hours. Saved conversations remain readable outside support hours. Individual service and provider availability may differ; confirm with clinic staff.",
     },
     {
-      id: "changes", title: "Rescheduling, cancellation, and fees",
-      body: "Use Appointment Schedule for available reschedule or cancellation options. Read the form and confirm the action before submitting, then check the resulting status. A reschedule request may need clinic confirmation. Ask staff when an option is unavailable. Confirm prices, home-service charges, payment arrangements, and any refund or cancellation conditions directly with the clinic. These terms do not introduce an automatic charge, penalty, or refund promise.",
+      id: "changes", title: "Clinic information and fees",
+      body: "Contact clinic staff for assistance with saved medical forms or information about current clinic services and fees. These terms do not introduce an automatic charge, penalty, or refund promise.",
     },
     {
       id: "smpe", title: "SMAPE and MAPE forms and medical information",
@@ -149,7 +149,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "support", title: "Help Bot and clinic support",
-      body: "The Help Bot is a rule-based automated guide, not a clinician or a live staff member. Its replies do not confirm a booking, diagnose a condition, or guarantee a staff response. Staff Support is Alphastar's separate messaging service with authorized clinic personnel. Messages are saved for support and follow-up; ending the conversation does not delete its transcript. Like/Dislike ratings and comments are optional, and neither is required to end a conversation. Staff availability and delivery depend on connectivity; a typing indicator is not a promise of an immediate reply. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
+      body: "The Help Bot is a rule-based automated guide, not a clinician or a live staff member. Its replies do not confirm a booking, diagnose a condition, or guarantee a staff response. Staff Support is Alphastar's separate messaging service with authorized clinic personnel. Messages are saved for support and follow-up; ending the conversation does not delete its transcript. Like/Dislike ratings and comments are optional, and neither is required to end a conversation. Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time). Delivery depends on connectivity; a typing indicator is not a promise of an immediate reply. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
     },
     {
       id: "conduct", title: "Use the app respectfully",

@@ -23,7 +23,9 @@ export function useAppointmentPush(session: Session | null, onOpen: () => void) 
     const bindingId = `mobile_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     visiblePatient = session.uid;
     notifications.setNotificationHandler({ handleNotification: async notification => {
-      const own = visiblePatient === session.uid && notification.request.content.data?.userId === session.uid;
+      const content = notification.request.content;
+      const removedFeature = /\b(home[-_ ]?service|appointments?|booking|reschedule|queue|queuing|queueing)\b/i.test(`${content.data?.type || ""} ${content.title || ""}`.replaceAll("_", " "));
+      const own = !removedFeature && visiblePatient === session.uid && content.data?.userId === session.uid;
       return { shouldShowBanner: own, shouldShowList: own, shouldPlaySound: own, shouldSetBadge: false };
     } });
     const projectId = Constants.expoConfig?.extra?.eas?.projectId || Constants.easConfig?.projectId;
@@ -31,7 +33,7 @@ export function useAppointmentPush(session: Session | null, onOpen: () => void) 
       if (!projectId || disposed || fetching || AppState.currentState !== "active") return;
       fetching = true;
       try {
-        if (Platform.OS === "android") await notifications.setNotificationChannelAsync("appointments", { name: "Home-service appointments", importance: notifications.AndroidImportance.HIGH });
+        if (Platform.OS === "android") await notifications.setNotificationChannelAsync("appointments", { name: "Clinic updates", importance: notifications.AndroidImportance.HIGH });
         let permission = await notifications.getPermissionsAsync();
         if (permission.status === "undetermined") permission = await notifications.requestPermissionsAsync();
         if (permission.status !== "granted") { await disableAppointmentPush(session!); return; }

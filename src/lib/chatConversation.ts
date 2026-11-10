@@ -35,8 +35,7 @@ export function normalizeChatConversation(value: unknown): AssistantConversation
     bookingDraft: Object.fromEntries(["contactNumber", "email", "fullName", "preferredDate", "serviceName", "timeSlot"].map(field => [field, safeText(draft[field])])) as AssistantConversationState["bookingDraft"],
     bookingStep: ["idle", "fullName", "contactNumber", "email", "serviceName", "preferredDate", "timeSlot", "summary"].includes(value.bookingStep) ? value.bookingStep : "idle",
     composerText: safeText(value.composerText), latestAppointment: text(value.latestAppointment),
-    lastQueueSummary: typeof value.lastQueueSummary === "string" ? safeText(value.lastQueueSummary) : null,
-    lastStatusTopic: value.lastStatusTopic === "queue" ? "queue" : "appointment", lastClinicTopic: value.lastClinicTopic,
+    lastClinicTopic: value.lastClinicTopic,
     messages, pendingHandoffSummary: "", welcomeTopicsReady: value.welcomeTopicsReady === true || messages.some(message => message.role === "patient"),
     ...(object(value.supportDraft) ? { supportDraft: { topic: text(value.supportDraft.topic), comments: safeText(value.supportDraft.comments), reviewed: false }, supportFormOpen: value.supportFormOpen === true } : {}),
   };

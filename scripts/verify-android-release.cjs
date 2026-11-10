@@ -63,7 +63,7 @@ for (const [module, included] of Object.entries(nativeModules)) assert.ok(includ
 for(const [label,included] of Object.entries(packagedExaminationTemplates)) assert.ok(included,'New examination template missing from APK: '+label);
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
-for (const text of ['Choose a date', 'Home-service time', 'Request reschedule', 'Already booked', 'alphastar-mobile.onrender.com']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
+for (const text of ['alphastar-mobile.onrender.com', '7:00 AM', '5:00 PM']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
 for (const text of [
   'Choose one service. Home visits run from 7:00 AM to 10:00 AM, with three patients per day across all services.',
   'Select a date to view available appointment times.',
@@ -73,7 +73,7 @@ for (const text of [
   'Your request is pending staff approval. Wait for staff to approve it and coordinate your home visit and any payment before proceeding.',
   'Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.',
 ]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
-for (const text of ['You already have an active home-service appointment.', 'Go to your active appointment schedule.', 'Request reschedule?', 'Wait for clinic staff to approve your request before proceeding.', 'Fully Booked', 'Our staff is on the way to your address. Please keep your phone available.', 'two-hour-v1']) assert.ok(bundle.includes(Buffer.from(text)), 'New booking flow missing: ' + text);
+for (const text of ['Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).', 'Clinic updates']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinic/support hours missing: ' + text);
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 for (const text of ['Appointment update', 'Prepare a Support Message', 'Message for staff', 'What is it about?', 'What do you need help with?', 'Prepared message (not sent)', 'Copy message', 'alphastar.patient-chat.v1.']) assert.ok(bundle.includes(Buffer.from(text)), 'Saved chat/support/update feature missing: ' + text);
 for (const text of ['Clear Chat', 'Clear this chat?']) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed destructive chat control is still packaged: ' + text);
@@ -95,7 +95,7 @@ for (const relative of Object.keys(snapshot.files).filter(name => name === 'inde
 for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx', 'src/components/RescheduleConfirmation.tsx', 'src/components/BookingDatePicker.tsx', 'src/components/ServiceTimeSlots.tsx', 'src/lib/api.ts', 'src/lib/useAppointmentPush.ts']) assert.ok(includedSources.includes(required));
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
-for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
+for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts', 'src/lib/clinicHours.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
 for(const required of ['schemas/examination-forms.js','schemas/examination-export.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
 assert.ok(includedSources.includes('src/lib/useKeyboardFormScroll.ts'), 'Medical form scroll controller is missing');
 for (const text of ['medical-form-', 'resetToTop']) assert.ok(bundle.includes(Buffer.from(text)), 'Medical section scroll fix missing: ' + text);

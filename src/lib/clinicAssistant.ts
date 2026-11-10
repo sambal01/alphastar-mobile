@@ -2,7 +2,7 @@
 export type ClinicAssistantTopic =
   | "privacy-refusal" | "account-help" | "profile-help" | "reschedule" | "cancel"
   | "prices" | "results" | "preparation" | "requirements" | "privacy" | "identity"
-  | "staff" | "booking-guide" | "records-guide" | "queue-guide" | "queue-status"
+  | "staff" | "booking-guide" | "records-guide"
   | "appointment-status" | "schedule-message" | "status-update" | "home-service" | "license" | "parking"
   | "services" | "hours" | "about" | "app" | "book" | "greeting" | "thanks"
   | "terms" | "security" | "pin-help" | "authenticator-help" | "authenticator-recovery" | "records-status"
@@ -45,12 +45,14 @@ export function resolveClinicAssistantTopic(
   if (/\b(privacy|data protection|data privacy|confidentiality|private data|personal data)\b|\b(who|anyone|someone|others|sino).*\b(?:see|access|view|makakakita|makakita)\b.*\b(?:my|aking|ko)\b|\b(?:can|could|will)\b.*\b(?:staff|clinic)\b.*\b(?:see|access|view)\b.*\bmy\b/.test(text)) return "privacy";
   if (/\b(are you (?:an? )?(?:ai|bot|human|robot|person)|who are you|what are you|your name|what can you do|sino ka|ano ka|bot ka|ai ka|totoong tao)\b/.test(text)) return "identity";
 
+  if (/\b(home[- ]services?|home visits?|house calls?|queue|queueing|queuing|pila|book(?:ing)?|appointments?|reschedule)\b/.test(text)) return "staff";
+
   // Exact short follow-ups precede broad words such as "hours". Unrelated text
   // never inherits a previous topic, and a duration alone is not clinic hours.
   const shortFollowup = text.replace(/[?!.,]/g, "").trim();
   if (previousTopic === "hours" && /^(?:(?:and|on|what about|how about|paano|kapag|pag|sa) )?(?:on |sa )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|holidays?|lunes|martes|miyerkules|huwebes|biyernes|sabado|linggo)(?: po)?$/.test(shortFollowup)) return "hours";
   if (/^(?:(?:and|at) )?(?:how long|how long does it take|how many (?:minutes|hours|days)|gaano katagal|ilang (?:minuto|oras|araw))(?: po)?$/.test(shortFollowup)) {
-    return previousTopic === "results" || previousTopic === "queue-status" ? previousTopic : "unknown";
+    return previousTopic === "results" ? previousTopic : "unknown";
   }
   if (/^(?:what time|when|what date|what day|anong oras|anong petsa|kailan)(?: po)?$/.test(shortFollowup) && previousTopic === "appointment-status") return "appointment-status";
   if (/^(?:how|how do i do that|what next|paano|paano gawin|ano ang susunod)(?: po)?$/.test(shortFollowup) && previousTopic && ["security", "pin-help", "authenticator-help", "authenticator-recovery", "records-status"].includes(previousTopic)) return previousTopic;
@@ -80,11 +82,9 @@ export function resolveClinicAssistantTopic(
   const guide = /\b(how (?:to|do i|can i)|where (?:do i|can i)|paano|guide|instructions?|steps?|help me|help (?:with|to)|teach me)\b|\bsaan\b.*\b(?:book|booking|mag[- ]?book)\b/;
   const booking = /\b(book|booking|appointment|schedule|reserve|reservation|magpa|mag[- ]?book|pa[- ]?schedule)\b/;
   const records = /\b(records?|smpe|smape|mape|medical history|medical form|physical examination|form ?2)\b/;
-  const queue = /\b(queue|pila|queueing|queuing|turn|numero sa pila)\b/;
 
   if (/\b(requirements?|bring|need to bring|kailangan(?:g)? dalhin|dadalhin)\b/.test(text)) return "requirements";
   if (records.test(text)) return /\b(submitted|review|approved|pending|rejected|status|already|na[- ]?submit|naipasa)\b/.test(text) && !guide.test(text) ? "records-status" : "records-guide";
-  if (queue.test(text)) return guide.test(text) ? "queue-guide" : "queue-status";
   if (/\b(my|aking)\b.{0,32}\b(?:appointment|schedule|booking)\b|\b(?:appointment|schedule|booking)\b.{0,24}\bko\b|\b(?:appointment|booking) (?:status|confirmed|pending)\b|\b(?:confirmed|pending) (?:appointment|booking)\b|\bi (?:have |have already |already )?booked\b|\bi (?:have |have already |already )?(?:submitted|requested)\b.{0,32}\b(?:appointment|booking)\b|\bi have (?:an? )?(?:book(?:ed)? )?(?:appointment|booking)\b|\b(?:nakapag[- ]?book|nag[- ]?book (?:na )?ako|may (?:appointment|booking) (?:na )?ako)\b/.test(text)) {
     return guide.test(text) && /\b(book|booking|mag[- ]?book)\b/.test(text) ? "booking-guide" : "appointment-status";
   }
@@ -137,11 +137,12 @@ type AssistantAppointment = {
   deleted?: boolean; deletedAt?: string; visitType?: string;
 };
 
-export function assistantAppointmentReply(suppliedRows: ReadonlyArray<AssistantAppointment>, preparedMessage = false) {
+export function assistantAppointmentReply(suppliedRows: ReadonlyArray<AssistantAppointment>, _preparedMessage = false) {
+  const preparedMessage = false;
   const rows = suppliedRows.filter(row => !row.deleted && !row.deletedAt && row.visitType !== "clinic");
   if (!rows.length) return {
-    english: "No appointment request is currently loaded for your account. If you already submitted one, check Profile > Appointment Schedule or refresh your account. Do not submit a duplicate just because this list is empty.",
-    tagalog: "Walang appointment request na kasalukuyang loaded sa account mo. Kung nakapag-submit ka na, tingnan ang Profile > Appointment Schedule o i-refresh ang account. Huwag mag-submit ng duplicate dahil lang walang laman ang listahan.",
+    english: "No saved appointment records are currently loaded. Open Schedule to refresh and view your records, or contact clinic staff for help.",
+    tagalog: "Walang naka-save na appointment record na kasalukuyang lumalabas. Buksan ang Schedule para i-refresh at tingnan ang records, o makipag-ugnayan sa clinic staff para sa tulong.",
   };
   const status = (row: typeof rows[number]) => (row.status || row.appointmentStatus || "Not provided").replace(/[_-]/g, " ");
   const active = rows.filter(row => ["pending", "confirmed", "approved", "scheduled", "on the way", "reschedule requested", "checked in", "in progress"].includes(status(row).toLowerCase()));
@@ -168,7 +169,7 @@ export function assistantAppointmentReply(suppliedRows: ReadonlyArray<AssistantA
     tagalog: `Handang mensahe — hindi pa naipapadala\n\nHello, Alphastar staff. Gusto ko pong humingi ng update sa home-service appointment ko.\n\n${details(true)}\n\nPakikumpirma po ang kasalukuyang status at susunod na hakbang. Salamat.\n\nBasahin at kopyahin ang mensahe sa Staff Support kung gusto mo itong ipadala. Hindi ito nagbu-book, nagre-reschedule o nagkukumpirma ng appointment.`,
   };
   return {
-    english: `From your currently loaded ${active.length ? "active requests" : "appointment history"}${sorted.length > 3 ? " (showing 3)" : ""}:\n\n${details(false)}\n\nPending or reschedule-requested times are not confirmed visits. Open Profile > Appointment Schedule for the full details and latest clinic decision.`,
-    tagalog: `Mula sa kasalukuyang loaded ${active.length ? "active requests" : "appointment history"}${sorted.length > 3 ? " (3 ang ipinapakita)" : ""}:\n\n${details(true)}\n\nHindi pa confirmed na visit ang Pending o reschedule-requested na oras. Buksan ang Profile > Appointment Schedule para sa buong detalye at pinakabagong desisyon ng clinic.`,
+    english: `Saved appointment records${sorted.length > 3 ? " (showing the 3 most recent)" : ""}:\n\n${details(false)}\n\nOpen Schedule to view the complete read-only history. Contact clinic staff if you need help understanding a saved record.`,
+    tagalog: `Mga naka-save na appointment record${sorted.length > 3 ? " (3 pinakabago ang ipinapakita)" : ""}:\n\n${details(true)}\n\nBuksan ang Schedule para makita ang buong read-only na history. Makipag-ugnayan sa clinic staff kung kailangan ng tulong sa record.`,
   };
 }

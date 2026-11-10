@@ -22,17 +22,13 @@ const historyCategory = (status: string): HistoryCategory => {
 };
 const statusLabel = (status: string) => status.replaceAll("_", " ").replace(/\b\w/g, character => character.toUpperCase());
 
-export default function ScheduleHistory({ session, appointments, queue, stale = false, busy, historyOpen, onHistoryOpenChange, onCancel, onReschedule, onBookAppointment }: {
+export default function ScheduleHistory({ session, appointments, queue, stale = false, historyOpen, onHistoryOpenChange }: {
   session: Session;
   appointments: Appointment[];
   queue: QueueEntry[];
   stale?: boolean;
-  busy: boolean;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
-  onCancel: (appointment: Appointment) => void;
-  onReschedule: (appointment: Appointment) => void;
-  onBookAppointment: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -222,7 +218,7 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
       <Text style={styles.emptyTitle}>No upcoming schedule</Text>
       {stale
         ? <Text style={styles.emptyText}>Appointments are temporarily unavailable. Please check again shortly.</Text>
-        : <Text style={styles.emptyText}>You don’t have any upcoming appointments yet. Book a new appointment to <Text accessibilityRole="link" onPress={onBookAppointment} style={styles.inlineLink}>get started.</Text></Text>}
+        : <Text style={styles.emptyText}>Existing appointment records will appear here.</Text>}
     </View>}
     {!filteredAppointments.length && !!query && <View style={styles.emptyCard}>
       <View style={styles.emptyIcon}><Search size={24} color={colors.accent} /></View>
@@ -231,10 +227,6 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
     </View>}
     {visible.map((appointment, index) => {
       const status = normalizedStatus(appointment);
-      // A patient may revise a request only until staff has approved it.  The
-      // server applies the same rule so a stale mobile screen cannot bypass it.
-      const canReschedule = ["pending", "reschedule_requested"].includes(status);
-      const canCancel = ["pending", "reschedule_requested", "confirmed", "approved", "scheduled"].includes(status);
       const isActive = activeAppointment?.id === appointment.id;
       const destination = destinationStatuses.includes(status) ? destinationFor(appointment) : "";
       const queueEntry = queue.find(entry => entry.appointmentId === appointment.id && !["completed", "cancelled", "canceled", "removed"].includes((entry.status || "").toLowerCase()));
@@ -269,10 +261,6 @@ export default function ScheduleHistory({ session, appointments, queue, stale = 
         {!!appointment.requestedScheduledAt && status === "reschedule_requested" && <Text style={styles.detail}>Requested new time: {dateLabel(appointment.requestedScheduledAt)}</Text>}
         {!!appointment.decisionReason && <Text style={styles.detail}>{appointment.decisionReason}</Text>}
         {status === "on_the_way" && <Text accessibilityLiveRegion="polite" style={styles.detail}>Our staff is on the way to your address. Please keep your phone available.</Text>}
-        {(canReschedule || canCancel) && <View style={styles.actions}>
-          {canReschedule && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Reschedule ${appointment.serviceName || "appointment"}`} onPress={() => onReschedule(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.actionText}>Reschedule</Text></Pressable>}
-          {canCancel && <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Cancel ${appointment.serviceName || "appointment"}`} onPress={() => onCancel(appointment)} style={[styles.action, busy && styles.disabled]}><Text style={styles.cancelText}>Cancel</Text></Pressable>}
-        </View>}
       </View>;
     })}
     {filteredAppointments.length > 3 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.more}><Text style={styles.actionText}>{expanded ? "Show less" : `View all appointments (${filteredAppointments.length})`}</Text></Pressable>}

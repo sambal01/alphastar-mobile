@@ -817,69 +817,42 @@ function registerBookingRoutes(app, options) {
   }
 
   app.get("/api/booking/calendar", route(async (req, res) => {
-    const { database, actor } = await context(req);
-    const serviceName = requireService(req.query.service), month = String(req.query.month || "");
-    const [snapshot, legacy] = await Promise.all([database.ref().get(), legacyAppointments()]);
-    const root = mergeLegacy(snapshot.val() || {}, legacy);
-    assertKnownService(root, serviceName, month + "-01");
-    res.json(homeBooking.calendar(root, serviceName, month, clock(), excludedBooking(root, req, actor)));
+    throw new BookingError("Appointment availability is no longer published in the app. Existing records remain available as read-only history.", 410, "BOOKING_DISABLED");
   }));
 
   app.get("/api/booking/slots", route(async (req, res) => {
-    const { database, actor } = await context(req);
-    const serviceName = requireService(req.query.service);
-    const date = requireDate(req.query.date);
-    const [snapshot, legacy] = await Promise.all([database.ref().get(), legacyAppointments()]);
-    const root = mergeLegacy(snapshot.val() || {}, legacy);
-    assertKnownService(root, serviceName, date);
-    res.json(listSlots(root, serviceName, date, clock(), req.query.mode === "home_service", excludedBooking(root, req, actor)));
+    throw new BookingError("Appointment availability is no longer published in the app. Existing records remain available as read-only history.", 410, "BOOKING_DISABLED");
   }));
 
   app.post("/api/booking/schedule", route(async (req, res) => {
-    const { database, actor } = await context(req, true);
-    if (actor.role !== "admin") throw new BookingError("Only administrators can manage booking schedules.", 403, "BOOKING_FORBIDDEN");
-    const result = await mutate(database, (root, now) => saveSchedule(root, req.body, actor, now));
-    res.json({ ok: true, ...result });
+    throw new BookingError("Appointment booking and schedule changes are no longer available. Existing records are read-only.", 410, "BOOKING_DISABLED");
   }));
 
   app.post("/api/booking/appointments", route(async (req, res) => {
-    const { database, actor } = await context(req);
-    const appointment = await mutate(database, (root, now) => createBooking(root, req.body, { ...actor, isStaff: false }, now));
-    res.status(201).json({ ok: true, name: appointment.id, appointment });
+    throw new BookingError("New appointments are no longer available. Existing records remain available as read-only history.", 410, "BOOKING_DISABLED");
   }));
 
   app.post("/api/booking/appointments/:appointmentId/cancel", route(async (req, res) => {
-    const { database, actor } = await context(req);
-    const appointment = await mutate(database, (root, now) => updateBooking(root, req.params.appointmentId, req.body, { ...actor, isStaff: false }, now, "cancel"));
-    res.json({ ok: true, appointment });
+    throw new BookingError("Appointment records are read-only. Contact clinic staff for assistance.", 410, "BOOKING_DISABLED");
   }));
 
   app.post("/api/booking/appointments/:appointmentId/reschedule", route(async (req, res) => {
-    const { database, actor } = await context(req);
-    const appointment = await mutate(database, (root, now) => requestBookingReschedule(root, req.params.appointmentId, req.body, actor, now));
-    res.json({ ok: true, appointment });
+    throw new BookingError("Appointment records are read-only. Contact clinic staff for assistance.", 410, "BOOKING_DISABLED");
   }));
 
   // Register before existing legacy staff handlers to enforce the same capacity rules.
   app.post("/api/staff/appointments", route(async (req, res) => {
-    const { database, actor } = await context(req, true);
-    const id = req.body.id || req.body.requestId || req.headers["idempotency-key"] || `appt_${crypto.randomUUID()}`;
-    const appointment = await mutate(database, (root, now) => createBooking(root, { ...req.body, id }, actor, now));
-    res.status(201).json({ ok: true, appointment });
+    throw new BookingError("Appointment management is read-only. Existing records and history are preserved.", 410, "BOOKING_DISABLED");
   }));
 
   for (const action of ["decision", "schedule"]) {
     app.patch(`/api/staff/appointments/:appointmentId/${action}`, route(async (req, res) => {
-      const { database, actor } = await context(req, true);
-      const appointment = await mutate(database, (root, now) => updateBooking(root, req.params.appointmentId, req.body, actor, now, action));
-      res.json({ ok: true, appointment });
+      throw new BookingError("Appointment management is read-only. Existing records and history are preserved.", 410, "BOOKING_DISABLED");
     }));
   }
 
   app.post("/api/staff/appointments/:appointmentId/update", route(async (req, res) => {
-    const { database, actor } = await context(req, true);
-    const result = await mutate(database, (root, now) => staffAppointmentUpdate(root, req.params.appointmentId, req.body, actor, now));
-    res.json({ ok: true, ...result });
+    throw new BookingError("Appointment management is read-only. Existing records and history are preserved.", 410, "BOOKING_DISABLED");
   }));
   app.post("/api/patient/push-device", route(async (req, res) => {
     const { database, actor } = await context(req);
@@ -891,36 +864,10 @@ function registerBookingRoutes(app, options) {
   return {
     dispatchPush,
     async autoApproveDueReschedules() {
-      const firebaseApp = options.getFirebaseApp();
-      if (!firebaseApp) return [];
-      const database = getDatabase(firebaseApp);
-      const snapshot = await database.ref("appointments").get();
-      const hasDueRequest = Object.values(snapshot.val() || {}).some((appointment) => {
-        const status = String(appointment?.status || appointment?.appointmentStatus || "").toLowerCase();
-        const requestedAt = Date.parse(appointment?.rescheduleRequestedAt || appointment?.updatedAt || "");
-        return status === "reschedule_requested" && Number.isFinite(requestedAt) && clock() - requestedAt >= RESCHEDULE_AUTO_APPROVAL_MS;
-      });
-      if (!hasDueRequest) return [];
-      return mutate(database, (root, now) => autoApproveExpiredRescheduleRequests(root, now));
+      return [];
     },
     async processDueAppointments() {
-      const firebaseApp = options.getFirebaseApp();
-      if (!firebaseApp) return { reminded: [], expired: [] };
-      const database = getDatabase(firebaseApp);
-      const [appointmentsSnapshot, notificationsSnapshot, queueSnapshot] = await Promise.all([
-        database.ref("appointments").get(),
-        database.ref("notifications").get(),
-        database.ref("queueEntries").get(),
-      ]);
-      const root = {
-        appointments: appointmentsSnapshot.val() || {},
-        notifications: notificationsSnapshot.val() || {},
-        queueEntries: queueSnapshot.val() || {},
-      };
-      const now = clock();
-      const hasDueEvent = Object.entries(root.appointments).some(([recordId, appointment]) => dueAppointmentEvent(root, appointment, recordId, now));
-      if (!hasDueEvent) return { reminded: [], expired: [] };
-      return mutate(database, (current, transactionNow) => processDueAppointmentEvents(current, transactionNow));
+      return { reminded: [], expired: [] };
     },
   };
 }

@@ -365,8 +365,6 @@ export type AssistantConversationState = {
   bookingStep: AssistantBookingStep;
   composerText: string;
   latestAppointment: string;
-  lastQueueSummary: string | null;
-  lastStatusTopic: "appointment" | "queue";
   lastClinicTopic?: ClinicAssistantTopic;
   messages: AssistantMessage[];
   pendingHandoffSummary: string;
@@ -486,15 +484,13 @@ function getClinicOpenStatus(now: Date) {
   const clinicNow = new Date(now.getTime() + 8 * 60 * 60 * 1000);
   const currentMinutes = clinicNow.getUTCHours() * 60 + clinicNow.getUTCMinutes();
   const openMinutes = 7 * 60;
-  const closeMinutes = 16 * 60;
-  const lunch = currentMinutes >= 12 * 60 && currentMinutes < 13 * 60;
-  const isOpen = currentMinutes >= openMinutes && currentMinutes < closeMinutes && !lunch;
+  const closeMinutes = 17 * 60;
+  const isOpen = currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 
   return {
     isOpen,
     label: isOpen
-      ? "Open now · 7:00 AM–12:00 NN / 1:00–4:00 PM"
-      : lunch ? "Lunch break · Opens at 1:00 PM"
+      ? "Open now · 7:00 AM–5:00 PM"
       : currentMinutes < openMinutes
         ? "Closed now · Opens today at 7:00 AM"
         : "Closed now · Opens tomorrow at 7:00 AM",
@@ -786,7 +782,7 @@ const assistantWelcomeMessage =
 const assistantQuickActions: AssistantAction[] = [
   { id: "about", kind: "quick", label: "About Alphastar" },
   { id: "app", kind: "quick", label: "About the App" },
-  { id: "status", kind: "quick", label: "My Schedule" },
+  { id: "status", kind: "quick", label: "My Appointment Records" },
   { id: "privacy-policy", kind: "quick", label: "Privacy Policy" },
   { id: "terms-and-conditions", kind: "quick", label: "Terms and Conditions" },
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
@@ -795,7 +791,6 @@ const assistantQuickActions: AssistantAction[] = [
 ];
 
 const assistantAppActions: AssistantAction[] = [
-  { id: "how-to-book", kind: "quick", label: "About Home Services" },
   { id: "about-records", kind: "quick", label: "About Medical Records" },
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
   { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
@@ -805,7 +800,6 @@ const assistantAboutActions: AssistantAction[] = [
   { id: "hours", kind: "quick", label: "Clinic Schedule" },
   { id: "services", kind: "quick", label: "All Services Offered" },
   { id: "parking", kind: "quick", label: "Vehicle Parking" },
-  { id: "home-service", kind: "quick", label: "Home Service" },
   { id: "license", kind: "quick", label: "Is Alphastar Licensed?" },
   { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
 ];
@@ -1056,7 +1050,7 @@ const screenTitles: Record<Screen, string> = {
 };
 
 const navLabels: Partial<Record<Screen, string>> = {
-  appointments: "Schedule",
+  schedule: "Schedule",
   dashboard: "Home",
   profile: "Profile",
   queue: "Queue",
@@ -1064,14 +1058,14 @@ const navLabels: Partial<Record<Screen, string>> = {
 };
 
 const navIcons: Partial<Record<Screen, FeatherIconName>> = {
-  appointments: "calendar",
+  schedule: "calendar",
   dashboard: "home",
   profile: "user",
   queue: "clock",
   records: "file-text",
 };
 
-const patientNavItems = ["dashboard", "appointments", "records", "profile"] as const;
+const patientNavItems = ["dashboard", "records", "profile"] as const;
 
 const helpIcons: Partial<Record<Screen, FeatherIconName>> = {
   appointments: "calendar",
@@ -1830,7 +1824,7 @@ export default function App() {
   }
 
   function openAssistantBooking() {
-    openAssistantPage("appointments");
+    openScreen("schedule");
   }
 
   function returnFromPrivacyPolicy() {
@@ -2253,6 +2247,9 @@ export default function App() {
   );
 
   function openScreen(nextScreen: Screen) {
+    // Keep old shortcuts and notification links useful, but never reopen the
+    // removed booking or rescheduling editors.
+    if (["appointments", "reschedule", "schedule", "queue"].includes(nextScreen)) nextScreen = "dashboard";
     setProfileDetailsOpen(false);
     if (nextScreen !== "reschedule") setRescheduleTarget(null);
     // Keep the notification's return path through the schedule/reschedule flow.
@@ -2262,9 +2259,7 @@ export default function App() {
     if (nextScreen === "privacyPolicy" || nextScreen === "termsAndConditions" || (nextScreen === "chat" && screen !== "privacyPolicy" && screen !== "termsAndConditions")) {
       assistantPrivacyReturnRef.current = null;
     }
-    const keepBookingReturn = previousScreenRef.current === "appointments"
-      && ["schedule", "reschedule"].includes(screen) && ["schedule", "reschedule"].includes(nextScreen);
-    if (nextScreen !== screen && !keepBookingReturn) {
+    if (nextScreen !== screen) {
       previousScreenRef.current = screen;
     }
     if (nextScreen !== "records") {
@@ -2374,7 +2369,7 @@ export default function App() {
       setScheduleHistoryOpen(false);
       return;
     }
-    openScreen(previousScreenRef.current === "appointments" ? "appointments" : "profile");
+    openScreen(["dashboard", "profile"].includes(previousScreenRef.current) ? previousScreenRef.current : "dashboard");
   }
 
   const signupPasswordChecks = useMemo(
@@ -3245,79 +3240,12 @@ export default function App() {
   }
 
   async function submitAppointment() {
-    if (!session || loading || bookingSubmissionRef.current) return;
-    if (hasPendingPatientAppointment(data?.appointments || [])) {
-      Alert.alert("You already have an active appointment");
-      return;
-    }
-    if (!appointmentForm.serviceName || appointmentForm.serviceIds?.length !== 1) {
-      Alert.alert("Select a service");
-      return;
-    }
-    const scheduledAt = toIso(appointmentForm.date, appointmentForm.time);
-    if (!scheduledAt) {
-      Alert.alert("Choose a valid date and time");
-      return;
-    }
-    bookingSubmissionRef.current = true;
-    setLoading(true);
-    try {
-      await createAppointment(session, {
-        contactNumber: profileForm.phone,
-        email: session.email,
-        notes: appointmentForm.notes,
-        patientName,
-        scheduledAt,
-        serviceName: appointmentForm.serviceName,
-        serviceIds: [appointmentForm.serviceIds[0]],
-      });
-      if (sessionRef.current?.uid !== session.uid) return;
-      clearAppointmentDraft({ ...appointmentForm, notes: "", time: "" }, appointmentForm);
-      await refreshData(session);
-      if (sessionRef.current?.uid !== session.uid) return;
-      openScreen("appointments");
-      setAppointmentSuccessVisible(true);
-    } catch (error) {
-      showError(error);
-    } finally {
-      bookingSubmissionRef.current = false;
-      setLoading(false);
-    }
+    Alert.alert("Appointment booking unavailable", "Open Schedule to view existing records or contact clinic staff.");
   }
 
   async function submitAssistantAppointment(request: AssistantAppointmentRequest) {
-    if (!session) {
-      throw new Error("Please log in before booking an appointment.");
-    }
-    if (bookingSubmissionRef.current) throw new Error("Your appointment request is already being sent.");
-    if (hasPendingPatientAppointment(data?.appointments || [])) {
-      throw new Error("You already have an active appointment. View your schedule and wait for completion, or cancel it before booking again.");
-    }
-
-    bookingSubmissionRef.current = true;
-    setLoading(true);
-    try {
-      await createAppointment(session, {
-        contactNumber: request.contactNumber,
-        email: request.email,
-        notes: "Booked through Alphastar AI Assistant.",
-        patientName: request.fullName,
-        scheduledAt: request.scheduledAt,
-        serviceName: request.serviceName,
-      });
-      setAppointmentForm((current) => ({
-        ...current,
-        date: request.preferredDate,
-        notes: "",
-        serviceName: request.serviceName,
-        serviceIds: undefined,
-        time: request.timeSlot,
-      }));
-      await refreshData(session);
-    } finally {
-      bookingSubmissionRef.current = false;
-      setLoading(false);
-    }
+    void request;
+    throw new Error("Appointment booking is unavailable. Open Schedule to view existing records or contact clinic staff.");
   }
 
   async function submitMedicalRecord(input: PatientMedicalRecordInput) {
@@ -3333,50 +3261,13 @@ export default function App() {
   }
 
   async function submitReschedule(appointment: Appointment, date: string, time: string) {
-    if (!session || loading) return;
-    const currentAppointment = data?.appointments.find((item) => item.id === appointment.id) || appointment;
-    if (!isPatientRescheduleAllowed(currentAppointment)) {
-      setRescheduleTarget(null);
-      openScreen("schedule");
-      Alert.alert("Appointment already approved", "Contact staff to reschedule.");
-      return;
-    }
-    const scheduledAt = isBookingDate(date) && date >= clinicDate() && time ? toIso(date, time) : null;
-    if (!scheduledAt) return;
-    setLoading(true);
-    try {
-      await requestReschedule(
-        session,
-        currentAppointment.recordKey || currentAppointment.id,
-        scheduledAt,
-      );
-      void patientDrafts.remove(session.uid, `reschedule.${currentAppointment.id}`);
-      await refreshData(session);
-      setRescheduleTarget(null);
-      openScreen("schedule");
-      Alert.alert("Reschedule requested");
-    } catch (error) {
-      if (isStaleAppointmentError(error)) {
-        await refreshData(session, true);
-        setRescheduleTarget(null);
-        openScreen("schedule");
-        Alert.alert("Schedule updated", "This appointment is no longer active in your live schedule.");
-      } else {
-        showError(error);
-      }
-    } finally {
-      setLoading(false);
-    }
+    void appointment; void date; void time;
+    Alert.alert("Schedule changes unavailable", "Existing appointment records are read-only. Contact clinic staff for help.");
   }
 
   function beginReschedule(appointment: Appointment) {
-    if (loading) return;
-    if (!isPatientRescheduleAllowed(appointment)) {
-      Alert.alert("Appointment already approved", "Contact staff to reschedule.");
-      return;
-    }
-    setRescheduleTarget(appointment);
-    openScreen("reschedule");
+    void appointment;
+    Alert.alert("Schedule changes unavailable", "Existing appointment records are read-only. Contact clinic staff for help.");
   }
 
   function closeReschedule() {
@@ -3562,7 +3453,8 @@ export default function App() {
   }
 
   function confirmCancel(appointment: Appointment) {
-    setCancelTarget(appointment);
+    void appointment;
+    Alert.alert("Appointment records are read-only", "Contact clinic staff if you need help with a saved record.");
   }
 
   if ((!fontsLoaded && !fontError) || (!session && (showIntro || !sessionRestoreLoaded))) {
@@ -3700,7 +3592,7 @@ export default function App() {
                   allowFontScaling={false}
                   style={[styles.authSubtitle]}
                 >
-                  Sign in to manage your appointments, queue updates, and medical records.
+                  Sign in to manage your profile, medical forms, and clinic updates.
                 </Text>
                 <AuthField
                   accessibilityLabel="Login email address"
@@ -4664,7 +4556,7 @@ export default function App() {
                 : profileScreen && profileDetailsOpen
                   ? 24
                 : screen === "schedule"
-                  ? 24
+                  ? bottomNavHeight + 24
                 : screen === "privacyPolicy" || screen === "termsAndConditions"
                   ? 24
                 : screen === "dashboard"
@@ -4714,7 +4606,7 @@ export default function App() {
             profilePhotoUrl={currentProfilePhotoUrl}
             totals={{
               appointments: data?.appointments.length || 0,
-              notifications: (data?.notifications || []).filter((item) => !isNotificationRead(item)).length,
+              notifications: (data?.notifications || []).filter((item) => isCurrentPatientNotification(item) && !isNotificationRead(item)).length,
               records: data?.records.length || 0,
             }}
           />
@@ -4755,12 +4647,8 @@ export default function App() {
             appointments={data?.appointments || []}
             queue={data?.queue || []}
             stale={data?.sharedAppointmentsStale}
-            busy={loading}
             historyOpen={scheduleHistoryOpen}
             onHistoryOpenChange={setScheduleHistoryOpen}
-            onCancel={confirmCancel}
-            onReschedule={beginReschedule}
-            onBookAppointment={() => openScreen("appointments")}
           />
         )}
         {screen === "queue" && <LiveQueue session={session} />}
@@ -4768,7 +4656,7 @@ export default function App() {
         {screen === "notifications" && (
           <Notifications
             isBusy={loading || refreshing}
-            notifications={data?.notifications || []}
+            notifications={(data?.notifications || []).filter(isCurrentPatientNotification)}
             onBack={closeNotificationScreen}
             onOpenNotification={openNotification}
             onReadAll={readAllNotifications}
@@ -4796,10 +4684,9 @@ export default function App() {
         {screen === "privacyPolicy" && <PrivacyPolicy />}
         {screen === "termsAndConditions" && <TermsAndConditions />}
         {screen === "chat" && (
-          <SavedChat
+        <SavedChat
             key={session.uid}
             patientId={session.uid}
-            activeQueue={activeQueue}
             appointments={data?.appointments || []}
             chatHeight={Math.max(240, fullChatAvailableHeight - tawkHeaderHeight)}
             initialConversation={assistantPrivacyReturn?.conversation || assistantConversationResumeRef.current || undefined}
@@ -4858,7 +4745,7 @@ export default function App() {
             <Pressable
               accessibilityLabel="Close chat"
               accessibilityRole="button"
-              onPress={humanSupportBubbleOpen ? closeHumanSupport : closeTawkAssistant}
+              onPress={humanSupportBubbleOpen ? dismissHumanSupport : closeTawkAssistant}
               style={StyleSheet.absoluteFill}
             />
             {humanSupportBubbleOpen ? (
@@ -4893,7 +4780,6 @@ export default function App() {
                 <SavedChat
                   key={session.uid}
                   patientId={session.uid}
-                  activeQueue={activeQueue}
                   appointments={data?.appointments || []}
                   chatHeight={Math.max(0, tawkBubblePanelHeight - tawkHeaderHeight - 2)}
                   compact
@@ -4957,7 +4843,7 @@ export default function App() {
         </View>
       )}
 
-      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(profileScreen && profileDetailsOpen) && screen !== "schedule" && screen !== "reschedule" && screen !== "privacyPolicy" && screen !== "termsAndConditions" && screen !== "chat" && screen !== "humanSupport" && (
+      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(profileScreen && profileDetailsOpen) && screen !== "reschedule" && screen !== "privacyPolicy" && screen !== "termsAndConditions" && screen !== "chat" && screen !== "humanSupport" && (
       <View style={[styles.nav, { height: bottomNavHeight, paddingBottom: bottomNavInset }]}>
         {patientNavItems.map((item) => {
           const selected = mainScreen === item;
@@ -4979,9 +4865,9 @@ export default function App() {
             ]}
           >
             <View style={styles.navIconCircle}>
-              {item === "dashboard" || item === "appointments" ? (
+              {item === "dashboard" ? (
                 <WorkspaceIcon
-                  name={item === "dashboard" ? "home" : "schedule"}
+                  name="home"
                   size={bottomNavPrimaryIconSize}
                   color={iconColor}
                 />
@@ -7102,7 +6988,6 @@ function Profile({
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
         <MenuRow attention={profileNeedsAttention} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
-        <MenuRow divider onPress={() => onOpen("schedule")} text="Appointment Schedule" />
         <MenuRow divider onPress={() => onOpenMedicalHistory()} text="Medical History" />
         <MenuRow attention={authenticatorNoticeUnread} attentionLabel="New authenticator option" onPress={() => onOpen("securitySettings")} text="Security Settings" />
       </View>
@@ -7867,7 +7752,6 @@ function SavedChat({ patientId, ...props }: React.ComponentProps<typeof Chat> & 
 }
 
 function Chat({
-  activeQueue,
   appointments,
   chatHeight,
   compact,
@@ -7889,7 +7773,6 @@ function Chat({
   patientName,
   patientPhone,
 }: {
-  activeQueue?: QueueEntry;
   appointments: Appointment[];
   chatHeight: number;
   compact?: boolean;
@@ -7922,14 +7805,17 @@ function Chat({
   const [feedback, setFeedback] = useState(feedbackRef.current);
   const [timestampNow, setTimestampNow] = useState(Date.now);
   const latestAppointmentRef = useRef(initialConversation?.latestAppointment ?? "");
-  const lastQueueSummaryRef = useRef<string | null>(initialConversation?.lastQueueSummary ?? null);
-  const lastStatusTopicRef = useRef<"appointment" | "queue">(initialConversation?.lastStatusTopic ?? "appointment");
-  const lastClinicTopicRef = useRef<ClinicAssistantTopic>(initialConversation?.lastClinicTopic ?? "unknown");
-  const [assistantLanguage, setAssistantLanguage] = useState<AssistantLanguage>(initialConversation?.assistantLanguage ?? "english");
-  const [bookingDraft, setBookingDraft] = useState<AssistantBookingDraft>(
-    () => initialConversation?.bookingDraft ?? blankAssistantBookingDraft(),
+  const persistedClinicTopic = initialConversation?.lastClinicTopic as string | undefined;
+  const lastClinicTopicRef = useRef<ClinicAssistantTopic>(
+    persistedClinicTopic === "queue-guide" || persistedClinicTopic === "queue-status"
+      ? "unknown"
+      : (persistedClinicTopic as ClinicAssistantTopic | undefined) ?? "unknown",
   );
-  const [bookingStep, setBookingStep] = useState<AssistantBookingStep>(initialConversation?.bookingStep ?? "idle");
+  const [assistantLanguage, setAssistantLanguage] = useState<AssistantLanguage>(initialConversation?.assistantLanguage ?? "english");
+  // Do not resume old assistant booking drafts; medical forms
+  // remain available in Schedule without being modified.
+  const [bookingDraft, setBookingDraft] = useState<AssistantBookingDraft>(blankAssistantBookingDraft);
+  const [bookingStep, setBookingStep] = useState<AssistantBookingStep>("idle");
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const pendingHandoffSummary = "";
@@ -7937,8 +7823,15 @@ function Chat({
   const [welcomeTopicsReady, setWelcomeTopicsReady] = useState(openingComplete || (initialConversation?.welcomeTopicsReady ?? false));
   const [supportFormOpen, setSupportFormOpen] = useState(initialConversation?.supportFormOpen ?? false);
   const [supportDraft, setSupportDraft] = useState<SupportMessageDraft>(() => initialConversation?.supportDraft ?? blankSupportMessage());
-  const [messages, setMessages] = useState<AssistantMessage[]>(() => initialConversation?.messages ?? [
-    {
+  const [messages, setMessages] = useState<AssistantMessage[]>(() => {
+    if (initialConversation?.messages) return initialConversation.messages
+      .filter(message => !(message.role === "assistant" && /\b(home[- ]service|home visits?|appointments?|queue|pila|queueing|queuing|my turn|numero sa pila)\b/i.test(message.text)))
+      .map(message => message.role !== "assistant" ? message : {
+        ...message,
+        actions: message.actions?.filter(action => !["book", "how-to-book", "prepare-schedule", "confirm-booking", "edit-booking", "home-service", "schedule-message", "about-home-service", "open-schedule", "status", "open-queue", "about-queue", "queue-status"].includes(action.id)
+          && !["service", "time", "confirm", "edit"].includes(action.kind)),
+      });
+    return [{
       ...makeAssistantMessage(
         "assistant",
         assistantCopyText(assistantWelcomeCopy, assistantLanguage),
@@ -7947,8 +7840,8 @@ function Chat({
       greetingName: "Patient",
       localizedCopy: assistantWelcomeCopy,
       feedbackEligible: false,
-    },
-  ]);
+    }];
+  });
   const activeActionMessageRef = useRef("");
   const supportFormActiveRef = useRef(supportFormOpen);
   supportFormActiveRef.current = supportFormOpen;
@@ -8020,33 +7913,11 @@ function Chat({
     }
   }, [appointments]);
 
-  function queueSummary() {
-    if (!activeQueue) return "No active queue entry is currently available in your account. Your queue number will appear after clinic check-in.";
-    const number = activeQueue.queueNo || activeQueue.queueNumber;
-    const wait = activeQueue.estimatedWaitMinutes;
-    return [
-      "Your queue: " + (number ?? "Not assigned yet"),
-      "Status: " + (activeQueue.status || "Not provided"),
-      typeof wait === "number" && Number.isFinite(wait) && wait >= 0
-        ? "Estimated wait: " + wait + " minutes (may change)."
-        : "The clinic has not provided an estimated wait.",
-    ].join("\n");
-  }
-
-  const currentQueueSummary = queueSummary();
-  useEffect(() => {
-    const previous = lastQueueSummaryRef.current;
-    lastQueueSummaryRef.current = currentQueueSummary;
-    if (previous === null || previous === currentQueueSummary) return;
-    setMessages((current) => [...current, makeAssistantMessage("system", "Queue update:\n" + currentQueueSummary)]);
-  }, [currentQueueSummary]);
-
   function captureConversation(extraMessages: AssistantMessage[] = []): AssistantConversationState {
     return {
       assistantLanguage, ...(languagePinnedRef.current ? { languagePinned: true } : {}),
       ...(Object.keys(feedbackRef.current).length ? { feedback: feedbackRef.current } : {}),
       bookingDraft, bookingStep, composerText, latestAppointment: latestAppointmentRef.current,
-      lastQueueSummary: lastQueueSummaryRef.current, lastStatusTopic: lastStatusTopicRef.current,
       ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
       messages: [...messages, ...extraMessages, ...pendingAssistantMessagesRef.current], pendingHandoffSummary, welcomeTopicsReady,
       ...(supportFormOpen || supportDraft.topic || supportDraft.comments ? { supportFormOpen, supportDraft } : {}),
@@ -8084,14 +7955,6 @@ function Chat({
       { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
     ], undefined, { feedback: false });
-  }
-
-  function showQueueStatus() {
-    lastStatusTopicRef.current = "queue";
-    queueAssistantMessage(currentQueueSummary, [
-      { id: "queue-status", kind: "quick", label: "My Queue" },
-      { id: "staff", kind: "staff", label: "Talk to Staff Support" },
-    ]);
   }
 
   // Copies live only in this patient-scoped chat. Keep both language versions so
@@ -8252,11 +8115,10 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        `AlphaStar's website lists medical consultations, laboratory tests (including CBC and urinalysis), X-ray, ultrasound, ECG, and drug testing. This is not a promise that every service is available at home.\n\nHome-service options listed in this app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nOpen Book Appointment for current bookable options. Staff must confirm availability, prices, and preparation.`,
-        `Nakalista sa AlphaStar website ang medical consultation, laboratory tests (kabilang ang CBC at urinalysis), X-ray, ultrasound, ECG, at drug testing. Hindi ibig sabihin na lahat ay available sa bahay.\n\nHome-service options sa app:\n${services.map((service) => `- ${service}`).join("\n")}\n\nTingnan ang Book Appointment para sa kasalukuyang puwedeng i-request. Kumpirmahin sa staff ang availability, presyo, at paghahanda.`,
+        "AlphaStar Laboratory & Multi-Specialty Clinic provides medical consultations, laboratory tests, X-ray, ultrasound, ECG, and drug testing. Confirm service availability, prices, and preparation requirements directly with clinic staff.",
+        "Nagbibigay ang AlphaStar Laboratory & Multi-Specialty Clinic ng medical consultation, laboratory tests, X-ray, ultrasound, ECG, at drug testing. Kumpirmahin sa clinic staff ang availability, presyo, at paghahanda para sa serbisyo.",
       ),
       [
-        { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
         { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "about", kind: "quick", label: "Back to About Alphastar" },
@@ -8268,19 +8130,17 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Before requesting a home-service appointment, complete your name, contact details, and home address in Profile > Profile details. Then open Book Appointment, choose one service, an available date and time, and review your request. If the app asks you to complete an SMAPE form, do that before submitting. Staff must confirm the request. Ask them about any service-specific requirements.",
-        "Bago humiling ng home-service appointment, kumpletuhin ang pangalan, contact details, at address sa Profile > Profile details. Buksan ang Book Appointment, pumili ng isang serbisyo at available na petsa at oras, at suriin ang request. Kung hinihingi ng app ang SMAPE form, kumpletuhin muna ito bago mag-submit. Kailangan pa rin ng kumpirmasyon ng staff. Itanong sa kanila ang requirements ng napiling serbisyo.",
+        "Requirements depend on the clinic service or test. Contact clinic staff to confirm what to bring and any preparation instructions.",
+        "Nag-iiba ang requirements depende sa serbisyo o test. Makipag-ugnayan sa clinic staff para kumpirmahin ang dadalhin at paghahanda. Makikita pa rin sa Schedule sa app ang mga dati nang appointment record.",
       ),
       [
-        { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "staff", kind: "staff", label: "Talk to Staff Support" },
       ],
     );
   }
 
-  function showAppointmentStatus(language = assistantLanguage, preparedMessage = false) {
-    lastStatusTopicRef.current = "appointment";
-    const copy = assistantAppointmentReply(appointments, preparedMessage);
+  function showAppointmentStatus(language = assistantLanguage, _preparedMessage = false) {
+    const copy = assistantAppointmentReply(appointments);
 
     queueAssistantMessage(
       replyForLanguage(
@@ -8290,12 +8150,10 @@ function Chat({
       ),
       [
         { id: "open-schedule", kind: "quick", label: "Open Appointment Schedule" },
-        ...(!preparedMessage && appointments.length ? [{ id: "prepare-schedule", kind: "quick" as const, label: "Prepare schedule message" }] : []),
-        { id: "book", kind: "quick", label: "Book an Appointment" },
         { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
-      undefined, { topic: "appointment-status", ...(preparedMessage ? { feedback: false } : {}) },
+      undefined, { topic: "appointment-status" },
     );
   }
 
@@ -8303,9 +8161,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Laboratory & Multi-Specialty Clinic provides laboratory and diagnostic services. The Kasiglahan branch is at Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. Alphastar Mobile is for requesting home-service appointments; staff must confirm service and area availability.\n\nWhat would you like to know? I can help with clinic hours, services, parking, home service, or licensing.",
-        "Ang Alphastar Laboratory & Multi-Specialty Clinic ay nagbibigay ng laboratory at diagnostic services. Matatagpuan ang Kasiglahan branch sa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. Para sa request ng home-service appointment ang Alphastar Mobile; kailangang kumpirmahin ng staff ang serbisyo at kung sakop ang lugar.\n\nAno ang gusto ninyong malaman? Makakatulong ako tungkol sa oras, mga serbisyo, parking, home service, o lisensya.",
-        "Ang Alphastar Laboratory & Multi-Specialty Clinic po ay nagbibigay ng laboratory at diagnostic services. Nasa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal ang Kasiglahan branch. For home-service appointment requests po ang Alphastar Mobile; staff pa rin ang magkukumpirma ng service at area availability.\n\nAno po ang gusto ninyong malaman: clinic hours, services, parking, home service, o licensing?",
+        "Alphastar Laboratory & Multi-Specialty Clinic provides laboratory and diagnostic services. The Kasiglahan branch is at Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. I can help with clinic hours, services, parking, or licensing.",
+        "Nagbibigay ang Alphastar Laboratory & Multi-Specialty Clinic ng laboratory at diagnostic services. Matatagpuan ang Kasiglahan branch sa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal. Makakatulong ako sa oras ng clinic, mga serbisyo, parking, o lisensya.",
+        "Nagbibigay po ang Alphastar Laboratory & Multi-Specialty Clinic ng laboratory at diagnostic services. Nasa Lot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal ang Kasiglahan branch. Makakatulong po ako sa clinic hours, services, parking, o licensing.",
       ),
       assistantAboutActions,
     );
@@ -8315,7 +8173,7 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Need help using the Alphastar app? Choose a guide below for home-service booking, medical records, login, or your profile and address. You can also ask clinic staff.",
+        "Need help using the Alphastar app? Choose a guide below for medical records, login, or profile settings. You can also ask clinic staff.",
         "Kailangan ng tulong sa Alphastar app? Pumili ng gabay sa ibaba. Mula roon, maaari ninyong buksan ang page o magtanong sa support agent.",
         "Need help po using the Alphastar app? Choose a guide below. You can open the page or ask our support agent.",
       ),
@@ -8327,13 +8185,13 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "To book an appointment for home service:\n1. Complete your contact details and home address in Profile > Profile details.\n2. Open Book Appointment and complete any requirements shown.\n3. Choose one service and an available date and time.\n4. Use Notes for extra directions or questions, not as a replacement for your saved address.\n5. Review and submit your request.\n\nThe clinic must confirm availability and coverage. In-person or walk-in visits are not booked through this app.",
-        "Para mag-book ng home-service appointment:\n1. Kumpletuhin ang contact details at address sa Profile > Profile details.\n2. Buksan ang Book Appointment at kumpletuhin ang requirements na ipinapakita.\n3. Pumili ng isang serbisyo at available na petsa at oras.\n4. Gamitin ang Notes para sa dagdag na direksyon o tanong, hindi kapalit ng naka-save na address.\n5. Suriin at i-submit ang request.\n\nKailangang kumpirmahin ng clinic ang availability at coverage. Hindi sa app bina-book ang in-person o walk-in visit.",
+        "Contact Staff Support for help with clinic services, medical forms, or your account.",
+        "Buksan ang Schedule para makita ang mga dati nang appointment record. Makipag-ugnayan sa clinic staff kung kailangan ng tulong sa saved record o serbisyo ng clinic.",
       ),
       [
-        { id: "book", kind: "quick", label: "Go to Book Appointment" },
-        { id: "staff", kind: "staff", label: "Ask Staff Support" },
-        { id: "app", kind: "quick", label: "Back to About the App" },
+        { id: "open-schedule", kind: "quick", label: "View Appointment Records" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
     );
   }
@@ -8355,30 +8213,14 @@ function Chat({
     );
   }
 
-  function showQueueGuide(language = assistantLanguage) {
-    queueAssistantMessage(
-      replyForLanguage(
-        language,
-        "How to use the Queue:\n1. Open Queue after clinic staff adds you. You will see your queue number, status, and, when available, how many patients are ahead of you for your service.\n2. If the queue is long, scroll to see other active tickets in Now serving, Next, and Also waiting. Patient names are shortened for privacy.\n3. Follow the staff's call when it is your turn.\n\nIf you do not see your number after check-in, ask clinic staff for help.",
-        "Paano gamitin ang Queue:\n1. Buksan ang Queue kapag naidagdag na kayo ng clinic staff. Makikita ang inyong queue number, status, at, kung available, kung ilan ang nauuna sa inyong serbisyo.\n2. Kung mahaba ang pila, mag-scroll para makita ang iba pang aktibong ticket sa Now serving, Next, at Also waiting. Pinaikli ang mga pangalan para sa privacy.\n3. Sundin ang tawag ng staff kapag turn na ninyo.\n\nKung wala pa ring number pagkatapos ng check-in, magtanong sa staff.",
-        "How to use the Queue po:\n1. Open Queue kapag in-add na kayo ng clinic staff. Makikita ang queue number, status, at, kung available, ilang patient ang nauuna sa inyong service.\n2. Kung mahaba ang queue, scroll para makita ang ibang active tickets sa Now serving, Next, at Also waiting. Shortened ang names for privacy.\n3. Follow the staff's call kapag turn na ninyo.\n\nIf wala pang number after check-in, please ask clinic staff.",
-      ),
-      [
-        { id: "open-queue", kind: "quick", label: "Go to Queue" },
-        { id: "staff", kind: "staff", label: "Ask Staff Support" },
-        { id: "app", kind: "quick", label: "Back to About the App" },
-      ],
-    );
-  }
-
   // Kasiglahan hours/address: https://alphastarlabclinic.com/ (checked 2026-10-04).
   function showHoursAndLocation(language = assistantLanguage) {
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM and 1–3 PM. Holiday hours and service schedules may differ; please confirm with staff before visiting.",
-        "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nLinggo: 7:00 AM–12:00 NN at 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM at 1–3 PM. Maaaring mag-iba sa holiday at depende sa serbisyo; pakikumpirma muna sa staff bago pumunta.",
-        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break po: 12:00 NN–1:00 PM. Home-service slots: 7–9 AM, 9–11 AM at 1–3 PM. Holiday hours and service schedules may differ; please confirm with staff bago pumunta.",
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–5:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nHoliday hours may differ; please confirm with clinic staff before visiting.",
+        "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–5:00 PM\nLinggo: 7:00 AM–5:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nMaaaring mag-iba ang oras kapag holiday; kumpirmahin sa clinic staff bago pumunta.",
+        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Holiday hours may differ; please confirm with clinic staff before visiting.",
       ),
       [
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
@@ -8408,11 +8250,11 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Alphastar Mobile accepts home-service appointment requests. Save your complete address in Profile > Profile details before booking. Clinic staff must confirm service availability, area coverage, the date, and any fees. A request is not a confirmed booking. Not every clinic service is available at home; in-person and walk-in visits are not booked through this app.",
-        "Tumatanggap ang Alphastar Mobile ng home-service appointment requests. I-save ang kumpletong address sa Profile > Profile details bago mag-book. Staff ang magkukumpirma ng availability, sakop na lugar, petsa, at bayad. Hindi pa kumpirmadong booking ang request. Hindi lahat ng serbisyo ay puwede sa bahay; hindi sa app bina-book ang in-person at walk-in visit.",
+        "Contact Staff Support for help with clinic services, medical forms, or your account.",
+        "Makikita pa rin sa Schedule ang mga dati nang naka-save na appointment record. Makipag-ugnayan sa clinic staff para sa tulong sa record o kasalukuyang serbisyo ng clinic.",
       ),
       [
-        { id: "staff", kind: "staff", label: "Ask About Home Service" },
+        { id: "staff", kind: "staff", label: "Talk to Staff Support" },
         { id: "about", kind: "quick", label: "Back to About Alphastar" },
       ],
     );
@@ -8463,8 +8305,8 @@ function Chat({
 
   function showTermsOverview(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      "The Terms and Conditions explain responsible use of Alphastar, account security, home-service requests, SMAPE forms and the limits of automated chat. Sending a booking request is not clinic confirmation, and chat cannot provide a diagnosis or reset your security codes. Tap below to read the full terms; Back returns to this conversation.",
-      "Ipinaliliwanag ng Terms and Conditions ang tamang paggamit ng Alphastar, account security, home-service requests, SMAPE forms at limitasyon ng chatbot. Hindi pa clinic confirmation ang booking request. Hindi nagbibigay ng diagnosis o nagre-reset ng security codes ang chat. Pindutin sa ibaba para basahin; Back para bumalik sa usapan."), [
+      "The Terms and Conditions explain responsible use of Alphastar, account security, medical forms and the limits of automated chat. The assistant cannot provide a diagnosis or reset security codes. Tap below to read the full terms; Back returns to this conversation.",
+      "Ipinaliliwanag ng Terms and Conditions ang tamang paggamit ng Alphastar, account security, medical forms at limitasyon ng chatbot. Hindi nagbibigay ng diagnosis o nagre-reset ng security codes ang chat. Pindutin sa ibaba para basahin; Back para bumalik sa usapan."), [
       { id: "open-terms-and-conditions", kind: "quick", label: "View Terms and Conditions" },
       { id: "open-privacy-policy", kind: "quick", label: "View Privacy Policy" },
       { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
@@ -8497,9 +8339,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "I can answer questions about Alphastar, clinic hours and location, offered services, home-service requests, parking, appointment booking or status, the Queue, and the SMAPE medical record. Tell me which one you need. For a diagnosis, treatment, exact price, or test-preparation advice, please contact clinic staff; I cannot provide medical advice.",
-        "Makakatulong ako sa mga tanong tungkol sa Alphastar, oras at lokasyon ng clinic, mga serbisyo, home-service request, parking, pag-book o status ng appointment, Queue, at SMAPE medical record. Sabihin kung alin ang kailangan ninyo. Para sa diagnosis, gamutan, eksaktong presyo, o paghahanda sa test, makipag-ugnayan sa clinic staff; hindi ako nagbibigay ng medical advice.",
-        "Makakasagot po ako tungkol sa Alphastar, clinic hours at location, services, home-service requests, parking, appointment booking/status, Queue, at SMAPE medical record. Sabihin lang kung alin. For diagnosis, treatment, exact price, or test preparation, please ask clinic staff; hindi po ako nagbibigay ng medical advice.",
+        "I can answer questions about Alphastar, clinic hours and location, offered services, medical forms, parking, and SMAPE or MAPE records. For a diagnosis, treatment, exact price, or test-preparation advice, please contact clinic staff; I cannot provide medical advice.",
+        "Makakatulong ako sa mga tanong tungkol sa Alphastar, oras at lokasyon ng clinic, mga serbisyo, dati nang appointment record, parking, at SMAPE o MAPE records. Para sa diagnosis, gamutan, eksaktong presyo, o paghahanda sa test, makipag-ugnayan sa clinic staff; hindi ako nagbibigay ng medical advice.",
+        "Makakasagot po ako tungkol sa Alphastar, clinic hours at location, services, medical forms, parking, at SMAPE o MAPE records. For diagnosis, treatment, exact price, or test preparation, please ask clinic staff; hindi po ako nagbibigay ng medical advice.",
       ),
       assistantQuickActions,
     );
@@ -8508,36 +8350,36 @@ function Chat({
   function showClinicHelp(topic: ClinicAssistantTopic, language = assistantLanguage) {
     const answers: Partial<Record<ClinicAssistantTopic, [string, string]>> = {
       identity: [
-        "I'm AlphaStar's automated clinic assistant, not a staff member or a doctor. I use built-in clinic and app guides, not a generative AI service. I can explain services, guide booking and app steps, and show the appointment or queue information available in your signed-in account. I cannot diagnose, reveal passwords, or confirm a booking for the clinic.",
-        "Ako ang automated clinic assistant ng AlphaStar, hindi staff o doktor. Gumagamit ako ng built-in clinic at app guides, hindi generative AI service. Makakatulong ako sa serbisyo, pag-book, paggamit ng app, at appointment o queue information sa inyong account. Hindi ako nagbibigay ng diagnosis, password, o kumpirmasyon ng clinic.",
+        "I'm AlphaStar's automated clinic assistant, not a staff member or a doctor. I use built-in clinic and app guides, not a generative AI service. I can explain services, app steps, and saved medical forms available in your signed-in account. I cannot diagnose, reveal passwords, or change clinic records.",
+        "Ako ang automated clinic assistant ng AlphaStar, hindi staff o doktor. Gumagamit ako ng built-in clinic at app guides, hindi generative AI service. Makakatulong ako sa serbisyo, paggamit ng app, at medical forms sa inyong account. Hindi ako nagbibigay ng diagnosis o password.",
       ],
       "account-help": [
         "For email login, use the email registered to your patient account. If you forgot your password, use Forgot password on the login screen and follow its verification steps.\n\nIf an OTP email is missing, check the email spelling and Spam/Junk folder, then use Resend when the timer allows. Google sign-in uses your selected Google account. Never send your password or OTP in this chat. If it still fails, contact Staff Support; I cannot retrieve or send verification codes.",
         "Para sa email login, gamitin ang email ng inyong patient account. Kung nakalimutan ang password, pindutin ang Forgot password sa login screen at sundin ang verification steps.\n\nKung walang OTP email, tingnan ang spelling ng email at Spam/Junk folder. Gamitin ang Resend kapag puwede na sa timer. Ang Google sign-in ay gumagamit ng napiling Google account. Huwag ipadala sa chat ang password o OTP. Kung hindi pa rin gumana, humingi ng tulong sa Staff Support; hindi ako nakakakuha o nagpapadala ng code.",
       ],
       "profile-help": [
-        "Open Profile > Profile details. Enter your house/unit number, street, village or subdivision, province, city/municipality, barangay, and 4-digit ZIP. All address fields are required. Select the province before the city. Check the ZIP for your actual postal area; house numbers alone do not determine it. Tap Save profile details after changing a field. The button stays disabled if nothing changed. Your saved address is used for home-service requests.",
-        "Buksan ang Profile > Profile details. Ilagay ang house/unit number, street, village o subdivision, province, city/municipality, barangay, at 4-digit ZIP. Required ang lahat ng address fields. Piliin muna ang province bago ang city. Tiyakin ang ZIP para sa inyong postal area; hindi ito base sa house number lamang. Pindutin ang Save profile details kapag may binago. Disabled ang button kung walang pagbabago. Ginagamit ang address sa home-service requests.",
+        "Open Profile > Profile details. Enter your house/unit number, street, village or subdivision, province, city/municipality, barangay, and 4-digit ZIP. All address fields are required. Select the province before the city. Check the ZIP for your actual postal area; house numbers alone do not determine it. Tap Save profile details after changing a field. The button stays disabled if nothing changed.",
+        "Buksan ang Profile > Profile details. Ilagay ang house/unit number, street, village o subdivision, province, city/municipality, barangay, at 4-digit ZIP. Required ang lahat ng address fields. Piliin muna ang province bago ang city. Tiyakin ang ZIP para sa inyong postal area; hindi ito base sa house number lamang. Pindutin ang Save profile details kapag may binago. Disabled ang button kung walang pagbabago.",
       ],
       reschedule: [
-        "Open your Appointment Schedule and select the appointment you want to change. If Reschedule is available, open it, choose an available new date and time, then review and submit. Follow the status shown afterward; the clinic may need to confirm the request. I have not changed your appointment. If the option is missing, ask clinic staff.",
-        "Buksan ang Appointment Schedule at piliin ang appointment na babaguhin. Kung available ang Reschedule, pumili ng bagong available na petsa at oras, suriin, at i-submit. Tingnan ang status pagkatapos; maaaring kailangan pa ng kumpirmasyon ng clinic. Wala akong binago sa appointment ninyo. Kung walang option, magtanong sa staff.",
+        "Appointment changes are not available through this app. Your saved appointment record remains viewable under Schedule. Contact Staff Support if you need help with the existing record.",
+        "Hindi available sa app ang pagbabago ng appointment. Makikita pa rin ang naka-save na record sa Schedule. Makipag-ugnayan sa Staff Support kung kailangan ng tulong.",
       ],
       cancel: [
-        "To cancel, open your Appointment Schedule, select the appointment, and use Cancel if available. Read and confirm the cancellation in that form. This chat has not cancelled anything. Cancelled or completed appointments can be found in schedule history. If you only want a new date, use Reschedule instead.",
-        "Para magkansela, buksan ang Appointment Schedule, piliin ang appointment, at gamitin ang Cancel kung available. Basahin at kumpirmahin ang cancellation sa form. Walang kinansela ang chat na ito. Makikita ang cancelled o completed appointments sa schedule history. Kung petsa lang ang babaguhin, gamitin ang Reschedule.",
+        "Appointment changes are not available through this app. Your saved appointment record remains viewable under Schedule. Contact Staff Support for help with the record.",
+        "Hindi available sa app ang pagbabago ng appointment. Makikita pa rin ang naka-save na record sa Schedule. Makipag-ugnayan sa Staff Support para sa tulong.",
       ],
       prices: [
-        "I do not have a verified final price quote. Check any price shown for the selected service in Book Appointment, then confirm the total with clinic staff, including home-service fees and area coverage. Tell staff which service you need. I will not invent a price, discount, or payment requirement.",
-        "Wala akong verified na final price quote. Tingnan ang presyong ipinapakita para sa napiling serbisyo sa Book Appointment at kumpirmahin sa staff ang kabuuang bayad, home-service fees, at sakop na lugar. Sabihin kung anong serbisyo ang kailangan. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
+        "I do not have a verified price quote. Contact clinic staff to confirm the current price and any service requirements. I will not invent a price, discount, or payment requirement.",
+        "Wala akong verified na price quote. Makipag-ugnayan sa clinic staff para kumpirmahin ang kasalukuyang presyo at requirements. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
       ],
       results: [
         "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Medical History.",
         "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Medical History.",
       ],
       preparation: [
-        "Preparation depends on the exact service or test. Ask clinic staff for the instructions before your appointment. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions. Follow the instructions from your clinician; I can help you find booking and support options.",
-        "Depende sa eksaktong serbisyo o test ang paghahanda. Hingin muna sa clinic staff ang instructions bago ang appointment. Hindi ako pipili ng oras ng fasting, magpapahinto ng gamot, o magbibigay ng vaccine o treatment instructions. Sundin ang clinician; makakatulong ako sa booking at support options.",
+        "Preparation depends on the exact service or test. Ask clinic staff for instructions. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions.",
+        "Depende sa eksaktong serbisyo o test ang paghahanda. Hingin sa clinic staff ang instructions. Hindi ako pipili ng oras ng fasting, magpapahinto ng gamot, o magbibigay ng vaccine o treatment instructions.",
       ],
     };
     const answer = answers[topic];
@@ -8564,8 +8406,8 @@ function Chat({
   function handleUnknown(language: AssistantLanguage) {
     queueAssistantMessage(
       replyForLanguage(language,
-        "I don't have a reliable answer for that yet. I can help with AlphaStar services, clinic hours, booking, your schedule, records, or login and address steps. Try a specific question such as 'How do I book?' or choose a topic. You can also ask clinic staff.",
-        "Wala pa akong maaasahang sagot diyan. Makakatulong ako sa AlphaStar services, oras, booking, schedule, records, login, at address. Subukang magtanong nang mas tiyak, gaya ng 'Paano mag-book?', o pumili ng topic. Maaari ring magtanong sa clinic staff."),
+        "I don't have a reliable answer for that yet. I can help with AlphaStar services, clinic hours, medical forms, medical records, or login and profile steps. Choose a topic or contact clinic staff.",
+        "Wala pa akong maaasahang sagot diyan. Makakatulong ako sa AlphaStar services, oras ng clinic, saved medical forms, medical records, login, at profile. Subukang magtanong nang mas tiyak o pumili ng topic. Maaari ring magtanong sa clinic staff."),
       [
         { id: "connect-human", kind: "quick", label: "Chat with staff" },
         { id: "main-menu", kind: "quick", label: "Show Clinic Topics" },
@@ -8595,7 +8437,7 @@ function Chat({
       queueAssistantMessage(
         replyForLanguage(
           language,
-          "I cannot provide diagnoses, prescriptions, or medical conclusions. I can help with appointments or connect you with Alphastar staff.",
+          "I cannot provide diagnoses, prescriptions, or medical conclusions. I can help with clinic information or connect you with Alphastar staff.",
           "Hindi po ako nagbibigay ng diagnosis, prescription, o medical conclusion. Pwede kitang tulungan mag-book o i-connect sa Alphastar staff.",
           "I cannot provide diagnosis or prescription po. I can help with appointment booking or connect you with Alphastar staff.",
         ),
@@ -8647,10 +8489,6 @@ function Chat({
       showMedicalRecordsGuide(language);
       return;
     }
-    if (topic === "queue-guide") {
-      showQueueGuide(language);
-      return;
-    }
     if (topic === "home-service") {
       showHomeService(language);
       return;
@@ -8671,13 +8509,8 @@ function Chat({
       showAboutOurApp(language);
       return;
     }
-    if (topic === "queue-status") {
-      showQueueStatus();
-      return;
-    }
     if (topic === "status-update") {
-      if (lastStatusTopicRef.current === "queue") showQueueStatus();
-      else showAppointmentStatus(language);
+      showAppointmentStatus(language);
       return;
     }
     if (topic === "appointment-status") {
@@ -8939,6 +8772,15 @@ function Chat({
   function dispatchAssistantAction(action: AssistantAction) {
     if (isSubmittingBooking) return;
 
+    // Old saved assistant replies may still carry booking buttons. Treat them
+    // as disabled so an upgraded client cannot restart the removed flow.
+    if (["book", "how-to-book", "prepare-schedule", "confirm-booking", "edit-booking", "home-service", "schedule-message", "about-home-service"].includes(action.id)
+      || ["service", "time", "confirm", "edit"].includes(action.kind)) {
+      appendPatientMessage(assistantActionLabel(action.label, assistantLanguage));
+      showBookingGuide(assistantLanguage);
+      return;
+    }
+
     if (action.kind === "copy") {
       void Clipboard.setStringAsync(action.value).then(() => Alert.alert("Message copied", "Not sent. Paste and send it in your chosen support channel."))
         .catch(() => Alert.alert("Unable to copy", "Select the prepared message to copy it manually."));
@@ -8968,8 +8810,10 @@ function Chat({
       onOpenAppPage("records");
       return;
     }
-    if (action.id === "open-queue") {
-      onOpenAppPage("queue");
+    if (action.id === "open-queue" || action.id === "about-queue" || action.id === "queue-status") {
+      queueAssistantMessage(replyForLanguage(assistantLanguage,
+        "I can help with clinic services, app features, and medical forms. Choose a topic below or contact Staff Support.",
+        "Makakatulong ako tungkol sa serbisyo ng clinic, app, at dati nang appointment record. Pumili sa ibaba o makipag-ugnayan sa Staff Support."), assistantQuickActions);
       return;
     }
     if (action.id === "open-schedule") { onOpenAppPage("schedule"); return; }
@@ -8985,8 +8829,6 @@ function Chat({
         bookingStep,
         composerText,
         latestAppointment: latestAppointmentRef.current,
-        lastQueueSummary: lastQueueSummaryRef.current,
-        lastStatusTopic: lastStatusTopicRef.current,
         ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
         // Replies waiting on the typing animation must not be lost on unmount.
         messages: [...messages, ...pendingAssistantMessagesRef.current],
@@ -9003,7 +8845,7 @@ function Chat({
     const actionTopics: Partial<Record<string, ClinicAssistantTopic>> = {
       about: "about", app: "app", "how-to-book": "booking-guide", "about-records": "records-guide",
       "terms-and-conditions": "terms", "security-help": "security", "pin-help": "pin-help", "authenticator-help": "authenticator-help", "authenticator-recovery": "authenticator-recovery",
-      "about-queue": "queue-guide", "queue-status": "queue-status", hours: "hours", services: "services",
+      hours: "hours", services: "services",
       "account-help": "account-help", "profile-help": "profile-help", requirements: "requirements",
       parking: "parking", "home-service": "home-service", license: "license", "privacy-policy": "privacy",
       status: "appointment-status",
@@ -9024,8 +8866,6 @@ function Chat({
         bookingStep,
         composerText,
         latestAppointment: latestAppointmentRef.current,
-        lastQueueSummary: lastQueueSummaryRef.current,
-        lastStatusTopic: lastStatusTopicRef.current,
         ...(lastClinicTopicRef.current !== "unknown" ? { lastClinicTopic: lastClinicTopicRef.current } : {}),
         messages: [...messages, patientMessage, ...pendingAssistantMessagesRef.current],
         pendingHandoffSummary,
@@ -9049,10 +8889,6 @@ function Chat({
     }
     if (action.id === "about-records") {
       showMedicalRecordsGuide(language);
-      return;
-    }
-    if (action.id === "about-queue") {
-      showQueueGuide(language);
       return;
     }
     if (action.id === "main-menu") {
@@ -9094,10 +8930,6 @@ function Chat({
       showSecurityHelp(action.id === "security-help" ? "security" : action.id, language); return;
     }
 
-    if (action.id === "queue-status") {
-      showQueueStatus();
-      return;
-    }
 
     if (action.id === "connect-human") {
       queueAssistantMessage(
@@ -9786,6 +9618,10 @@ function labelStatus(value?: string) {
   return String(value || "pending")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function isCurrentPatientNotification(notification: NotificationItem) {
+  return !/\b(home[-_ ]?service|appointments?|booking|reschedule|queue|queuing|queueing)\b/i.test(`${notification.type || ""} ${notification.title || ""}`.replaceAll("_", " "));
 }
 
 function isNotificationRead(notification: NotificationItem) {

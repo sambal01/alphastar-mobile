@@ -4,6 +4,7 @@ import type { Session } from "../lib/api";
 import { endStaffConversation, mergeStaffMessages, openStaffConversation, readStaffConversation, requestStaffConnection, sendStaffMessage, sendStaffTyping, staffMessageId, type StaffChatMessage, type StaffConversation } from "../lib/staffChat";
 import { assistantRelativeTime } from "../lib/chatPresentation";
 import ChatTypingIndicator from "./ChatTypingIndicator";
+import { isClinicOpen, STAFF_SUPPORT_HOURS } from "../lib/clinicHours";
 
 const firstName = (value?: string) => ["Alphastar Staff", "Support assistant"].includes(value || "") ? value! : (value?.trim() || "Patient").split(/\s+/u)[0];
 const initials = (value?: string) => (value?.trim() || "?").split(/\s+/u).map((part, index, all) => index === 0 || index === all.length - 1 ? Array.from(part)[0] : "").join("").toLocaleUpperCase().slice(0, 4);
@@ -40,7 +41,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
     void sendStaffTyping(session, row.id, { cycle: row.cycle, isTyping, clientId: marker.clientId, sequence: ++marker.sequence }).catch(() => {});
   }
   function stopTyping() { reportTyping(false); }
-  function refreshTyping() { reportTyping(Boolean(AppState.currentState === "active" && !busy.current && !feedbackOpen.current && draft.current.trim())); }
+  function refreshTyping() { reportTyping(Boolean(isClinicOpen() && current.current?.supportHours?.open !== false && AppState.currentState === "active" && !busy.current && !feedbackOpen.current && draft.current.trim())); }
   function scrollToLatest(animated = true) { nearBottom.current = true; scroll.current?.scrollToEnd({ animated }); }
   function keepLatestVisible() { if (followComposer.current || nearBottom.current) scrollToLatest(false); }
   function focusComposer() { followComposer.current = true; scrollToLatest(); }
@@ -105,6 +106,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
   }, [session.uid, session.idToken, retry]);
   async function send() {
     const row = current.current, value = text.trim(), epoch = generation.current;
+    if (!isClinicOpen() || row?.supportHours?.open === false) { setError(STAFF_SUPPORT_HOURS); return; }
     if (!row || !["waiting", "connected"].includes(row.status) || !value || busy.current) return;
     const attempt = pending.current?.text === value && pending.current.cycle === row.cycle ? pending.current : { text: value, id: staffMessageId(), cycle: row.cycle };
     pending.current = attempt; busy.current = true; setSending(true); setError("");
@@ -118,6 +120,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
   }
   async function action(kind: "request" | "end", vote?: "up" | "down") {
     const row = current.current, epoch = generation.current;
+    if (kind === "request" && (!isClinicOpen() || row?.supportHours?.open === false)) { setError(STAFF_SUPPORT_HOURS); return; }
     if (!row || busy.current) return;
     if (kind === "end") Keyboard.dismiss();
     if (vote) setRating(vote);
@@ -140,14 +143,16 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
     catch { if (generation.current === epoch) setError("Unable to load earlier messages."); }
     finally { if (generation.current === epoch) busy.current = false; }
   }
+  const supportOpen = isClinicOpen(clock) && conversation?.supportHours?.open !== false;
   const canSend = conversation && ["waiting", "connected"].includes(conversation.status);
-  const staffTyping = canSend && (conversation?.typing?.staff?.expiresAt || 0) > clock;
+  const staffTyping = supportOpen && canSend && (conversation?.typing?.staff?.expiresAt || 0) > clock;
   const profile = (kind: string, letters?: string) => <View accessible={false} style={s.avatar}>{kind === "clinic" ? <Image accessible={false} source={require("../../assets/alphastarlogo.png")} resizeMode="contain" style={s.logo} /> : <Text style={s.initials}>{letters || "?"}</Text>}</View>;
   const primary = (label: string, onPress: () => void, disabled = sending, stretch = false) => <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[s.send, stretch && s.feedbackAction, disabled && s.disabled]}><Text style={[s.sendText, stretch && s.feedbackActionText]}>{label}</Text></Pressable>;
   return <View style={[s.panel, { height }]}>
     <View style={s.header}><Text style={s.headerTitle}>CHAT WITH US</Text><Pressable accessibilityRole="button" accessibilityLabel="Close staff chat" disabled={sending && !feedback && !leavePrompt} onPress={requestBack} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View>
     {!loading && <View style={s.toolbar} testID="staff-chat-toolbar"><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" disabled={sending && !feedback && !leavePrompt} onPress={requestBack} style={s.toolbarButton}><Text style={s.toolbarText}>Back</Text></Pressable>{canSend && !feedback && !leavePrompt ? <Pressable accessibilityRole="button" disabled={sending} onPress={openFeedback} style={s.toolbarButton}><Text style={s.toolbarText}>End conversation</Text></Pressable> : null}</View>}
     {loading ? <View style={s.loading}><ActivityIndicator accessibilityLabel="Loading conversation" color="#0f766e" /></View> : <>
+      {!supportOpen && <Text accessibilityRole="text" style={s.ended}>{STAFF_SUPPORT_HOURS}</Text>}
       <ScrollView ref={scroll} testID="staff-chat-history" style={s.history} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onLayout={keepLatestVisible} onScrollBeginDrag={() => { followComposer.current = false; nearBottom.current = false; }} onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100; }} scrollEventThrottle={100} onContentSizeChange={() => { if (followComposer.current || nearBottom.current) scrollToLatest(); }}>
         {before && !feedback ? <Pressable accessibilityRole="button" onPress={() => void earlier()} style={s.earlier}><Text style={s.link}>Earlier messages</Text></Pressable> : null}
         {!feedback && messages.map(row => <View key={row.id} style={[s.messageRow, row.sender === "visitor" && s.ownRow]}>
@@ -172,9 +177,9 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
       </ScrollView>
       {leavePrompt ? <View style={s.actions} accessibilityViewIsModal><Text accessibilityRole="header" style={s.sender}>Continue this conversation?</Text><View style={s.feedbackActions}><Pressable accessibilityRole="button" disabled={sending} onPress={continueConversation} style={[s.feedbackAction, s.keepChatting]}><Text style={s.keepChattingText}>Continue conversation</Text></Pressable>{primary("End conversation", openFeedback, sending, true)}</View></View>
         : feedback ? null
-        : conversation?.status === "welcome" ? <View style={s.actions}>{primary("Yes, connect me to support", () => void action("request"))}</View>
-        : conversation?.status === "ended" ? <View style={s.actions}><Text style={s.ended}>Conversation ended</Text>{primary("Continue conversation", () => void action("request"))}</View>
-        : canSend ? <View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message..." placeholderTextColor="#7f9c98" underlineColorAndroid="transparent" value={text} onChangeText={changeText} onFocus={focusComposer} onBlur={() => { followComposer.current = false; }} onContentSizeChange={keepLatestVisible} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View> : null}
+        : conversation?.status === "welcome" ? <View style={s.actions}>{primary("Yes, connect me to support", () => void action("request"), sending || !supportOpen)}</View>
+        : conversation?.status === "ended" ? <View style={s.actions}><Text style={s.ended}>Conversation ended</Text>{primary("Continue conversation", () => void action("request"), sending || !supportOpen)}</View>
+        : canSend && supportOpen ? <View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message..." placeholderTextColor="#7f9c98" underlineColorAndroid="transparent" value={text} onChangeText={changeText} onFocus={focusComposer} onBlur={() => { followComposer.current = false; }} onContentSizeChange={keepLatestVisible} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View> : null}
     </>}
     {error ? <View style={s.errorRow}><Text accessibilityRole="alert" style={s.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable></View> : null}
   </View>;

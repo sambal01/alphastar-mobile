@@ -34,11 +34,11 @@ const TAGALOG_LABELS: Record<string, string> = {
   "About Home Services": "Tungkol sa Home Service", "About Medical Records": "Tungkol sa Medical Records",
   "Back to Main Menu": "Balik sa Menu", "Clinic Schedule": "Oras ng Clinic", "All Services Offered": "Mga Serbisyo",
   "Vehicle Parking": "Paradahan", "Home Service": "Home Service", "Is Alphastar Licensed?": "Lisensyado ba ang Alphastar?",
-  "Book an Appointment": "Mag-request ng Home Service", "Visit Clinic Website": "Buksan ang Website ng Clinic",
-  "Back to About Alphastar": "Balik sa Tungkol sa Alphastar", "Go to Book Appointment": "Buksan ang Book Appointment",
+  "Book an Appointment": "Tingnan ang Appointment Records", "Visit Clinic Website": "Buksan ang Website ng Clinic",
+  "Back to About Alphastar": "Balik sa Tungkol sa Alphastar", "Go to Book Appointment": "Tingnan ang Appointment Records",
   "Ask Staff Support": "Magtanong sa Support", "Back to About the App": "Balik sa Tungkol sa App",
   "Go to Medical Records": "Buksan ang Medical Records", "Edit your latest form": "I-edit ang pinakabagong form",
-  "Go to Queue": "Buksan ang Queue", "My Queue": "Queue Ko", "Ask About Parking": "Magtanong sa Paradahan",
+  "Ask About Parking": "Magtanong sa Paradahan",
   "Ask About Home Service": "Magtanong sa Home Service", "View Published License": "Tingnan ang Lisensya",
   "Ask About Licensing": "Magtanong sa Lisensya", "View Privacy Policy": "Basahin ang Privacy Policy",
   "Connect to Staff Support": "Kumonekta sa Support", "Continue with AlphaStar Assistant": "Ituloy ang Chat sa Bot",
@@ -48,7 +48,9 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Explain More Simply": "Ipaliwanag nang Mas Simple", "Choose Another Topic": "Pumili ng Ibang Paksa",
 };
 export function assistantActionLabel(label: string, language: ChatLanguage) {
-  const currentLabel = label === "Continue with AlphaStar Assistant" ? "Back to Main Menu" : label.replace(/Agent Support/g, "Staff Support");
+  const currentLabel = ["Continue with AlphaStar Assistant"].includes(label) ? "Back to Main Menu"
+    : ["Book an Appointment", "Go to Book Appointment", "Confirm appointment request", "Edit details"].includes(label) ? "View Appointment Records"
+    : label.replace(/Agent Support/g, "Staff Support");
   return language === "english" ? currentLabel : TAGALOG_LABELS[currentLabel] || currentLabel;
 }
 
@@ -77,8 +79,6 @@ const TAGALOG_LITERALS: Record<string, string> = {
   "Please confirm the request or choose Edit details.": "Kumpirmahin ang request o piliin ang Baguhin ang Detalye.",
   "Your appointment request has been submitted successfully. Please wait for confirmation from Alphastar Laboratory.": "Na-submit na ang request mo. Hintayin ang kumpirmasyon ng Alphastar Laboratory.",
   "You do not have an active appointment request yet.": "Wala ka pang aktibong appointment request.",
-  "No active queue entry is currently available in your account. Your queue number will appear after clinic check-in.": "Wala pang aktibong queue entry sa account mo. Lalabas ang number kapag na-check in ka ng clinic.",
-  "The clinic has not provided an estimated wait.": "Wala pang ibinigay na tantiyang oras ng paghihintay ang clinic.",
   "The clinic website could not be opened. Please try again or contact clinic staff.": "Hindi mabuksan ang website ng clinic. Subukan ulit o magtanong sa staff.",
   "Opening AlphaStar Staff Support. Please type and send your concern there. This opens a separate staff chat; it does not guarantee that a staff member is available or that a message has already been sent.": "Binubuksan ang Staff Support. I-type at ipadala doon ang concern mo. Hiwalay itong chat sa staff; hindi nito kinukumpirma na available ang staff o naipadala na ang message.",
 };
@@ -90,10 +90,10 @@ function literalText(text: string, language: ChatLanguage) {
   if (TAGALOG_LITERALS[text]) return TAGALOG_LITERALS[text];
   const prefixes: Record<string, string> = {
     "Please review your appointment request:": "Tingnan muna ang appointment request mo:",
-    "Appointment update:": "Update sa appointment:", "Queue update:": "Update sa queue:",
+    "Appointment update:": "Update sa appointment:",
     "Full name:": "Buong pangalan:", "Contact number:": "Contact number:", "Email address:": "Email address:",
     "Service:": "Serbisyo:", "Date:": "Petsa:", "Time:": "Oras:", "Appointment:": "Appointment:",
-    "Schedule:": "Schedule:", "Status:": "Status:", "Note:": "Note:", "Your queue:": "Queue mo:",
+    "Schedule:": "Schedule:", "Status:": "Status:", "Note:": "Note:",
   };
   return text.split("\n").map(line => {
     if (TAGALOG_LITERALS[line]) return TAGALOG_LITERALS[line];
@@ -145,5 +145,5 @@ export function assistantRequestedLanguage(input: string): ChatLanguage | undefi
 }
 
 export function assistantNavigates(actionId: string) {
-  return ["book", "open-records", "open-queue", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
+  return ["book", "open-records", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
 }

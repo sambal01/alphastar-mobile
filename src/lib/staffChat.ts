@@ -3,7 +3,7 @@ import { refreshFirebaseSession, type Session } from "./api";
 import { bookingRequest } from "./booking";
 
 export type StaffChatMessage = { id: string; sender: "visitor" | "staff" | "system"; name: string; avatar?: "clinic" | "initials"; initials?: string; staffRole?: "staff" | "admin"; text: string; time: string; cycle?: number };
-export type StaffConversation = { id: string; provider: "alphastar"; status: "welcome" | "waiting" | "connected" | "ended"; cycle: number; visitorName: string; visitorInitials?: string; connectedName?: string; connectedAvatar?: "clinic" | "initials"; connectedInitials?: string; typing?: { visitor?: { expiresAt: number }; staff?: { expiresAt: number } }; updatedAt: string; messages: StaffChatMessage[]; before: string };
+export type StaffConversation = { id: string; provider: "alphastar"; status: "welcome" | "waiting" | "connected" | "ended"; cycle: number; visitorName: string; visitorInitials?: string; connectedName?: string; connectedAvatar?: "clinic" | "initials"; connectedInitials?: string; typing?: { visitor?: { expiresAt: number }; staff?: { expiresAt: number } }; updatedAt: string; messages: StaffChatMessage[]; before: string; supportHours?: { open: boolean; timeZone: string; opensAt: string; closesAt: string; message: string } };
 async function request<T>(session: Session, path: string, body?: unknown): Promise<T> {
   try { return await bookingRequest<T>(session, path, body); }
   catch (cause) {
