@@ -74,7 +74,6 @@ for (const text of [
   'Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.',
 ]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
 for (const text of ['Staff Support is available daily from 7:00 AM to 5:00 PM.', 'Clinic updates']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinic/support hours missing: ' + text);
-assert.ok(!bundle.includes(Buffer.from('Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).')), 'Old staff-chat time-zone caption is packaged');
 for (const text of ['Medical Records History', 'Medical Forms History', '/patient/clinical-records', 'Findings / results', 'No released medical records yet']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinical history update missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Enter available measurements. Leave a field blank if it has not been measured yet.')), 'Removed patient vital-sign entry is still packaged');
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
@@ -87,6 +86,10 @@ for (const text of ['Alphastar Support (System Message)', 'Alphastar Help Bot', 
 for (const text of ['Staff Support', 'Talk to Staff Support', 'Feedback is optional.', 'Comment (optional)']) assert.ok(bundle.includes(Buffer.from(text)), 'Optional staff-feedback update missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Show this reference to the staff to proceed and for payment.')), 'Old proceed/payment instruction is still packaged');
 const map = JSON.parse(fs.readFileSync(path.join(root, 'android/app/build/generated/sourcemaps/react/release/index.android.bundle.map'), 'utf8'));
+// Legal notices may explain the clinic's time zone; the visible chat caption must not.
+const hoursSourceIndex = map.sources.findIndex(name => name.replace(/\\/g, '/').endsWith('/src/lib/clinicHours.ts'));
+assert.ok(hoursSourceIndex >= 0, 'Packaged clinic-hours source missing');
+assert.ok(!map.sourcesContent[hoursSourceIndex].includes('Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).'), 'Old staff-chat time-zone caption is packaged');
 const includedSources = [], unusedSources = [];
 for (const relative of Object.keys(snapshot.files).filter(name => name === 'index.ts' || /^(?:src|schemas)\/.*\.(?:tsx?|js)$/.test(name))) {
   const matches = map.sources.map((name, index) => ({ name: name.replace(/\\/g, '/'), index })).filter(row => !row.name.includes('/node_modules/') && row.name.endsWith('/' + relative));
