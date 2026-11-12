@@ -1,5 +1,5 @@
 "use strict";
-const STAFF_SUPPORT_HOURS = "Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).";
+const STAFF_SUPPORT_HOURS = "Staff Support is available daily from 7:00 AM to 5:00 PM.";
 function staffSupportHours(at = Date.now()) {
   const date = new Date(Number(at) + 8 * 60 * 60 * 1000);
   const minutes = date.getUTCHours() * 60 + date.getUTCMinutes();

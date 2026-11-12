@@ -1,5 +1,5 @@
 import { bookingRequest } from "./lib/booking";
-import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, type ExaminationType } from "./lib/examinations";
+import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, examinationApplicationStatus, type ExaminationType } from "./lib/examinations";
 import { buildExaminationPrintHtml, examinationLayout, type ExaminationPrintData } from "./lib/examinationPrint";
 import ExaminationFormPreview from "./components/ExaminationFormPreview";
 import ServiceTimeSlots from "./components/ServiceTimeSlots";
@@ -42,6 +42,7 @@ import { patientDrafts } from "./lib/patientDrafts";
 import { patientNavigation, type PatientNavigation, type PatientScreen } from "./lib/patientNavigation";
 import PatientPrivacyBoundary, { PatientModal as Modal } from "./components/PatientPrivacyBoundary";
 import StaffChat from "./components/StaffChat";
+import ClinicalHistory from "./components/ClinicalHistory";
 import { clinicDate } from "./lib/booking";
 import { StatusBar } from "expo-status-bar";
 import { Asset } from "expo-asset";
@@ -1047,6 +1048,7 @@ const screenTitles: Record<Screen, string> = {
   termsAndConditions: "Terms and Conditions",
   queue: "Live Queue",
   records: "Medical Records",
+  clinicalHistory: "Medical Records History",
 };
 
 const navLabels: Partial<Record<Screen, string>> = {
@@ -1054,7 +1056,7 @@ const navLabels: Partial<Record<Screen, string>> = {
   dashboard: "Home",
   profile: "Profile",
   queue: "Queue",
-  records: "Records",
+  records: "Form",
 };
 
 const navIcons: Partial<Record<Screen, FeatherIconName>> = {
@@ -3361,6 +3363,10 @@ export default function App() {
       openHumanSupport();
       return;
     }
+    if (notification.referenceType === "clinicalVisits" || notification.type === "clinical_result_released") {
+      openScreen("clinicalHistory");
+      return;
+    }
 
     if (targetScreen === "schedule" && (
       String(notification.id || "").startsWith("home_update_") ||
@@ -4484,7 +4490,7 @@ export default function App() {
           }}
         />
       )}
-      {screen === "records" ? (
+      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "profile")} /> : screen === "records" ? (
         <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
           {loading && !data && (
             <View style={styles.loadingBar}>
@@ -5865,7 +5871,7 @@ function Records({
     () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
     [],
   );
-  const [step, setStep] = useState(formOpen ? !statusOnly && initialStep === 6 ? 1 : initialStep : 0);
+  const [step, setStep] = useState(formOpen ? initialStep === 3 ? 4 : !statusOnly && initialStep === 6 ? 1 : initialStep : 0);
   const stepChangeRef = useRef(onStepChange);
   stepChangeRef.current = onStepChange;
   useEffect(() => { stepChangeRef.current?.(step); }, [step]);
@@ -5920,10 +5926,6 @@ function Records({
   const [medicalHistoryErrors, setMedicalHistoryErrors] = useState<Record<string, string>>({});
   const medicalHistoryDetails = smpeDraft.details;
   const setMedicalHistoryDetails = (value: React.SetStateAction<Record<string, string>>) => setSmpeField("details", value);
-  const savedVitalRecord = records.find(record => record.id === activeRecordId);
-  const vitalsLocked = Boolean(savedVitalRecord);
-  const physicalAssessment = vitalsLocked ? { ...smpeDraft.physical, ...Object.fromEntries(physicalAssessmentFields.map(([key]) => [key, String(savedVitalRecord?.physicalAssessment?.[key] ?? "")])) } : smpeDraft.physical;
-  const setPhysicalAssessment = (value: React.SetStateAction<typeof smpeDraft.physical>) => setSmpeField("physical", value);
   const latestRecord = useMemo(() => records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === formType).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records, formType]);
   const initialRecordOpened = useRef(false);
   useEffect(() => {
@@ -6126,7 +6128,7 @@ function Records({
         .map(([key]) => [key, "This field is required."]),
     );
     setMedicalHistoryErrors(errors);
-    if (Object.keys(errors).length === 0) setStep(3);
+    if (Object.keys(errors).length === 0) setStep(4);
   };
 
   const resetForm = () => {
@@ -6147,7 +6149,7 @@ function Records({
         medicalHistory: medicalHistory as Record<string, "yes" | "no">,
         medicalHistoryDetails,
         personalBackground,
-        physicalAssessment,
+        physicalAssessment: { bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" },
         recordId: activeRecordId || undefined,
       });
       if (!record?.id) throw new Error("Medical record was not saved.");
@@ -6164,7 +6166,7 @@ function Records({
     const approved = status.toLowerCase() === "approved";
     const rejected = status.toLowerCase() === "rejected";
     const correction = status.toLowerCase() === "needs correction";
-    const label = approved ? "Completed" : status.toLowerCase() === "pending review" ? "Pending Review" : status;
+    const label = examinationApplicationStatus(record);
     return <View key={record.id} style={[styles.recordStatusCard, styles.recordSubmittedCard]}>
       <View style={styles.recordSubmittedHeader}>
         <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>{examinationForms[examinationType(record)].title}</Text>
@@ -6349,7 +6351,7 @@ function Records({
             <Text style={styles.recordListText}>{saved ? "Review or edit your submitted form" : examinationForms[kind].title}</Text>
           </View>
           {saved ? <View style={styles.recordListCompletedActions}>
-            <View accessibilityLabel={examinationForms[kind].label + " form completed and submitted"} style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>Complete</Text></View>
+            <View accessibilityLabel={examinationForms[kind].label + " application " + examinationApplicationStatus(saved)} style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>{examinationApplicationStatus(saved)}</Text></View>
             <Pressable accessibilityRole="button" accessibilityLabel={"View or edit " + examinationForms[kind].label + " form"} accessibilityHint="Opens your editable patient form; saved vital signs remain read-only" onPress={openSelectedForm}
               style={({pressed}) => [styles.recordListEditCue, pressed && styles.recordListEditCuePressed]}><Text style={styles.recordListEditCueText}>View / edit</Text></Pressable>
           </View> : <Pressable accessibilityRole="button" accessibilityLabel={"Open " + examinationForms[kind].label + " form"} onPress={openSelectedForm}
@@ -6531,32 +6533,6 @@ function Records({
       </View>)}
     </View>}
 
-    {step === 3 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
-      <View style={styles.recordSectionHeader}>
-        <View style={styles.recordSectionCopy}>
-          <Text style={styles.recordSectionTitle}>Vital Sign</Text>
-          <Text style={styles.recordSectionSubtitle}>Enter available measurements. Leave a field blank if it has not been measured yet.</Text>
-        </View>
-      </View>
-      <View style={styles.recordPhysicalGrid}>
-      {physicalAssessmentFields.map(([key, label]) => <FloatingPatientInput
-        key={key}
-        accessibilityLabel={label}
-        autoCapitalize="none"
-        containerStyle={styles.recordPhysicalGridItem}
-        editable={!vitalsLocked}
-        inputRef={(input) => { recordInputRefs.current[`vital-${key}`] = input; }}
-        onFocusChange={setPersonalInputFocused}
-        onFocus={() => recordKeyboard.focusInput(recordInputRefs.current[`vital-${key}`])}
-        onBlur={() => recordKeyboard.blurInput(recordInputRefs.current[`vital-${key}`])}
-        keyboardType={key === "height" || key === "weight" || key === "pulseRate" || key === "respiratoryRate" || key === "temperature" ? "decimal-pad" : "default"}
-        label={label}
-        onChangeText={(value) => setPhysicalAssessment((current) => ({ ...current, [key]: value }))}
-        value={physicalAssessment[key]}
-      />)}
-      </View>
-    </View>}
-
     {(step === 4 || step === 6) && <View>
       <View style={styles.recordSectionHeader}>
         <View style={styles.recordSectionCopy}>
@@ -6575,7 +6551,7 @@ function Records({
         {step === 6 && <View style={styles.recordDetailSummary}>
           <View style={styles.recordDetailStatusRow}>
             <View style={styles.recordDetailStatusBadge}>
-              <Text style={styles.recordDetailStatus}>{activeRecord?.status || "Pending Review"}</Text>
+              <Text style={styles.recordDetailStatus}>{examinationApplicationStatus(activeRecord)}</Text>
             </View>
           </View>
           {(activeRecord?.medicalRecordId || activeRecord?.submittedAt) && <View style={styles.recordDetailMetadata}>
@@ -6600,8 +6576,8 @@ function Records({
           const details = step === 6 ? activeRecord?.medicalHistoryDetails?.[key] : medicalHistoryDetails[key];
           return <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
         })}
-        <Text style={styles.recordReviewHeading}>Vital Sign</Text>
-        {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? activeRecord?.physicalAssessment?.[key] : physicalAssessment[key]) || "Not provided"}</Text></View>)}
+        {step === 6 && <><Text style={styles.recordReviewHeading}>Vital signs · Clinic entry</Text>
+        {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{activeRecord?.physicalAssessment?.[key] || "Not recorded by the clinic"}</Text></View>)}</>}
       </View>
     </View>}
 
@@ -6617,7 +6593,7 @@ function Records({
             setStep(0);
             return;
           }
-          setStep((current) => current - 1);
+          setStep((current) => current === 4 ? 2 : current - 1);
         }}
         style={[styles.recordFlowBackButton, busy && styles.disabled]}
       >
@@ -6755,6 +6731,7 @@ function notificationIconName(notification: NotificationItem): FeatherIconName {
 }
 
 function notificationTargetScreen(notification: NotificationItem): Screen | null {
+  if (notification.referenceType === "clinicalVisits" || notification.type === "clinical_result_released") return "clinicalHistory";
   const kind = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
 
   if (kind.includes("appointment") || kind.includes("schedule") || kind.includes("booking")) {
@@ -6988,7 +6965,8 @@ function Profile({
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
         <MenuRow attention={profileNeedsAttention} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
-        <MenuRow divider onPress={() => onOpenMedicalHistory()} text="Medical History" />
+        <MenuRow divider onPress={() => onOpenMedicalHistory()} text="Medical Forms History" />
+        <MenuRow divider onPress={() => onOpen("clinicalHistory")} text="Medical Records History" />
         <MenuRow attention={authenticatorNoticeUnread} attentionLabel="New authenticator option" onPress={() => onOpen("securitySettings")} text="Security Settings" />
       </View>
 
@@ -8200,9 +8178,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Open Medical Records and choose SMAPE for Student Medical & Physical Examination, or MAPE for Medical & Physical Examination. SMAPE asks for school and guardian information; MAPE asks for company/occupation and emergency-contact information. Complete the patient sections and available vital signs, review, and submit. Check the clinic review status in Profile > Medical History. A form is not a diagnosis or signed medical clearance.",
-        "Sa Medical Records, piliin ang SMAPE para sa Student Medical & Physical Examination o MAPE para sa Medical & Physical Examination. May school at guardian information ang SMAPE; may company/occupation at emergency-contact information ang MAPE. Sagutan ang patient sections at available na vital signs, suriin, at i-submit. Tingnan ang clinic review status sa Profile > Medical History. Hindi diagnosis o signed medical clearance ang form.",
-        "Sa Medical Records, piliin ang SMAPE o MAPE. SMAPE has school and guardian details; MAPE has company/occupation and emergency-contact details. Complete the patient sections and available vital signs, review, then submit. Check the clinic review status sa Profile > Medical History. Hindi diagnosis o signed medical clearance ang form.",
+        "Open Medical Records and choose SMAPE for Student Medical & Physical Examination, or MAPE for Medical & Physical Examination. SMAPE asks for school and guardian information; MAPE asks for company/occupation and emergency-contact information. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Profile > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
+        "Sa Medical Records, piliin ang SMAPE para sa Student Medical & Physical Examination o MAPE para sa Medical & Physical Examination. May school at guardian information ang SMAPE; may company/occupation at emergency-contact information ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Profile > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Sa Medical Records, piliin ang SMAPE o MAPE. SMAPE has school and guardian details; MAPE has company/occupation and emergency-contact details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Profile > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
       ),
       [
         { id: "open-records", kind: "quick", label: "Go to Medical Records" },

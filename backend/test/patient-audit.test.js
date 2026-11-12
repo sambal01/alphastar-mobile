@@ -52,7 +52,7 @@ test("an audit storage outage cannot falsely report a committed account/security
 
 test("SMPE commit includes one safe audit per revision, and unauthorized edits create no event", () => {
   const root = { users: { [patient.uid]: { role: "patient", fullName: patient.name, email: patient.email } } };
-  const payload = { personalBackground: { firstName: "NEVER-KEEP" }, medicalHistory: { diagnosis: "NEVER-KEEP" }, physicalAssessment: { remarks: "NEVER-KEEP" } };
+  const payload = { personalBackground: { firstName: "NEVER-KEEP" }, medicalHistory: { diagnosis: "NEVER-KEEP" }, physicalAssessment: {} };
   const ids = { recordKey: "synthetic-record", medicalRecordId: "SMPE-SYNTHETIC" };
   const first = submitSmpe(root, payload, patient, ids, now);
   assert.equal(root.auditLogs[first.audit.id].details.revision, 1);

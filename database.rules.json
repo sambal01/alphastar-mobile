@@ -2,6 +2,10 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "clinicalVisits": {".read":false,".write":false,".indexOn":["userId","visitAt"]},
+    "clinicalVisitRevisions": {".read":false,".write":false},
+    "clinicalReviewers": {".read":false,".write":false},
+    "patientAdmissions": {".read":false,".write":false},
     "humanChats": { ".read": false, ".write": false, ".indexOn": ["updatedAt"] },
     "humanChatMessages": { ".read": false, ".write": false },
     "nativeChatAccess": { ".read": false, ".write": false },

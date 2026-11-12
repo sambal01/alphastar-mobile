@@ -5,6 +5,12 @@ export const examinationForms = require("../../schemas/examination-forms") as Re
 export function examinationType(record?: Pick<MedicalRecord,"examinationType"> | null): ExaminationType { return record?.examinationType === "mape" ? "mape" : "smape"; }
 export const examinationReference = (value:unknown):string => String(value??"").replace(/^SMPE-/i,"SMAPE-");
 export const examinationDraftName = (type:ExaminationType) => type === "mape" ? "mape" as const : "smpe" as const;
+export function examinationApplicationStatus(record?: {status?: string} | null): string {
+  const status = String(record?.status || "Pending").trim();
+  if (/^(pending|pending review)$/i.test(status)) return "Pending";
+  if (/^(approved|completed|reviewed)$/i.test(status)) return "Approved";
+  return status;
+}
 const common: [keyof PatientMedicalRecordPersonalBackground,string][] = [
   ["lastName","Last Name"],["firstName","First Name"],["middleName","Middle Name"],["sex","Sex"],["age","Age"],["dateOfBirth","Date of Birth (YYYY-MM-DD)"],["placeOfBirth","Place of Birth"],["civilStatus","Civil Status"],["religion","Religion"],["emailAddress","Email Address"],["contactNumber","Contact Number"]
 ];

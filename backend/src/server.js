@@ -8,6 +8,7 @@ const express = require("express");
 const { registerBookingRoutes } = require("./scheduling-routes");
 const { registerQueueRoutes, createStaffAccessGuard } = require("./queue-routes");
 const { registerSmpeRoutes, submitSmpe, mutateSmpe } = require("./smpe-routes");
+const { registerClinicalRoutes } = require("./clinical-records");
 const { registerSyncRoutes } = require("./sync-routes");
 const { registerHumanChatRoutes } = require("./human-chat");
 const { findStaffAccount, staffAccountError, verifyPatientSignInAccess } = require("./patient-auth-access");
@@ -843,7 +844,7 @@ function patientWelcomeEmailHtml({ recipientName = "" } = {}) {
                   ${greetingMarkup}
                 </p>
                 <p style="margin:0;color:#d0d0d0;font-size:16px;font-weight:400;line-height:25px;text-align:left;">
-                  Congratulations! Your account has been successfully registered. You can now sign in to the Alphastar mobile app to manage your appointments, schedule, and medical records.
+                  Congratulations! Your account has been successfully registered. Sign in to the Alphastar mobile app to complete and review your SMAPE and MAPE forms, check notifications, and contact Staff Support.
                 </p>
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:36px 0 0;">
                   <tr>
@@ -3583,6 +3584,9 @@ app.get("/api/ready", (_req, res) => {
     queue: ready,
     medicalRecordTypes: ["smape", "mape"],
     medicalRecordAssessmentCorrections: true,
+    clinicalRecords: 1,
+    patientEnteredVitals: false,
+    privateClinicalDrafts: true,
     patientSavedVitalsReadOnly: true,
     patientChatOptionalFeedback: true,
     service: "alphastar-mobile-backend",
@@ -3853,7 +3857,7 @@ app.post("/api/patient-auth/google/complete", async (req, res) => {
         await sendMail({
           html: patientWelcomeEmailHtml({ recipientName: fullName }),
           subject: "Welcome to Alphastar",
-          text: `Hello, ${fullName}! Congratulations! Your patient account has been created successfully. You can now sign in to Alphastar with your Google account. Never share your password, OTP, or PIN.`,
+          text: `Hello, ${fullName}! Congratulations! Your patient account has been created successfully. Sign in to the Alphastar mobile app with your Google account to complete and review your SMAPE and MAPE forms, check notifications, and contact Staff Support. Never share your password, OTP, or PIN.`,
           to: email,
         });
       } catch (mailError) {
@@ -4523,7 +4527,7 @@ app.post("/api/patient-auth/signup", async (req, res) => {
     void sendMail({
       html: patientWelcomeEmailHtml({ recipientName: fullName }),
       subject: "Welcome to Alphastar",
-      text: `Hello, ${fullName}! Congratulations! Your account has been successfully registered. You can now sign in to the Alphastar mobile app to manage your appointments, schedule, and medical records.`,
+      text: `Hello, ${fullName}! Congratulations! Your account has been successfully registered. Sign in to the Alphastar mobile app to complete and review your SMAPE and MAPE forms, check notifications, and contact Staff Support.`,
       to: result.email || email,
     }).catch((mailError) => {
       // The account is already registered; a welcome-email delivery problem
@@ -4760,6 +4764,7 @@ if (require.main === module) {
 }
 registerQueueRoutes(app, { getFirebaseApp: firebaseAdminApp });
 registerSmpeRoutes(app);
+registerClinicalRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });
 registerSyncRoutes(app, { getFirebaseApp: firebaseAdminApp, assertAuthenticatorAccess: decoded => patientAuthenticator.assertAccess(decoded) });
 registerHumanChatRoutes(app, { getFirebaseApp: firebaseAdminApp });
 

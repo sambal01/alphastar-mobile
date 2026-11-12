@@ -12,6 +12,7 @@ const staffLabel = (row: StaffChatMessage) => firstName(row.name?.trim() || "Sup
 const absoluteTime = (value: string) => new Date(value).toLocaleString("en-PH", { timeZone: "Asia/Manila", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const introductionDelay = () => new Promise<void>(resolve => setTimeout(resolve, 1000));
 const systemLabel = "Alphastar Support (System Message)";
+const staffNoticeText = (value: string) => value.replace(/\s*\((?:Philippine time|oras sa Pilipinas)\)/gi, "");
 
 export default function StaffChat({ session, height, onBack, onEnded = onBack, requestBackRef }: { session: Session; height: number; onBack: () => void; onEnded?: () => void; requestBackRef?: RefObject<(() => void) | null> }) {
   const [conversation, setConversation] = useState<StaffConversation | null>(null);
@@ -152,7 +153,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
     <View style={s.header}><Text style={s.headerTitle}>CHAT WITH US</Text><Pressable accessibilityRole="button" accessibilityLabel="Close staff chat" disabled={sending && !feedback && !leavePrompt} onPress={requestBack} style={s.close}><Text style={s.closeText}>×</Text></Pressable></View>
     {!loading && <View style={s.toolbar} testID="staff-chat-toolbar"><Pressable accessibilityRole="button" accessibilityLabel="Back to Chat with Us" disabled={sending && !feedback && !leavePrompt} onPress={requestBack} style={s.toolbarButton}><Text style={s.toolbarText}>Back</Text></Pressable>{canSend && !feedback && !leavePrompt ? <Pressable accessibilityRole="button" disabled={sending} onPress={openFeedback} style={s.toolbarButton}><Text style={s.toolbarText}>End conversation</Text></Pressable> : null}</View>}
     {loading ? <View style={s.loading}><ActivityIndicator accessibilityLabel="Loading conversation" color="#0f766e" /></View> : <>
-      {!supportOpen && <Text accessibilityRole="text" style={s.ended}>{STAFF_SUPPORT_HOURS}</Text>}
+      {!supportOpen && <Text accessibilityRole="text" style={s.ended}>{staffNoticeText(STAFF_SUPPORT_HOURS)}</Text>}
       <ScrollView ref={scroll} testID="staff-chat-history" style={s.history} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onLayout={keepLatestVisible} onScrollBeginDrag={() => { followComposer.current = false; nearBottom.current = false; }} onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100; }} scrollEventThrottle={100} onContentSizeChange={() => { if (followComposer.current || nearBottom.current) scrollToLatest(); }}>
         {before && !feedback ? <Pressable accessibilityRole="button" onPress={() => void earlier()} style={s.earlier}><Text style={s.link}>Earlier messages</Text></Pressable> : null}
         {!feedback && messages.map(row => <View key={row.id} style={[s.messageRow, row.sender === "visitor" && s.ownRow]}>
@@ -160,7 +161,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
           <View style={s.bubbleContent}>
             <Text style={[s.messageSender, row.sender === "visitor" && s.ownSender]}>{row.sender === "system" ? systemLabel : row.sender === "staff" ? staffLabel(row) : firstName(row.name || conversation?.visitorName)}</Text>
             <View style={[s.bubbleSurface, row.sender === "visitor" && s.ownSurface]}>
-              <Text selectable style={s.message}>{row.text}</Text><Text accessibilityLabel={absoluteTime(row.time)} style={[s.time, s.messageTime]}>{assistantRelativeTime(Date.parse(row.time), clock, "english")}</Text>
+              <Text selectable style={s.message}>{row.sender === "system" ? staffNoticeText(row.text) : row.text}</Text><Text accessibilityLabel={absoluteTime(row.time)} style={[s.time, s.messageTime]}>{assistantRelativeTime(Date.parse(row.time), clock, "english")}</Text>
             </View>
           </View>
         </View>)}
@@ -181,7 +182,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
         : conversation?.status === "ended" ? <View style={s.actions}><Text style={s.ended}>Conversation ended</Text>{primary("Continue conversation", () => void action("request"), sending || !supportOpen)}</View>
         : canSend && supportOpen ? <View style={s.composer}><TextInput accessibilityLabel="Message for clinic staff" placeholder="Type your message..." placeholderTextColor="#7f9c98" underlineColorAndroid="transparent" value={text} onChangeText={changeText} onFocus={focusComposer} onBlur={() => { followComposer.current = false; }} onContentSizeChange={keepLatestVisible} maxLength={2000} multiline editable={!sending} style={s.input} />{primary(sending ? "Sending…" : "Send", () => void send(), sending || !text.trim())}</View> : null}
     </>}
-    {error ? <View style={s.errorRow}><Text accessibilityRole="alert" style={s.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable></View> : null}
+    {error ? <View style={s.errorRow}><Text accessibilityRole="alert" style={s.error}>{staffNoticeText(error)}</Text><Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable></View> : null}
   </View>;
 }
 const s = StyleSheet.create({

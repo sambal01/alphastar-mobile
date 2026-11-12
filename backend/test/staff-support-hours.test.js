@@ -12,6 +12,18 @@ test("Staff Support uses Manila time, opens at 7 AM, includes lunch and closes e
   for (const [instant, open] of [["2026-11-09T22:59:59.999Z", false], ["2026-11-09T23:00:00Z", true], ["2026-11-10T04:00:00Z", true], ["2026-11-10T08:59:59.999Z", true], ["2026-11-10T09:00:00Z", false], ["2026-11-10T22:59:59Z", false], ["2026-11-10T23:00:00Z", true]]) {
     const hours = staffSupportHours(Date.parse(instant));
     assert.equal(hours.open, open, instant); assert.equal(hours.timeZone, "Asia/Manila");
+    assert.equal(hours.message, "Staff Support is available daily from 7:00 AM to 5:00 PM.");
+  }
+});
+test("website and mobile welcome and acknowledgement omit the time-zone caption without changing the configured zone", async () => {
+  for (const source of ["website", "mobile"]) {
+    const f = fixture({ now: () => Date.parse("2026-11-10T00:00:00Z") });
+    const chat = await f.open(source), result = await chat.call("", undefined, "GET");
+    assert.equal(result.code, 200);
+    const conversation = result.body.conversation;
+    assert.equal(conversation.supportHours.timeZone, "Asia/Manila");
+    assert.match(JSON.stringify(conversation.messages), /7:00 AM to 5:00 PM/);
+    assert.doesNotMatch(JSON.stringify(conversation.messages), /Philippine time|oras sa Pilipinas/i);
   }
 });
 for (const source of ["website", "mobile"]) test(source + " blocks requests, messages, staff connections and typing outside hours without blocking reading or ending", async () => {

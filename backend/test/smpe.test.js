@@ -6,7 +6,7 @@ const { createStaffAccessGuard } = require("../src/queue-routes");
 const NOW = Date.parse("2026-10-13T04:00:00Z");
 const payload = { personalBackground: { firstName: "Synthetic", lastName: "Patient", sex: "Female" },
   medicalHistory: { tuberculosis: "yes", previousOperations: "no" }, medicalHistoryDetails: { tuberculosis: "Patient-provided detail" },
-  physicalAssessment: { height: "158", remarks: "Patient-provided measurements" } };
+  physicalAssessment: {} };
 function seed() {
   const root = { users: { patient_one: { role: "patient" }, patient_two: { role: "patient" },
     staff_one: { role: "staff", name: "Test Reviewer" }, staff_two: { role: "staff", name: "Second Reviewer" } } };
@@ -120,7 +120,7 @@ test("patient resubmission preserves the exact approved history while current fo
   await mutateSmpe(f.database, root => submitSmpe(root, { ...payload, personalBackground: { firstName: "Updated", lastName: "Patient" } },
     { uid: "patient_one" }, { recordKey: "canonical_one", editing: true }, NOW + 2000));
   const record = f.read().medicalRecords.canonical_one;
-  assert.equal(record.revision, 2); assert.equal(record.status, "Pending Review");
+  assert.equal(record.revision, 2); assert.equal(record.status, "Pending");
   assert.equal(record.reviewedAt, undefined); assert.equal(record.reviewedBy, undefined);
   assert.equal(record.reviewHistory[0].personalBackground.firstName, "Synthetic");
   assert.equal(record.reviewHistory[0].reviewedBy, "staff_one");
@@ -144,7 +144,7 @@ test("a patient cannot edit another patient's form or inject review metadata", (
   assert.deepEqual(root, before);
   const result = submitSmpe(root, { ...payload, status: "Approved", reviewHistory: [{}], reviewedBy: "forged", userId: "patient_two" },
     { uid: "patient_one" }, { recordKey: "new_record", medicalRecordId: "SMPE-TEST-002" }, NOW);
-  assert.equal(result.record.status, "Pending Review"); assert.equal(result.record.reviewedBy, undefined); assert.equal(result.record.reviewHistory, undefined);
+  assert.equal(result.record.status, "Pending"); assert.equal(result.record.reviewedBy, undefined); assert.equal(result.record.reviewHistory, undefined);
   assert.equal(result.record.userId, "patient_one");
 });
 test("completed legacy forms are captured on edit, with all answers, no duplicate history", () => {

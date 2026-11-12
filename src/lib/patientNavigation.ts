@@ -1,5 +1,5 @@
 // Device-only navigation metadata. Never include form answers or credentials.
-export type PatientScreen = "schedule" | "dashboard" | "appointments" | "reschedule" | "queue" | "records" | "payments" | "notifications" | "profile" | "securitySettings" | "privacyPolicy" | "termsAndConditions" | "chat" | "humanSupport";
+export type PatientScreen = "schedule" | "dashboard" | "appointments" | "reschedule" | "queue" | "records" | "clinicalHistory" | "payments" | "notifications" | "profile" | "securitySettings" | "privacyPolicy" | "termsAndConditions" | "chat" | "humanSupport";
 export type PatientNavigation = {
   screen: PatientScreen;
   previousScreen: PatientScreen;
@@ -16,7 +16,7 @@ export type PatientNavigation = {
   medicalHistoryRecordId: string | null;
   scheduleNotificationReturn: PatientScreen | null;
 };
-const screens: readonly string[] = ["schedule", "dashboard", "appointments", "reschedule", "queue", "records", "payments", "notifications", "profile", "securitySettings", "privacyPolicy", "termsAndConditions", "chat", "humanSupport"];
+const screens: readonly string[] = ["schedule", "dashboard", "appointments", "reschedule", "queue", "records", "clinicalHistory", "payments", "notifications", "profile", "securitySettings", "privacyPolicy", "termsAndConditions", "chat", "humanSupport"];
 const screen = (value: unknown): PatientScreen => typeof value === "string" && screens.includes(value) ? value as PatientScreen : "dashboard";
 const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 256 ? value : null;
 

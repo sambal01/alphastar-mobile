@@ -4,7 +4,7 @@ const {submitSmpe,__test:{approveSmpe,updateSmpe}}=require("../src/smpe-routes")
 const {examinationType,validateExaminationType,personalFields}=require("../src/examination-types");
 const now=Date.parse("2026-11-03T03:00:00Z");
 const root=()=>({users:{patient:{role:"patient"},other:{role:"patient"},staff:{role:"staff",name:"Synthetic Reviewer"}}});
-const payload=type=>({examinationType:type,personalBackground:type==="mape"?{firstName:"Synthetic",companyOccupation:"Synthetic company",emergencyContactName:"Synthetic contact",relationship:"Sibling",emergencyContactNumber:"09123456789"}:{firstName:"Synthetic",school:"Synthetic school",guardianName:"Synthetic guardian"},medicalHistory:{tuberculosis:"no"},medicalHistoryDetails:{},physicalAssessment:{height:"170"}});
+const payload=type=>({examinationType:type,personalBackground:type==="mape"?{firstName:"Synthetic",companyOccupation:"Synthetic company",emergencyContactName:"Synthetic contact",relationship:"Sibling",emergencyContactNumber:"09123456789"}:{firstName:"Synthetic",school:"Synthetic school",guardianName:"Synthetic guardian"},medicalHistory:{tuberculosis:"no"},medicalHistoryDetails:{},physicalAssessment:{}});
 const submit=(db,type,key=type)=>submitSmpe(db,payload(type),{uid:"patient"},{recordKey:key,medicalRecordId:type.toUpperCase()+"-SYNTHETIC"},now);
 const expected=record=>({expectedRevision:record.revision,expectedSubmittedAt:record.submittedAt});
 test("legacy records remain SMAPE; supported type validation does not silently coerce unknown kinds",()=>{
@@ -17,7 +17,7 @@ test("both form types save independent IDs, fields and owner/staff notices witho
  const db=root();const student=submit(db,"smape"),general=submit(db,"mape");
  assert.equal(student.record.examinationType,"smape");assert.equal(general.record.examinationType,"mape");
  assert.equal(general.record.title,"Medical & Physical Examination");assert.equal(student.record.personalBackground.school,"Synthetic school");
- assert.equal(general.record.personalBackground.companyOccupation,"Synthetic company");assert.equal(general.record.status,"Pending Review");
+ assert.equal(general.record.personalBackground.companyOccupation,"Synthetic company");assert.equal(general.record.status,"Pending");
  for(const saved of [student,general]){
   assert.equal(saved.notification.userId,"patient");assert.equal(saved.staffNotification.userId,"desktop-staff");
   assert.ok(saved.staffNotification.title.includes(saved.record.examinationType.toUpperCase()));
@@ -32,9 +32,9 @@ test("approval, clinic corrections and resubmission preserve MAPE type, full his
  const approved=approveSmpe(db,"mape",expected(edited.record),{uid:"staff"},now+2000);
  assert.equal(approved.record.status,"Approved");assert.equal(approved.record.reviewHistory[0].examinationType,"mape");
  assert.equal(approved.notification.title,"MAPE approved");assert.equal(approved.notification.userId,"patient");
- assert.throws(()=>submitSmpe(db,payload("mape"),{uid:"patient"},{recordKey:"mape",editing:true},now+3000),error=>error.code==="SMPE_VITALS_LOCKED");
+ assert.throws(()=>submitSmpe(db,{...payload("mape"),physicalAssessment:{height:"170"}},{uid:"patient"},{recordKey:"mape",editing:true},now+3000),error=>error.code==="SMPE_VITALS_LOCKED");
  const revised=submitSmpe(db,{...payload("mape"),physicalAssessment:approved.record.physicalAssessment},{uid:"patient"},{recordKey:"mape",editing:true},now+3000);
- assert.equal(revised.record.status,"Pending Review");assert.equal(revised.record.reviewHistory.length,1);
+ assert.equal(revised.record.status,"Pending");assert.equal(revised.record.reviewHistory.length,1);
  assert.equal(revised.record.reviewHistory[0].personalBackground.companyOccupation,"Synthetic company");
  assert.equal(revised.record.reviewHistory[0].physicalAssessment.height,"171");
 });

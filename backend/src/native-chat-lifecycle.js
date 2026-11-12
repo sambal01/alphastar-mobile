@@ -4,8 +4,8 @@ const { transactionWithLiveSnapshot: transact } = require("./realtime-transactio
 const { staffSupportHours, assertStaffSupportOpen } = require("./staff-support-hours");
 const hash = value => crypto.createHash("sha256").update(value).digest("hex");
 const fail = (status, message) => { throw Object.assign(Error(message), { status }); };
-const WELCOME = "Hello! 👋 Welcome to AlphaStar Clinic Support. Would you like to connect with a support assistant for help with clinic services, medical forms, your account, or another concern? Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).";
-const ACK = "Thank you! 😊 We’ve received your request. Please wait for an AlphaStar Clinic support assistant. Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time). Replies depend on staff availability.";
+const WELCOME = "Hello! 👋 Welcome to AlphaStar Clinic Support. Would you like to connect with a support assistant for help with clinic services, medical forms, your account, or another concern? Staff Support is available daily from 7:00 AM to 5:00 PM.";
+const ACK = "Thank you! 😊 We’ve received your request. Please wait for an AlphaStar Clinic support assistant. Staff Support is available daily from 7:00 AM to 5:00 PM. Replies depend on staff availability.";
 const LEASE_MS = 90000;
 const TYPING_MS = 8000;
 const initials = name => String(name || "").trim().split(/\s+/u).filter(Boolean).filter(part => !part.includes("@")).map((part, index, parts) => index === 0 || index === parts.length - 1 ? Array.from(part)[0] : "").join("").toLocaleUpperCase().slice(0, 4) || "?";

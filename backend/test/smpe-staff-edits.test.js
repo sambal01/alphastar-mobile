@@ -7,7 +7,9 @@ const NOW = Date.parse('2026-10-19T02:00:00Z');
 const payload = { personalBackground: { firstName: 'Synthetic', lastName: 'Patient', sex: 'Female', age: '18', dateOfBirth: '2008-01-01' }, medicalHistory: { tuberculosis: 'yes' }, medicalHistoryDetails: { tuberculosis: 'Fictional earlier answer' }, physicalAssessment: { height: '158', weight: '52' } };
 function seed() {
   const root = { users: { patient: { role: 'patient' }, other: { role: 'patient' }, reviewer: { role: 'staff', name: 'Synthetic Reviewer' }, second: { role: 'staff', name: 'Second Reviewer' } } };
-  submitSmpe(root, payload, { uid: 'patient' }, { recordKey: 'test_record', medicalRecordId: 'SMPE-TEST' }, NOW);
+  submitSmpe(root, { ...payload, physicalAssessment: {} }, { uid: 'patient' }, { recordKey: 'test_record', medicalRecordId: 'SMPE-TEST' }, NOW);
+  // Existing clinic-entered measurements, retained for correction/legacy tests.
+  root.medicalRecords.test_record.physicalAssessment = { ...payload.physicalAssessment };
   return root;
 }
 function input(root, extra = {}) {
@@ -41,7 +43,7 @@ test('staff corrections preserve original answers, ownership, submission time an
   const response = await f.request(input(root));
   assert.equal(response.status, 200); assert.equal(response.cache, 'no-store');
   const record = f.read().medicalRecords.test_record;
-  assert.equal(record.revision, 3); assert.equal(record.status, 'Pending Review'); assert.equal(record.userId, 'patient');
+  assert.equal(record.revision, 3); assert.equal(record.status, 'Pending'); assert.equal(record.userId, 'patient');
   assert.equal(record.submittedAt, old.submittedAt); assert.equal(record.source, 'mobile');
   assert.deepEqual(record.personalBackground, old.personalBackground); assert.deepEqual(record.medicalHistory, old.medicalHistory); assert.deepEqual(record.medicalHistoryDetails, old.medicalHistoryDetails);
   assert.equal(record.physicalAssessment.height, '160'); assert.equal(record.physicalAssessment.weight, '52');
@@ -129,7 +131,7 @@ test('completed history corrections preserve approval and original versions; sta
   assert.equal((await fixture(staleRoot).request(expected)).body.code, 'SMPE_STALE');
   const editRoot = seed(); smpe.updateSmpe(editRoot, 'test_record', input(editRoot), { uid: 'reviewer' }, NOW + 1000);
   assert.throws(() => smpe.approveSmpe(editRoot, 'test_record', { ...expected, remarks: 'Old review' }, { uid: 'reviewer' }, NOW + 2000), error => error.code === 'SMPE_STALE');
-  assert.equal(editRoot.medicalRecords.test_record.status, 'Pending Review');
+  assert.equal(editRoot.medicalRecords.test_record.status, 'Pending');
 });
 test('later patient resubmissions keep the clinic correction snapshot without impersonating its editor', () => {
   const root = seed(); smpe.updateSmpe(root, 'test_record', input(root), { uid: 'reviewer' }, NOW + 1000);

@@ -4,6 +4,7 @@
 const { transactionWithLiveSnapshot } = require("./realtime-transaction");
 const { buildPatientAudit } = require("./patient-audit");
 const { TYPES, examinationType, validateExaminationType } = require("./examination-types");
+const { admitApprovedPatient } = require("./clinical-records");
 const STAFF_ROLES = new Set(["admin", "staff", "doctor", "nurse", "receptionist"]);
 const FINISHED = new Set(["approved", "completed", "reviewed", "rejected"]);
 const SECTIONS = ["personalBackground", "medicalHistory", "medicalHistoryDetails", "physicalAssessment"];
@@ -39,7 +40,7 @@ function finished(record) {
 }
 function snapshot(record) {
   const copy = {};
-  for (const key of ["id", "userId", "medicalRecordId", "title", "recordType", "patientSubmitted", "source", "createdAt", "updatedAt", "status", "staffRemarks", "reviewedAt", "reviewedBy", "reviewerName", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) {
+  for (const key of ["id", "userId", "medicalRecordId", "title", "recordType", "patientSubmitted", "source", "createdAt", "updatedAt", "status", "firstApprovedAt", "staffRemarks", "reviewedAt", "reviewedBy", "reviewerName", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) {
     if (record[key] !== undefined) copy[key] = record[key];
   }
   for (const key of SECTIONS) copy[key] = JSON.parse(JSON.stringify(record[key] || {}));
@@ -101,14 +102,14 @@ function updateSmpe(root, recordKey, input, actor, now) {
   if (!isSmpe(record) || !record.userId) throw new SmpeError("This patient medical form is no longer available.", 404, "SMPE_NOT_FOUND");
   if (!Number.isSafeInteger(input?.expectedRevision) || input.expectedRevision < 1 || typeof input?.expectedSubmittedAt !== "string") throw new SmpeError("Open the current form before editing it.");
   if (revision(record) !== input.expectedRevision || submittedAt(record) !== input.expectedSubmittedAt) throw new SmpeError("This form has changed. Open the latest version before saving corrections.", 409, "SMPE_STALE");
-  if (!["admin", "staff"].includes(editor.role)) throw new SmpeError("Only admin and staff can correct saved vital signs.", 403, "SMPE_FORBIDDEN");
+  if (!["admin", "staff", "doctor"].includes(editor.role)) throw new SmpeError("Only admin, staff and doctors can enter vital signs.", 403, "SMPE_FORBIDDEN");
   const { patch, reason } = correctionPatch(record, input);
   const changedFields = Object.entries(patch).flatMap(([section, fields]) => Object.keys(fields).map(key => section + "." + key));
   if (!changedFields.length) return { record: { ...record, recordKey }, unchanged: true };
   if (revision(record) >= Number.MAX_SAFE_INTEGER) throw new SmpeError("The form revision cannot be updated.", 409, "SMPE_STALE");
   const timestamp = new Date(now).toISOString();
   const reviewed = finished(record);
-  const next = { ...record, status: reviewed ? record.status : "Pending Review", revision: revision(record) + 1, updatedAt: timestamp,
+  const next = { ...record, status: reviewed ? record.status : "Pending", revision: revision(record) + 1, updatedAt: timestamp,
     lastEditedAt: timestamp, lastEditedBy: editor.uid, lastEditorName: editor.name,
     revisionHistory: [...values(record.revisionHistory), snapshot(record)] };
   if (reason) next.lastEditReason = reason; else delete next.lastEditReason;
@@ -133,6 +134,7 @@ function updateSmpe(root, recordKey, input, actor, now) {
 function approveSmpe(root, recordKey, input, actor, now) {
   recordKey = safeKey(recordKey);
   const reviewer = savedActor(root, actor);
+  if (!["admin", "staff"].includes(reviewer.role)) throw new SmpeError("Only admin and staff can approve applications.", 403, "SMPE_FORBIDDEN");
   const record = root.medicalRecords?.[recordKey];
   if (!isSmpe(record) || !record.userId) throw new SmpeError("This patient medical form is no longer available.", 404, "SMPE_NOT_FOUND");
   if (!Number.isSafeInteger(input?.expectedRevision) || typeof input?.expectedSubmittedAt !== "string") {
@@ -142,6 +144,7 @@ function approveSmpe(root, recordKey, input, actor, now) {
     throw new SmpeError("The patient updated this form. Open the latest version and review it again.", 409, "SMPE_STALE");
   }
   if (finished(record)) return { record: { ...record, recordKey }, duplicate: true };
+  if (String(root.users?.[record.userId]?.role || "").toLowerCase() !== "patient") throw new SmpeError("The registered patient account was not found.", 404, "SMPE_NOT_FOUND");
   if (input.remarks !== undefined && (typeof input.remarks !== "string" || input.remarks.length > 2000)) {
     throw new SmpeError("Review remarks must be text with at most 2,000 characters.");
   }
@@ -153,6 +156,7 @@ function approveSmpe(root, recordKey, input, actor, now) {
   keepCompleted(history, next);
   next.reviewHistory = history;
   root.medicalRecords[recordKey] = next;
+  next.firstApprovedAt = admitApprovedPatient(root, record.userId, recordKey, now).firstApprovedAt;
   root.notifications ||= {};
   const noticeId = "smpe-review-" + recordKey + "-r" + revision(record);
   const form = TYPES[examinationType(record)];
@@ -180,9 +184,11 @@ function submitSmpe(root, payload, actor, ids, now) {
   }
   if (!ids.editing && existing) throw new SmpeError("Please submit the form again.", 409, "SMPE_CONFLICT");
   if (existing && examinationType(existing) !== type) throw new SmpeError("A saved form cannot be changed to a different examination type.", 409, "EXAMINATION_TYPE_MISMATCH");
-  if (existing && PHYSICAL_FIELDS.filter(field => field !== "remarks").some(field =>
-    String(payload.physicalAssessment?.[field] ?? "").trim() !== String(existing.physicalAssessment?.[field] ?? "").trim())) {
-    throw new SmpeError("Saved vital signs can only be updated by clinic staff. Reopen the latest form before submitting.", 409, "SMPE_VITALS_LOCKED");
+  // Old clients may echo unchanged measurements; neither old nor new clients
+  // may create or change clinical measurements or assessment remarks.
+  if (PHYSICAL_FIELDS.some(field => String(payload.physicalAssessment?.[field] ?? "").trim() &&
+    String(payload.physicalAssessment?.[field]).trim() !== String(existing?.physicalAssessment?.[field] ?? "").trim())) {
+    throw new SmpeError("Vital signs are entered by clinic staff. Update the app and submit only your patient information and medical history.", 409, "SMPE_VITALS_LOCKED");
   }
   const timestamp = new Date(now).toISOString();
   const reviewHistory = values(existing?.reviewHistory);
@@ -191,9 +197,10 @@ function submitSmpe(root, payload, actor, ids, now) {
   if (existing) revisionHistory.push(snapshot(existing));
   const record = { ...(existing || {}), id: key, userId: actor.uid, medicalRecordId: existing?.medicalRecordId || ids.medicalRecordId,
     title: form.title, examinationType: type, recordType: "patient_medical_record", patientSubmitted: true, source: "mobile",
-    status: "Pending Review", revision: existing ? revision(existing) + 1 : 1, createdAt: existing?.createdAt || timestamp,
+    status: "Pending", revision: existing ? revision(existing) + 1 : 1, createdAt: existing?.createdAt || timestamp,
     updatedAt: timestamp, submittedAt: timestamp, recordedAt: timestamp };
   for (const field of SECTIONS) record[field] = JSON.parse(JSON.stringify(payload[field] || {}));
+  record.physicalAssessment = JSON.parse(JSON.stringify(existing?.physicalAssessment || {}));
   for (const field of ["staffRemarks", "reviewedAt", "reviewedBy", "reviewerName", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) delete record[field];
   if (reviewHistory.length) record.reviewHistory = reviewHistory;
   if (revisionHistory.length) record.revisionHistory = revisionHistory;

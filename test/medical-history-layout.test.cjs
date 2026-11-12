@@ -216,13 +216,13 @@ test('empty History does not count clinic records or confuse an empty search wit
 });
 test('the History layout keeps submitted statuses, searching, and in-app record viewing intact', async () => {
   const f = await fixture([{ id: 'saved', patientSubmitted: true, recordType: 'patient_medical_record', personalBackground: { firstName: 'Fictional' }, submittedAt: '2026-10-08', status: 'Approved', medicalRecordId: 'SMAPE-fixture' }]);
-  assert.match(f.text(), /Completed/); assert.match(f.text(), /SMAPE-fixture/);
+  assert.match(f.text(), /Approved/); assert.match(f.text(), /SMAPE-fixture/);
   assert.doesNotMatch(f.text(), /No records submitted yet/);
   const print = f.viewButton();
   assert.ok(print); await act(() => print.props.onPress()); assert.deepEqual(f.calls, []);
   assert.equal(f.tree.root.findByType('SmpeFormPreview').props.personalBackground.firstName, 'Fictional');
   await f.backToHistory();
-  await f.search('Fictional'); assert.match(f.text(), /Matching medical history/); assert.match(f.text(), /Completed/);
+  await f.search('Fictional'); assert.match(f.text(), /Matching medical history/); assert.match(f.text(), /Approved/);
   await f.search('not-found'); assert.match(f.text(), /No medical history matches that search/);
   await f.search(''); assert.match(f.text(), /SMAPE-fixture/);
   await f.close();
@@ -242,7 +242,7 @@ test('Medical History uses non-clickable white/teal cards, stacked status and in
     assert.equal(title.props.numberOfLines, undefined, 'The full form title wraps at large font sizes');
     assert.equal(title.props.allowFontScaling, undefined);
     assert.equal(f.tree.root.findAllByType('Image').length, 0, 'No large logo crowds the title or status');
-    const badge = f.tree.root.findByProps({ children: 'Pending Review' });
+    const badge = f.tree.root.findByProps({ children: 'Pending' });
     assert.equal(header, badge.parent.parent); assert.equal(flattenStyle(badge.parent.props.style).alignSelf, 'flex-start');
     assert.equal(flattenStyle(badge.parent.props.style).backgroundColor, '#e7f8f2');
     const panel = f.tree.root.findByProps({ children: 'Submission details' }).parent;
@@ -264,14 +264,14 @@ test('completed SMAPE shows separate View and Print actions; search cards are no
   const record = { id: 'saved', medicalRecordId: 'SMAPE-COMPLETE', patientSubmitted: true, recordType: 'patient_medical_record',
     status: 'Approved', submittedAt: '2026-10-08', personalBackground: { firstName: 'Fictional' } };
   const f = await fixture([record]);
-  for (const search of ['', 'SMAPE-COMPLETE', 'Completed']) {
+  for (const search of ['', 'SMAPE-COMPLETE', 'Approved']) {
     if (search) await f.search(search);
     const title = f.tree.root.findByProps({ children: 'Student Medical & Physical Examination' });
     const card = title.parent.parent;
     assert.equal(card.type, 'View'); assert.equal(card.props.onPress, undefined);
     assert.equal(card.findAllByType('Pressable').length, 2);
     assert.ok(f.viewButton()); assert.match(f.actionButton().props.accessibilityLabel, /^Print your/);
-    assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Completed'));
+    assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Approved'));
     assert.equal(f.calls.length, 0); assert.equal(f.prints.length, 0);
   }
   assert.equal(record.status, 'Approved', 'Completed is presentation only; staff approval data is never rewritten');
@@ -313,7 +313,7 @@ test('notification-selected SMAPE and all review status colors remain accurate i
     ], { statusRecordId: 'older' });
     assert.ok(f.viewButton('SMAPE-SELECTED')); assert.ok(f.viewButton('SMAPE-NEWER'));
     assert.match(f.text(), /Fictional clinic feedback/);
-    const label = f.tree.root.findAllByType('Text').find(node => node.props.children === (status === 'Approved' ? 'Completed' : status));
+    const label = f.tree.root.findAllByType('Text').find(node => node.props.children === (status === 'Approved' ? 'Approved' : status));
     assert.equal(Object.assign({}, ...label.props.style.filter(Boolean)).color, color);
     await f.close();
   }
@@ -826,9 +826,9 @@ test('answering the 25 visible questions permits Next without a hidden question 
   const next = f.tree.root.findAllByType('PrimaryButton').find(node => node.props.label === 'Next');
   assert.ok(next); assert.equal(next.props.disabled, false);
   await act(() => next.props.onPress());
-  assert.match(f.text(), /Enter available measurements/);
+  assert.match(f.text(), /Review & Submit/);
   assert.doesNotMatch(f.text(), /This field is required/);
-  assert.deepEqual(f.calls, [['step', 2], ['step', 3]]);
+  assert.deepEqual(f.calls, [['step', 2], ['step', 4]]);
   await f.close();
 });
 
@@ -861,17 +861,28 @@ test('SMAPE print remarks omit question 26 for new forms and keep older affirmat
   assert.doesNotMatch(remarks({ otherMedicalCondition: 'yes' }, {}, {}), /26\./);
 });
 
-test('saved SMAPE and MAPE vital signs are gray, read-only, and reflect later clinic corrections', async () => {
+test('legacy vital-sign steps skip directly to review; patient forms never expose clinical inputs', async () => {
   for (const formType of ['smape','mape']) {
     const record={id:'saved',examinationType:formType,patientSubmitted:true,recordType:'patient_medical_record',physicalAssessment:{height:'165',weight:'60'}};
     const f=await fixture([record],{formType,statusOnly:false,realPreview:true,initialStep:3,draft:{recordId:'saved',physical:{height:'999',weight:'999'}}});
     const inputs=()=>f.tree.root.findAllByType('FloatingPatientInput');
-    assert.ok(inputs().length);for(const input of inputs())assert.equal(input.props.editable,false);
-    assert.equal(inputs().find(input=>input.props.label==='Height (cm)').props.value,'165');
+    assert.equal(inputs().length,0);
+    assert.match(f.text(),/Review & Submit/);assert.doesNotMatch(f.text(),/Vital Sign|999/);
     await f.updateRecords([{...record,physicalAssessment:{height:'166',weight:'61'}}]);
-    assert.equal(inputs().find(input=>input.props.label==='Height (cm)').props.value,'166');
+    assert.equal(inputs().length,0);
     await f.close();
     const fresh=await fixture([],{formType,statusOnly:false,realPreview:true,initialStep:3});for(const input of fresh.tree.root.findAllByType('FloatingPatientInput'))assert.equal(input.props.editable,true);await fresh.close();
+  }
+});
+
+test('SMAPE and MAPE submit only patient answers, never measurements left in old drafts', async () => {
+  for (const formType of ['smape','mape']) {
+    let submitted;
+    const f=await fixture([],{formType,statusOnly:false,initialStep:4,draft:{physical:{height:'999',weight:'999',remarks:'Old draft'}},onSubmit:async input=>{submitted=input;return {id:'saved',status:'Pending'};}});
+    const submit=f.tree.root.findAllByType('PrimaryButton').find(node=>node.props.label==='Submit form');assert.ok(submit);
+    await act(()=>submit.props.onPress());
+    assert.equal(submitted.examinationType,formType);assert.ok(Object.values(submitted.physicalAssessment).every(value=>value===''));
+    await f.close();
   }
 });
 
@@ -882,7 +893,7 @@ const pairedSubmissions = ['smape', 'mape'].map((kind, index) => ({
   physicalAssessment: { height: index ? '170' : '165' },
 }));
 
-test('submitted Medical Records match the Complete and View/edit card, without implying clinic approval', async () => {
+test('submitted Medical Records show Pending or Approved next to View/edit', async () => {
   for (const records of [pairedSubmissions, pairedSubmissions.slice(0, 1), []]) {
     const f = await fixture(records, { statusOnly: false, formOpen: false });
     for (const kind of ['smape', 'mape']) {
@@ -895,15 +906,15 @@ test('submitted Medical Records match the Complete and View/edit card, without i
         const card = action.parent.parent;
         assert.ok(card.findAllByType('Text').some(node => node.props.children === examinations.examinationForms[kind].title));
         assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Review or edit your submitted form'));
-        assert.ok(card.findAllByType('Text').some(node => node.props.children === 'Complete'));
+        assert.ok(card.findAllByType('Text').some(node => node.props.children === (kind === 'mape' ? 'Approved' : 'Pending')));
         assert.match(action.props.accessibilityHint, /saved vital signs remain read-only/);
       }
     }
-    assert.equal(f.tree.root.findAllByType('Text').filter(node => node.props.children === 'Complete').length, records.length);
+    assert.equal(f.tree.root.findAllByType('Text').filter(node => ['Approved','Pending'].includes(node.props.children)).length, records.length);
     await f.close();
   }
   const history = await fixture(pairedSubmissions);
-  assert.match(history.text(), /Pending Review/);
+  assert.match(history.text(), /Pending/);
   await history.close();
 });
 

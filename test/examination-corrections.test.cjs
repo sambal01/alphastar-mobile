@@ -12,18 +12,21 @@ for(const type of ['smape','mape']){
  test(type+' staff history corrections are versioned, notify only the owner, and patients cannot change saved vitals',()=>{
   const root={users:{owner:{role:'patient'},other:{role:'patient'},staff:{role:'staff',name:'Synthetic Staff'},doctor:{role:'doctor'}}},now=Date.parse('2026-11-04T02:00:00Z');
   const payload={examinationType:type,personalBackground:{firstName:'Synthetic'},medicalHistory:{},medicalHistoryDetails:{},physicalAssessment:{height:'165',weight:'60'}};
-  submitSmpe(root,payload,{uid:'owner'},{recordKey:'record',medicalRecordId:type.toUpperCase()+'-SYNTHETIC'},now);
+  submitSmpe(root,{...payload,physicalAssessment:{}},{uid:'owner'},{recordKey:'record',medicalRecordId:type.toUpperCase()+'-SYNTHETIC'},now);
+  root.medicalRecords.record.physicalAssessment={...payload.physicalAssessment};
   const input={expectedRevision:1,expectedSubmittedAt:root.medicalRecords.record.submittedAt};workflow.approveSmpe(root,'record',input,{uid:'staff'},now+1);
   const original=structuredClone(root.medicalRecords.record);
-  assert.throws(()=>workflow.updateSmpe(root,'record',{...input,physicalAssessment:{height:'166'}},{uid:'doctor'},now+2),e=>e.code==='SMPE_FORBIDDEN');
+  const doctorCopy=structuredClone(root);
+  assert.equal(workflow.updateSmpe(doctorCopy,'record',{...input,physicalAssessment:{height:'166'}},{uid:'doctor'},now+2).record.physicalAssessment.height,'166');
   const result=workflow.updateSmpe(root,'record',{...input,physicalAssessment:{height:'166'}},{uid:'staff'},now+2);
   assert.equal(result.record.status,'Approved');assert.equal(result.record.revision,2);assert.equal(result.record.reviewedBy,'staff');assert.equal(result.notification.userId,'owner');assert.equal(result.notification.examinationType,type);
   assert.deepEqual(result.record.reviewHistory[0],original.reviewHistory[0]);assert.equal(result.record.reviewHistory[1].physicalAssessment.height,'166');
   assert.throws(()=>workflow.updateSmpe(root,'record',{...input,physicalAssessment:{height:'167'}},{uid:'staff'},now+3),e=>e.code==='SMPE_STALE');
   assert.throws(()=>submitSmpe(root,payload,{uid:'owner'},{recordKey:'record',editing:true},now+3),e=>e.code==='SMPE_VITALS_LOCKED');
   assert.throws(()=>submitSmpe(root,{...payload,physicalAssessment:result.record.physicalAssessment},{uid:'other'},{recordKey:'record',editing:true},now+3),e=>e.code==='MEDICAL_RECORD_FORBIDDEN');
-  const next=submitSmpe(root,{...payload,physicalAssessment:{...result.record.physicalAssessment,remarks:'Updated patient remarks'}},{uid:'owner'},{recordKey:'record',editing:true},now+3);
-  assert.equal(next.record.physicalAssessment.height,'166');assert.equal(next.record.status,'Pending Review');assert.equal(next.record.reviewHistory.length,2);
+  assert.throws(()=>submitSmpe(root,{...payload,physicalAssessment:{...result.record.physicalAssessment,remarks:'Updated patient remarks'}},{uid:'owner'},{recordKey:'record',editing:true},now+3),e=>e.code==='SMPE_VITALS_LOCKED');
+  const next=submitSmpe(root,{...payload,physicalAssessment:{}},{uid:'owner'},{recordKey:'record',editing:true},now+3);
+  assert.equal(next.record.physicalAssessment.height,'166');assert.equal(next.record.status,'Pending');assert.equal(next.record.reviewHistory.length,2);
  });
 }
 test('legacy medical reference labels change without changing database keys',()=>{

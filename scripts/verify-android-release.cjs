@@ -73,7 +73,10 @@ for (const text of [
   'Your request is pending staff approval. Wait for staff to approve it and coordinate your home visit and any payment before proceeding.',
   'Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.',
 ]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
-for (const text of ['Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).', 'Clinic updates']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinic/support hours missing: ' + text);
+for (const text of ['Staff Support is available daily from 7:00 AM to 5:00 PM.', 'Clinic updates']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinic/support hours missing: ' + text);
+assert.ok(!bundle.includes(Buffer.from('Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time).')), 'Old staff-chat time-zone caption is packaged');
+for (const text of ['Medical Records History', 'Medical Forms History', '/patient/clinical-records', 'Findings / results', 'No released medical records yet']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinical history update missing: ' + text);
+assert.ok(!bundle.includes(Buffer.from('Enter available measurements. Leave a field blank if it has not been measured yet.')), 'Removed patient vital-sign entry is still packaged');
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 for (const text of ['Appointment update', 'Prepare a Support Message', 'Message for staff', 'What is it about?', 'What do you need help with?', 'Prepared message (not sent)', 'Copy message', 'alphastar.patient-chat.v1.']) assert.ok(bundle.includes(Buffer.from(text)), 'Saved chat/support/update feature missing: ' + text);
 for (const text of ['Clear Chat', 'Clear this chat?']) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed destructive chat control is still packaged: ' + text);
@@ -96,6 +99,7 @@ for (const required of ['src/App.tsx', 'src/components/RescheduleAppointment.tsx
 for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientAlerts.ts', 'src/theme/popup.ts']) assert.ok(includedSources.includes(required), 'Shared popup source missing: ' + required);
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
 for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts', 'src/lib/clinicHours.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
+for (const required of ['src/components/ClinicalHistory.tsx', 'src/lib/clinicalHistory.ts']) assert.ok(includedSources.includes(required), 'Released medical history source missing: ' + required);
 for(const required of ['schemas/examination-forms.js','schemas/examination-export.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
 assert.ok(includedSources.includes('src/lib/useKeyboardFormScroll.ts'), 'Medical form scroll controller is missing');
 for (const text of ['medical-form-', 'resetToTop']) assert.ok(bundle.includes(Buffer.from(text)), 'Medical section scroll fix missing: ' + text);

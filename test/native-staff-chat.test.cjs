@@ -13,13 +13,28 @@ const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join
 const chat = (id = "a".repeat(64), status = "connected", messages = [], cycle = 1) => ({id,provider:"alphastar",status,cycle,visitorName:"Synthetic Patient",updatedAt:"2026-11-02T05:0"+cycle+":00Z",messages,before:""});
 const press = (tree,label) => tree.root.findAllByType("Pressable").find(node=>node.props.accessibilityLabel===label||text(node)===label);
 
+test('saved system notices hide the time-zone caption without rewriting staff, patient, or stored messages', async () => {
+  for (const caption of ['Philippine time', 'oras sa Pilipinas']) {
+    const original = `Staff Support is available daily from 7:00 AM to 5:00 PM (${caption}).`;
+    const row = chat(undefined, 'connected', ['system', 'staff', 'visitor'].map((sender, index) => ({ id: 'legacy-' + index, sender, name: 'Synthetic', text: original, time: '2026-11-10T01:00:00Z' })));
+    const { Component, reveal } = component({ mergeStaffMessages: merge, openStaffConversation: async () => ({ conversation: row }), readStaffConversation: async () => ({ conversation: row }) });
+    let tree;
+    await Renderer.act(async () => { tree = Renderer.create(React.createElement(Component, { session: { uid: 'synthetic', idToken: 'fake' }, height: 500, onBack() {} })); });
+    await reveal();
+    const messages = tree.root.findAllByType('Text').filter(node => node.props.selectable).map(text);
+    assert.deepEqual(messages, ['Staff Support is available daily from 7:00 AM to 5:00 PM.', original, original]);
+    assert.equal(row.messages[0].text, original);
+    await Renderer.act(async () => tree.unmount());
+  }
+});
+
 test('after hours preserves readable messages, disables connections and sending, and still allows ending', async()=>{
   for(const status of ['welcome','connected','ended']) {
     const row=chat(undefined,status,[{id:'saved',sender:'staff',name:'Saved Staff',text:'Saved conversation',time:'2026-11-10T01:00:00Z'}]);
     let ends=0,requests=0;
     const {Component,reveal}=component({supportOpen:false,mergeStaffMessages:merge,staffMessageId:()=> 'a'.repeat(32),openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row}),requestStaffConnection:async()=>{requests++;},endStaffConversation:async()=>{ends++;row.status='ended';return {conversation:row};}});
     let tree;await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'fake'},height:500,onBack(){},onEnded(){}}));});await reveal();
-    assert.match(text(tree.toJSON()),/Saved conversation/);assert.match(text(tree.toJSON()),/7:00 AM to 5:00 PM/);assert.equal(press(tree,'Send'),undefined);
+    assert.match(text(tree.toJSON()),/Saved conversation/);assert.match(text(tree.toJSON()),/7:00 AM to 5:00 PM/);assert.doesNotMatch(text(tree.toJSON()),/Philippine time|oras sa Pilipinas/i);assert.equal(press(tree,'Send'),undefined);
     if(status==='welcome')assert.equal(press(tree,'Yes, connect me to support').props.disabled,true);
     if(status==='ended')assert.equal(press(tree,'Continue conversation').props.disabled,true);
     if(status==='connected'){await Renderer.act(async()=>press(tree,'End conversation').props.onPress());await Renderer.act(async()=>press(tree,'End conversation').props.onPress());assert.equal(ends,1);}
