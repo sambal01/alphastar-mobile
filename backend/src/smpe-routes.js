@@ -45,6 +45,7 @@ function snapshot(record) {
   }
   for (const key of SECTIONS) copy[key] = JSON.parse(JSON.stringify(record[key] || {}));
   copy.examinationType = examinationType(record);
+  if (record.patientPhoto) copy.patientPhoto = record.patientPhoto;
   copy.revision = revision(record);
   copy.submittedAt = submittedAt(record);
   return copy;
@@ -200,6 +201,7 @@ function submitSmpe(root, payload, actor, ids, now) {
     status: "Pending", revision: existing ? revision(existing) + 1 : 1, createdAt: existing?.createdAt || timestamp,
     updatedAt: timestamp, submittedAt: timestamp, recordedAt: timestamp };
   for (const field of SECTIONS) record[field] = JSON.parse(JSON.stringify(payload[field] || {}));
+  if (payload.patientPhoto !== undefined) record.patientPhoto = require("./examination-photo").examinationPhoto(payload.patientPhoto);
   record.physicalAssessment = JSON.parse(JSON.stringify(existing?.physicalAssessment || {}));
   for (const field of ["staffRemarks", "reviewedAt", "reviewedBy", "reviewerName", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) delete record[field];
   if (reviewHistory.length) record.reviewHistory = reviewHistory;

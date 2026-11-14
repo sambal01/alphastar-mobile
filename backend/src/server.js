@@ -3509,6 +3509,7 @@ function patientMedicalRecordPayload(body = {}) {
   const historyFields = ["frequentSevereHeadache", "dizzinessFaintingSpell", "eyeVisionTrouble", "noseEarThroatProblem", "allergySkinDisease", "tuberculosis", "asthmaLungDisease", "heartDiseaseHeartAttack", "highLowBloodPressure", "stomachLiverIntestinalDisease", "kidneyBladderDisease", "hernia", "diabetesMellitus", "otherEndocrineDisease", "typhoidParatyphoidFever", "hepatitisInfectiousDisease", "sexuallyTransmittedDisease", "cancerTumor", "neurologicDisorders", "mentalDisorderDepressionAnxiety", "arthritisRheumatismFracture", "previousInjuries", "previousOperations", "previousHospitalization", "delayedMenstruation", "otherMedicalCondition"];
   const physicalFields = ["height", "weight", "bloodPressure", "pulseRate", "respiratoryRate", "temperature", "remarks"];
   const cleanedPersonal = Object.fromEntries(personalFields.map((field) => [field, sanitizePlainText(personal[field] || "", 300)]));
+  const patientPhoto = require("./examination-photo").examinationPhoto(source.patientPhoto);
   const cleanedHistory = Object.fromEntries(historyFields.map((field) => {
     const answer = String(history[field] || "").toLowerCase();
     return [field, ["yes", "no"].includes(answer) ? answer : ""];
@@ -3519,6 +3520,7 @@ function patientMedicalRecordPayload(body = {}) {
     examinationType,
     medicalHistory: cleanedHistory,
     medicalHistoryDetails: cleanedDetails,
+    ...(patientPhoto !== undefined ? { patientPhoto } : {}),
     personalBackground: cleanedPersonal,
     physicalAssessment: cleanedPhysical,
   };
@@ -3583,6 +3585,8 @@ app.get("/api/ready", (_req, res) => {
     booking: ready,
     queue: ready,
     medicalRecordTypes: ["smape", "mape"],
+    medicalInfoForms: 1,
+    patientMedicalFormPhoto: true,
     medicalRecordAssessmentCorrections: true,
     clinicalRecords: 1,
     patientEnteredVitals: false,
