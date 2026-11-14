@@ -30,17 +30,21 @@ function controls(native, react = React) {
     Animated: native.Animated, Easing: { out: fn => fn, cubic: value => value ** 3 },
     View: native.View, Text: native.Text, TextInput: native.TextInput, styles,
   });
+  function component(filename) {
   const module = { exports: {} };
-  evaluate(fs.readFileSync(path.join(root, 'src/components/ExaminationKindSelector.tsx'), 'utf8'), {
+  evaluate(fs.readFileSync(path.join(root, 'src/components', filename), 'utf8'), {
     module, exports: module.exports, require(name) {
       if (name === 'react') return react;
       if (name === 'react-native') return native;
+      if (name === './ConnectedSelect') return { __esModule: true, default: component('ConnectedSelect.tsx') };
       if (name === './AppIcon') return { __esModule: true, default: props => React.createElement(native.Text, props, '⌄') };
       if (name === 'react/jsx-runtime') return require(name);
       throw Error('Unexpected control dependency: ' + name);
     },
   });
-  return { FloatingPatientInput, ExaminationKindSelector: module.exports.default };
+  return module.exports.default;
+  }
+  return { FloatingPatientInput, ExaminationKindSelector: component('ExaminationKindSelector.tsx'), ConnectedSelect: component('ConnectedSelect.tsx') };
 }
 function animatedMock() {
   const animations = [];
@@ -49,9 +53,12 @@ function animatedMock() {
     interpolate({ outputRange }) { return { read: () => outputRange[this.value ? 1 : 0] }; }
   }
   const Animated = { Value, Text: 'AnimatedText', View: 'AnimatedView', timing(value, config) {
-    const animation = { config, stopped: false, start() { value.value = config.toValue; }, stop() { this.stopped = true; } };
+    const animation = { config, stopped: false, start(callback) { value.value = config.toValue; callback?.({ finished: true }); }, stop() { this.stopped = true; } };
     animations.push(animation); return animation;
   } };
-  return { animations, native: { Animated, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', StyleSheet: { create: value => value } } };
+  return { animations, native: { Animated, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
+    Modal: props => props.visible ? React.createElement('Modal', props, props.children) : null,
+    useWindowDimensions: () => ({ width: 360, height: 800 }), Keyboard: { dismiss() {}, addListener: () => ({ remove() {} }) },
+    StyleSheet: { create: value => value, absoluteFill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 } } } };
 }
 module.exports = { controls, styles, flatten, animatedMock };

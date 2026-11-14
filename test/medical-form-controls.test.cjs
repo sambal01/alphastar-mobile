@@ -15,35 +15,39 @@ test('simplified form guidance uses Medical Form and the Profile Account history
   }
 });
 
-test('student selector opens inside one attached rounded box and closes smoothly after either selection', async () => {
+test('student selector opens in an anchored portal without moving the original box and closes after either selection', async () => {
   const { native, animations } = animatedMock(), { ExaminationKindSelector } = controls(native);
   const choices = []; let tree;
   function Host() {
     const [value, setValue] = React.useState(null);
     return React.createElement(ExaminationKindSelector, { value, onChange(value) { choices.push(value); setValue(value); } });
   }
-  await act(() => { tree = create(React.createElement(Host)); });
+  await act(() => { tree = create(React.createElement(Host), { createNodeMock: () => ({ measureInWindow: callback => callback(16, 100, 328, 58) }) }); });
   const trigger = () => tree.root.findByProps({ testID: 'examination-kind-trigger' });
   const menu = () => tree.root.findByProps({ testID: 'examination-kind-menu' });
   const box = () => tree.root.findByProps({ testID: 'examination-kind-box' });
-  assert.equal(menu().parent, box()); assert.equal(trigger().parent, box());
-  assert.equal(menu().props.style.height.read(), 0); assert.equal(menu().props.pointerEvents, 'none');
+  assert.equal(trigger().parent, box());
+  assert.equal(tree.root.findAllByType('Modal').length, 0);
   assert.equal(flatten(box().props.style).overflow, 'hidden');
   assert.equal(tree.root.findAllByType('Modal').length, 0);
   for (const [label, value] of [['Student', 'smape'], ['Non-student', 'mape'], ['Student', 'smape']]) {
     await act(() => trigger().props.onPress());
     assert.equal(trigger().props.accessibilityState.expanded, true);
-    assert.equal(menu().props.style.height.read(), 113);
-    assert.equal(menu().props.style.opacity, undefined, 'No fading blank white menu');
+    const popup=tree.root.findByProps({testID:'examination-kind-popup'});
+    assert.equal(flatten(popup.props.style).position,'absolute');
+    assert.equal(flatten(popup.props.style).top,100);
+    assert.equal(flatten(popup.props.style).left,16);
+    assert.equal(flatten(popup.props.style).width,328);
+    assert.equal(trigger().parent,box(),'The original trigger stays in its original box');
     await act(() => tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
     assert.equal(trigger().props.accessibilityState.expanded, false);
-    assert.equal(menu().props.style.height.read(), 0);
+    assert.equal(tree.root.findAllByType('Modal').length,0);
     assert.ok(trigger().findAllByType('Text').some(node => node.props.children === label));
     assert.equal(choices.at(-1), value);
   }
-  await act(() => trigger().props.onPress()); await act(() => trigger().props.onPress());
+  await act(() => trigger().props.onPress()); await act(() => tree.root.findByProps({testID:'examination-kind-active-trigger'}).props.onPress());
   assert.equal(trigger().props.accessibilityState.expanded, false);
-  assert.ok(animations.every(animation => animation.config.duration === 180 && animation.config.useNativeDriver === false));
+  assert.ok(animations.every(animation => [140,170].includes(animation.config.duration) && animation.config.useNativeDriver === true));
   await act(() => tree.unmount()); assert.ok(animations.every(animation => animation.stopped));
 });
 
@@ -76,6 +80,20 @@ test('floating labels stay inside the input and preserve typing, focus, submit a
   assert.equal(label().top.read(), 26, 'Clearing restores the label smoothly');
   assert.ok(animations.every(animation => animation.config.duration === 170));
   await act(() => tree.unmount()); assert.ok(animations.every(animation => animation.stopped));
+});
+
+test('a selector near the screen bottom opens above and dismisses without changing the selection', async () => {
+  const { native } = animatedMock(), { ConnectedSelect } = controls(native); let tree, changes = 0;
+  await act(() => { tree = create(React.createElement(ConnectedSelect, {
+    accessibilityLabel: 'Sex', label: 'Sex', placeholder: 'Sex', value: 'Female',
+    options: ['Male','Female','Prefer not to say'].map(value=>({value,label:value})), onChange(){changes++;},
+  }), { createNodeMock: () => ({ measureInWindow: callback => callback(16, 680, 328, 76) }) }); });
+  await act(() => tree.root.findByProps({testID:'connected-select-trigger'}).props.onPress());
+  const popup=flatten(tree.root.findByProps({testID:'connected-select-popup'}).props.style);
+  assert.equal(popup.bottom,44); assert.equal(popup.top,undefined);
+  await act(() => tree.root.findByProps({accessibilityLabel:'Close choices'}).props.onPress());
+  assert.equal(tree.root.findAllByType('Modal').length,0); assert.equal(changes,0);
+  await act(() => tree.unmount());
 });
 
 test('filled and read-only fields keep consistent white-card geometry without border-masking labels', async () => {

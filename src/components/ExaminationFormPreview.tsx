@@ -1,12 +1,12 @@
 import React,{useState} from "react";
 import {Image,ScrollView,StyleSheet,Text,useWindowDimensions,View} from "react-native";
 import {examinationType} from "../lib/examinations";
-import {examinationLayout,type ExaminationPrintData} from "../lib/examinationPrint";
+import {examinationLayout,examinationPrintData,type ExaminationPrintData} from "../lib/examinationPrint";
 type Props=ExaminationPrintData&{showForm?:boolean;questions:readonly (readonly [string,string])[]};
 export default function ExaminationFormPreview({showForm=true,questions,...data}:Props){
   const {width:viewport}=useWindowDimensions(),[available,setAvailable]=useState(0);
   if(!showForm)return null;
-  const type=examinationType(data),layout=examinationLayout(data,questions),{form}=layout,width=available||Math.max(1,viewport-32),scale=width/form.width;
+  const type=examinationType(data),layout=examinationLayout(examinationPrintData(data),questions),{form}=layout,width=available||Math.max(1,viewport-32),scale=width/form.width;
   const source=type==="mape"?require("../../assets/MAPE-preview.png"):require("../../assets/SMAPE-preview.png");
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{width:"100%",marginTop:8}} onLayout={e=>setAvailable(Math.round(e.nativeEvent.layout.width))}>
     <View accessibilityLabel={"Read-only preview of the completed Alphastar "+form.label+" form"} style={{width,height:layout.height*scale,position:"relative",backgroundColor:"#fff"}}>

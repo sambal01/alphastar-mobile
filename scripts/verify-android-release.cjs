@@ -76,7 +76,7 @@ for (const text of [
   'Your request is pending staff approval. Wait for approval and staff instructions before proceeding with your home visit or any payment. View your request in Appointment Schedule or Notifications.',
 ]) assert.ok(!bundle.includes(Buffer.from(text)), 'Removed booking instructions are still packaged: ' + text);
 for (const text of ['Staff Support is available daily from 7:00 AM to 5:00 PM.', 'Clinic updates']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinic/support hours missing: ' + text);
-for (const text of ['Medical Records History', 'Medical Forms History', '/patient/clinical-records', 'Findings / results', 'No released medical records yet']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinical history update missing: ' + text);
+for (const text of ['Medical Records History', 'Medical Forms History', '/patient/clinical-records', 'Findings / results', 'No medical results yet']) assert.ok(bundle.includes(Buffer.from(text)), 'Clinical history update missing: ' + text);
 assert.ok(!bundle.includes(Buffer.from('Enter available measurements. Leave a field blank if it has not been measured yet.')), 'Removed patient vital-sign entry is still packaged');
 for (const text of ['No, stay logged in', 'Yes, log out', 'Keep appointment', 'Back to Notifications']) assert.ok(bundle.includes(Buffer.from(text)), 'Shared dialog/notification flow missing: ' + text);
 for (const text of ['Appointment update', 'Prepare a Support Message', 'Message for staff', 'What is it about?', 'What do you need help with?', 'Prepared message (not sent)', 'Copy message', 'alphastar.patient-chat.v1.']) assert.ok(bundle.includes(Buffer.from(text)), 'Saved chat/support/update feature missing: ' + text);
@@ -113,7 +113,10 @@ assert.ok(/onPress=\{onOpenMedicalHistory\}[^\n]*text="Medical Forms History"/.t
 assert.ok(appSource.includes('style={styles.recordInputSurface}'), 'Input labels are not anchored to the input surface');
 assert.ok(!appSource.includes('const longLabel = label.length > 18'), 'Old floating-label geometry is still packaged');
 const selectorIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/ExaminationKindSelector.tsx'));
-assert.ok(selectorIndex>=0 && map.sourcesContent[selectorIndex].includes('testID="examination-kind-box"'), 'Attached patient-type dropdown is missing');
+assert.ok(selectorIndex>=0 && map.sourcesContent[selectorIndex].includes('ConnectedSelect'), 'Attached patient-type dropdown is missing');
+const connectedIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/ConnectedSelect.tsx'));
+assert.ok(connectedIndex>=0 && map.sourcesContent[connectedIndex].includes('<Modal transparent'), 'Stationary anchored selector is missing');
+assert.ok(appSource.includes('Sharing.shareAsync(uri') && !appSource.includes('await FileSystem.deleteAsync(uri, {idempotent:true})'), 'Native PDF file must survive the viewer hand-off');
 const clinicalIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/ClinicalHistory.tsx'));
 assert.ok(clinicalIndex>=0 && !map.sourcesContent[clinicalIndex].includes('onPress={onOpenForms}'), 'Old clinical-page forms-history shortcut is still packaged');
 const mainActions = appSource.match(/const assistantQuickActions:[\s\S]*?\n\];/)[0];

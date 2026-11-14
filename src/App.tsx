@@ -1,9 +1,10 @@
 import { bookingRequest } from "./lib/booking";
 import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, examinationApplicationStatus, type ExaminationType } from "./lib/examinations";
-import type { ExaminationPrintData } from "./lib/examinationPrint";
+import { examinationPrintData, type ExaminationPrintData } from "./lib/examinationPrint";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import ExaminationKindSelector from "./components/ExaminationKindSelector";
+import ConnectedSelect from "./components/ConnectedSelect";
 import ExaminationFormPreview from "./components/ExaminationFormPreview";
 import PreviousMedicalForms from "./components/PreviousMedicalForms";
 import { previousExaminationForms, type PreviousExaminationForm } from "./lib/examinationHistory";
@@ -53,6 +54,7 @@ import { StatusBar } from "expo-status-bar";
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import { Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold } from "@expo-google-fonts/poppins";
 import {
   Inter_400Regular,
@@ -4431,7 +4433,7 @@ export default function App() {
             }}
             style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
           >
-            <AppIcon name="chevron-left" size={24} color="#111827" />
+            <AppIcon name="chevron-left" size={24} color={screen === "records" ? "#0f766e" : "#111827"} />
           </Pressable>}
           {screen === "appointments" ? <View style={styles.bookAppointmentHeaderCopy}>
             <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2} style={[styles.notificationTitle, styles.bookAppointmentHeaderTitle]}>Book Appointment</Text>
@@ -4445,7 +4447,7 @@ export default function App() {
             numberOfLines={1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical Forms History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Form" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical Forms History" : recordsFormOpen ? recordsResumeStep === 2 ? "Medical History" : recordsResumeStep === 4 ? "Review & Submit" : "Patient Information" : "Medical Form" : "Queue"}
           </Text>}
         </View>
       )}
@@ -4496,7 +4498,7 @@ export default function App() {
           }}
         />
       )}
-      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} forms={data?.records || []} onEditForm={type=>{medicalHistoryReturnRef.current=null;setRecordsExaminationType(type);setRecordsResumeStep(1);recordsStepRef.current=1;setRecordsFormOpen(true);setOpenLatestRecordForEdit(true);openScreen("records");}} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
+      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} onOpenForm={() => { medicalHistoryReturnRef.current = null; setRecordsFormOpen(false); setRecordsSavedFormOpen(false); setOpenLatestRecordForEdit(false); openScreen("records"); }} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
         <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
           {loading && !data && (
             <View style={styles.loadingBar}>
@@ -5605,18 +5607,26 @@ async function launchSmpePrintPreview(data: {
   try {
     const templateBase64 = await loadSmpeTemplateBase64(data.examinationType);
     const { fillExaminationPdf } = require("../schemas/examination-pdf");
-    const base64 = await fillExaminationPdf(templateBase64, data, medicalHistoryQuestions);
+    const base64 = await fillExaminationPdf(templateBase64, examinationPrintData(data), medicalHistoryQuestions);
     if (printWindow) {
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], {type:"application/pdf"}));
       printWindow.location.replace(url);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } else {
+      if (!FileSystem.cacheDirectory) throw new Error("PDF storage is unavailable. Please restart the app and try again.");
       const uri = FileSystem.cacheDirectory + "alphastar-" + (data.examinationType || "smape") + "-" + Date.now() + ".pdf";
-      try {
-        await FileSystem.writeAsStringAsync(uri, base64, {encoding:FileSystem.EncodingType.Base64});
+      await FileSystem.writeAsStringAsync(uri, base64, {encoding:FileSystem.EncodingType.Base64});
+      const file = await FileSystem.getInfoAsync(uri);
+      if (!file.exists || file.isDirectory || !file.size) throw new Error("The PDF could not be prepared. Please try again.");
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: "Save or open your medical form" });
+      } else {
         await Print.printAsync({ uri });
-      } finally { await FileSystem.deleteAsync(uri, {idempotent:true}).catch(() => {}); }
+      }
+      // Android printAsync resolves when its window opens, not when reading
+      // finishes. Keep the private cache file for the PDF/print application.
+      // The operating system may reclaim cache files later; never delete here.
     }
   } catch (error) {
     printWindow?.close();
@@ -5783,46 +5793,11 @@ function ChoiceField({
   options: readonly string[];
   value: string;
 }) {
-  const [open, setOpen] = useState(false);
   return <View style={[styles.recordChoiceFieldWrap, containerStyle]}>
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: open }}
-      onPress={() => { Keyboard.dismiss(); setOpen(true); }}
-      style={[styles.recordChoiceField, open && styles.recordDateFieldActive, error && styles.recordFloatingInputError]}
-    >
-      <View style={styles.recordDateFieldCopy}>
-        {Boolean(value) && <Text style={styles.recordDateFieldLabel}>{label}</Text>}
-        <Text numberOfLines={1} style={[styles.recordDateFieldValue, !value && styles.recordDateFieldPlaceholder]}>{value || label}</Text>
-      </View>
-      <AppIcon name="chevron-down" size={18} color="#0f8f82" />
-    </Pressable>
+    <ConnectedSelect accessibilityLabel={label} label={label} placeholder={label} value={value}
+      options={options.map(option => ({ value: option, label: option }))} onChange={onChange}
+      fieldStyle={{ minHeight: 76 }} error={Boolean(error)} />
     {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
-    <Modal animationType="fade" onRequestClose={() => setOpen(false)} transparent visible={open}>
-      <View style={styles.recordDateModalBackdrop}>
-        <View style={styles.recordChoiceModal}>
-          <View style={styles.recordDateModalTopRow}>
-            <Text style={styles.recordDateModalTitle}>{label}</Text>
-            <Pressable accessibilityLabel="Close choices" accessibilityRole="button" onPress={() => setOpen(false)} style={styles.recordDateModalClose}>
-              <AppIcon name="x" size={19} color="#0f766e" />
-            </Pressable>
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
-          {options.map((option) => <Pressable
-            key={option}
-            accessibilityRole="button"
-            accessibilityState={{ selected: option === value }}
-            onPress={() => { onChange(option); setOpen(false); }}
-            style={[styles.recordChoiceOption, option === value && styles.recordChoiceOptionSelected]}
-          >
-            <Text style={[styles.recordChoiceOptionText, option === value && styles.recordChoiceOptionTextSelected]}>{option}</Text>
-            {option === value && <AppIcon name="check" size={17} color="#0f766e" />}
-          </Pressable>)}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
   </View>;
 }
 
@@ -6092,7 +6067,7 @@ function Records({
   }, [formOpen, step]);
 
   const canContinue = step === 1
-    ? personalBackgroundFields.every(([key]) => String(personalBackground[key] || "").trim())
+    ? personalBackgroundFields.every(([key]) => key === "requestedBy" || String(personalBackground[key] || "").trim())
     : step === 2
       ? medicalHistoryQuestions.every(([key]) => medicalHistory[key] === "yes" || medicalHistory[key] === "no")
       : true;
@@ -6110,7 +6085,7 @@ function Records({
   const validatePersonalBackground = () => {
     const errors: Record<string, string> = {};
     personalBackgroundFields.forEach(([key]) => {
-      if (!String(personalBackground[key] || "").trim()) errors[key] = "This field is required.";
+      if (key !== "requestedBy" && !String(personalBackground[key] || "").trim()) errors[key] = "This field is required.";
     });
     const age = String(personalBackground.age || "").trim();
     const emailAddress = String(personalBackground.emailAddress || "").trim();
@@ -6285,7 +6260,7 @@ function Records({
               const details = statusRecord.medicalHistoryDetails?.[key];
               return <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
             })}
-            {examinationType(statusRecord) === "mape" && <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>Last Menstrual Period</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal.lastMenstrualPeriod || "Not provided"}</Text></View>}
+            <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{examinationType(statusRecord) === "mape" ? "26. Last Menstrual Period" : "26. Remarks"}</Text><Text style={styles.recordSubmittedDetailValue}>{(examinationType(statusRecord) === "mape" ? submittedPersonal.lastMenstrualPeriod : statusRecord.medicalHistoryDetails?.otherMedicalCondition) || "Not provided"}</Text></View>
             <Text style={styles.recordReviewHeading}>Vital Sign</Text>
             {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{statusRecord.physicalAssessment?.[key] || "Not provided"}</Text></View>)}
             {!!statusRecord.physicalAssessment?.remarks && <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>Remarks</Text><Text style={styles.recordSubmittedDetailValue}>{statusRecord.physicalAssessment.remarks}</Text></View>}
@@ -6346,20 +6321,21 @@ function Records({
       <View style={{gap:16}}>
         <View style={{paddingVertical:8,gap:8}}><Text style={styles.recordSectionTitle}>Patient Information</Text><Text style={styles.recordSectionSubtitle}>Complete your medical information form. Select your patient type to get started.</Text></View>
         <ExaminationKindSelector value={selectedKind} onChange={setSelectedKind}/>
-        <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacyPolicy} style={styles.recordSafetyCard}>
-          <Image accessible={false} resizeMode="contain" source={recordSafetyImage} style={styles.recordSafetyImage} />
-        </Pressable>
         <Pressable accessibilityRole="button" disabled={!selectedKind || !smpeDraftReady} onPress={()=>{
           if (!selectedKind) return;
           if (selectedKind !== formType) { onChooseForm?.(selectedKind); return; }
           initialRecordOpened.current = true; openForm();
         }} style={[styles.recordLandingNext,{opacity:selectedKind && smpeDraftReady?1:.5}]}><Text style={styles.recordLandingNextText}>Next</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacyPolicy} style={styles.recordSafetyImageCard}>
+          <Image accessible={false} resizeMode="stretch" source={recordSafetyImage} style={styles.recordSafetyBannerImage} />
+        </Pressable>
       </View>
     </ScrollView>
     <Modal animationType="fade" transparent visible={medicalRecordSuccessVisible} onRequestClose={() => setMedicalRecordSuccessVisible(false)}>
       <View style={styles.resetSuccessBackdrop}>
         <View style={styles.resetSuccessCard}>
           <Text allowFontScaling={false} style={styles.resetSuccessTitle}>{lastSubmitWasEdit ? "Changes saved" : "Medical record submitted"}</Text>
+          <Text style={[styles.recordSectionSubtitle, { textAlign: "center", marginTop: 12 }]}>Your form is pending clinic review. Clinic staff will check your information and enter your vital signs.</Text>
           <View style={styles.logoutConfirmActions}>
             <Pressable accessibilityHint="Closes this message without undoing your submission" accessibilityRole="button" onPress={() => setMedicalRecordSuccessVisible(false)} style={styles.logoutConfirmNoButton}>
               <Text style={styles.logoutConfirmNoText}>Done</Text>
@@ -6397,7 +6373,6 @@ function Records({
     {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
       <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
         <View style={styles.recordSectionCopy}>
-          <Text style={styles.recordSectionTitle}>Patient Information</Text>
           <Text style={styles.recordSectionSubtitle}>Your personal details</Text>
         </View>
       </View>
@@ -6445,7 +6420,7 @@ function Records({
       error={personalFieldErrors[key]}
       inputRef={(input) => { personalInputRefs.current[key] = input; }}
       keyboardType={key === "emailAddress" ? "email-address" : key === "contactNumber" || key === "guardianContactNumber" || key === "emergencyContactNumber" || key === "age" ? "phone-pad" : "default"}
-      label={key === "guardianContactNumber" ? "Guardian's Phone" : label}
+      label={key === "guardianContactNumber" ? "Guardian's Phone" : key === "requestedBy" ? "Requested By (optional)" : label}
       onChangeText={(value) => {
         setPersonalBackground((current) => ({ ...current, [key]: value }));
         setPersonalFieldErrors((current) => {
@@ -6473,14 +6448,8 @@ function Records({
     </View>}
 
     {step === 2 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
-      {formType === "mape" && <FloatingPatientInput label="Last Menstrual Period (optional)" accessibilityLabel="Last Menstrual Period" containerStyle={styles.recordPersonalGridItem} value={personalBackground.lastMenstrualPeriod || ""} onChangeText={value=>setPersonalBackground(current=>({...current,lastMenstrualPeriod:value}))} />}
-      <View style={styles.recordSectionHeader}>
-        <View style={styles.recordSectionCopy}>
-          <Text style={styles.recordSectionTitle}>Medical History</Text>
-          <Text style={styles.recordSectionSubtitle}>Answer every question with Yes or No.</Text>
-        </View>
-      </View>
-      <Text style={styles.medicalHistoryPrompt}>HAVE YOU EVER BEEN DIAGNOSED WITH OR DO YOU PRESENTLY HAVE ANY OF THE FOLLOWING?</Text>
+      <Text style={styles.medicalHistoryPrompt}>HAVE YOU EVER BEEN DIAGNOSED WITH, OR DO YOU CURRENTLY HAVE, ANY OF THE FOLLOWING?</Text>
+      <Text style={[styles.recordSectionSubtitle, { marginBottom: 14 }]}>Answer every question with Yes or No.</Text>
       {medicalHistoryQuestions.map(([key, label], index) => <View key={key} style={[styles.historyQuestion, medicalHistoryErrors[key] && styles.historyQuestionError]}>
         <Text style={styles.historyQuestionText}>{index + 1}. {label}</Text>
         <View style={styles.historyAnswers}>
@@ -6518,12 +6487,23 @@ function Records({
           value={medicalHistoryDetails[key] || ""}
         />}
       </View>)}
+      <View style={styles.historyQuestion}>
+        <Text style={styles.historyQuestionText}>{formType === "mape" ? "26. Last Menstrual Period (optional)" : "26. Remarks (optional)"}</Text>
+        <TextInput accessibilityLabel={formType === "mape" ? "Last Menstrual Period" : "Remarks"}
+          ref={input => { recordInputRefs.current["history-extra"] = input; }} multiline={formType === "smape"} maxLength={formType === "smape" ? 500 : 300}
+          onFocus={() => recordKeyboard.focusInput(recordInputRefs.current["history-extra"])}
+          onBlur={() => recordKeyboard.blurInput(recordInputRefs.current["history-extra"])}
+          onContentSizeChange={recordKeyboard.keepFocusedVisible}
+          onChangeText={value => formType === "mape" ? setPersonalBackground(current => ({ ...current, lastMenstrualPeriod: value })) : setMedicalHistoryDetails(current => ({ ...current, otherMedicalCondition: value }))}
+          placeholder={formType === "mape" ? "Enter a date, if applicable" : "Add any information you would like the clinic to know"} placeholderTextColor="#777b80"
+          style={[styles.recordFieldInput, styles.recordDetailsInput]} value={formType === "mape" ? personalBackground.lastMenstrualPeriod || "" : medicalHistoryDetails.otherMedicalCondition || ""} />
+      </View>
     </View>}
 
     {(step === 4 || step === 6) && <View>
       <View style={styles.recordSectionHeader}>
         <View style={styles.recordSectionCopy}>
-          <Text style={styles.recordSectionTitle}>{step === 6 ? "Your medical record" : "Review & Submit"}</Text>
+          {step === 6 && <Text style={styles.recordSectionTitle}>Your medical record</Text>}
           <Text style={styles.recordSectionSubtitle}>{step === 6 ? "View the information you submitted to the clinic." : "Review your medical record before submitting."}</Text>
         </View>
       </View>
@@ -6564,7 +6544,7 @@ function Records({
           const details = step === 6 ? activeRecord?.medicalHistoryDetails?.[key] : medicalHistoryDetails[key];
           return <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
         })}
-        {formType === "mape" && <View style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>Last Menstrual Period</Text><Text style={styles.recordReviewValue}>{(step === 6 ? activeRecord?.personalBackground?.lastMenstrualPeriod : personalBackground.lastMenstrualPeriod) || "Not provided"}</Text></View>}
+        <View style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{formType === "mape" ? "26. Last Menstrual Period" : "26. Remarks"}</Text><Text style={styles.recordReviewValue}>{(formType === "mape" ? step === 6 ? activeRecord?.personalBackground?.lastMenstrualPeriod : personalBackground.lastMenstrualPeriod : step === 6 ? activeRecord?.medicalHistoryDetails?.otherMedicalCondition : medicalHistoryDetails.otherMedicalCondition) || "Not provided"}</Text></View>
         {step === 6 && <><Text style={styles.recordReviewHeading}>Vital signs · Clinic entry</Text>
         {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{activeRecord?.physicalAssessment?.[key] || "Not recorded by the clinic"}</Text></View>)}</>}
       </View>
@@ -11943,7 +11923,7 @@ const styles = StyleSheet.create({
     color: "#111827",
   },
   smpeFormHeader: { ...headerDividerShadow, borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0 },
-  smpeHeaderTitle: { flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
+  smpeHeaderTitle: { flex: 1, color: "#0f766e", fontSize: 20, lineHeight: 28, minWidth: 0, textTransform: "uppercase" },
   appointmentScheduleHeader: { ...headerDividerShadow, borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0 },
   appointmentScheduleHeaderTitle: { fontSize: 22, lineHeight: 30, minWidth: 0 },
   bookAppointmentHeaderTitle: { fontSize: 24, lineHeight: 32, minWidth: 0, textAlign: "left" },
@@ -13042,7 +13022,7 @@ const styles = StyleSheet.create({
   recordPersonalForm: { backgroundColor: "transparent", borderRadius: 0, paddingBottom: 0, paddingHorizontal: 0, paddingTop: 0 },
   recordPersonalSectionHeader: { marginBottom: 6 },
   recordPersonalGrid: { width: "100%", gap: 14 },
-  recordPersonalGridItem: { width: "100%", backgroundColor: "#fff", borderRadius: 12, minHeight: 76, padding: 0 },
+  recordPersonalGridItem: { width: "100%", minHeight: 76, padding: 0 },
   recordPhotoCard: { width: "100%", backgroundColor: "#fff", borderRadius: 12, padding: 16, borderWidth: 1, borderColor: "#badfd6" },
   recordSafetyCard: { width: "100%", borderRadius: 16, overflow: "hidden" },
   recordSafetyImage: { width: "100%", aspectRatio: 1999 / 786 },

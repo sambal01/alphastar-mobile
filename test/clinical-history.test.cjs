@@ -4,7 +4,7 @@ const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOpt
 function fixture(read){
  const module={exports:{}},timers=[],listeners={};
  const labels={clinicalNoteLabels:{findings:"Findings / results",followUp:"Follow-up instructions"},clinicalVitalLabels:{bloodPressure:"Blood pressure (mmHg)"},loadClinicalHistory:read};
- vm.runInNewContext(compile("src/components/ClinicalHistory.tsx"),{module,exports:module.exports,Date,Intl,Map,Error,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==="react")return React;if(name==="react/jsx-runtime")return require(name);if(name==="react-native")return {ActivityIndicator:"ActivityIndicator",Pressable:"Pressable",RefreshControl:"RefreshControl",ScrollView:"ScrollView",Text:"Text",View:"View",StyleSheet:{create:value=>value},BackHandler:{addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}},AppState:{currentState:"active",addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}}};if(name==="../lib/examinations")return require('./helpers/examinations.cjs');if(name==="../lib/clinicalHistory")return labels;if(name==="../theme/typography")return {typography:{}};throw Error(name);}});
+ vm.runInNewContext(compile("src/components/ClinicalHistory.tsx"),{module,exports:module.exports,Date,Intl,Map,Error,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==="react")return React;if(name==="react/jsx-runtime")return require(name);if(name.endsWith('.png'))return 'medical-history-illustration';if(name==="react-native")return {Image:"Image",ActivityIndicator:"ActivityIndicator",Pressable:"Pressable",RefreshControl:"RefreshControl",ScrollView:"ScrollView",Text:"Text",View:"View",StyleSheet:{create:value=>value},BackHandler:{addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}},AppState:{currentState:"active",addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}}};if(name==="../lib/clinicalHistory")return labels;if(name==="../theme/typography")return {typography:{}};throw Error(name);}});
  return {Component:module.exports.default,timers,listeners};
 }
 const flatten=node=>typeof node==="string"?node:(node?.children||[]).map(flatten).join(" ");
@@ -20,8 +20,8 @@ test("mobile history loads released records grouped by month and opens a read-on
  await Renderer.act(async()=>button(tree,"View Synthetic Consultation result from Nov 1, 2026").props.onPress());
  assert.match(flatten(tree.toJSON()),/Synthetic released finding/);assert.match(flatten(tree.toJSON()),/120\/80/);assert.match(flatten(tree.toJSON()),/Reviewed by:\s+Synthetic Reviewer/);
  assert.equal(tree.root.findAllByType("TextInput").length,0);
- await Renderer.act(async()=>button(tree,"‹ Back").props.onPress());assert.equal(backs,0);assert.doesNotMatch(flatten(tree.toJSON()),/Synthetic released finding/);
- await Renderer.act(async()=>button(tree,"‹ Back").props.onPress());assert.equal(backs,1);
+ await Renderer.act(async()=>button(tree,"Back").props.onPress());assert.equal(backs,0);assert.doesNotMatch(flatten(tree.toJSON()),/Synthetic released finding/);
+ await Renderer.act(async()=>button(tree,"Back").props.onPress());assert.equal(backs,1);
  await Renderer.act(async()=>tree.unmount());
 });
 test("failed history requests can retry without clearing any saved medical record",async()=>{
@@ -30,6 +30,14 @@ test("failed history requests can retry without clearing any saved medical recor
  assert.match(flatten(tree.toJSON()),/Synthetic connection failure/);assert.doesNotMatch(flatten(tree.toJSON()),/Clear|Delete/);
  await Renderer.act(async()=>button(tree,"Retry").props.onPress());assert.match(flatten(tree.toJSON()),/Synthetic Consultation/);assert.equal(calls,2);
  await Renderer.act(async()=>tree.unmount());
+});
+
+test("the empty results page opens Medical Form without showing SMAPE or MAPE application cards",async()=>{
+ const {Component}=fixture(async()=>[]);let tree,opens=0;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:"patient",idToken:"fake"},bottomInset:0,onBack(){},onOpenForm(){opens++;}}));});
+ assert.match(flatten(tree.toJSON()),/No medical results yet/);assert.doesNotMatch(flatten(tree.toJSON()),/SMAPE|MAPE|View \/ edit/);
+ await Renderer.act(async()=>tree.root.findAllByType("Text").find(node=>node.props.accessibilityLabel==="Open Medical Form").props.onPress());
+ assert.equal(opens,1);await Renderer.act(async()=>tree.unmount());
 });
 test("switching accounts hides old history immediately and ignores late responses for the old account",async()=>{
  const requests={};const {Component}=fixture(session=>new Promise(resolve=>requests[session.uid]=resolve));let tree;
@@ -43,7 +51,7 @@ test("switching accounts hides old history immediately and ignores late response
 });
 test("mobile history refreshes on app resume and periodically without creating or modifying visits",async()=>{
  let calls=0;const {Component,timers,listeners}=fixture(async()=>{calls++;return calls===1?[]:[row()];});let tree;
- await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:"patient",idToken:"fake"},bottomInset:0,onBack(){}}));});assert.match(flatten(tree.toJSON()),/No released medical records yet/);
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:"patient",idToken:"fake"},bottomInset:0,onBack(){}}));});assert.match(flatten(tree.toJSON()),/No medical results yet/);
  await Renderer.act(async()=>listeners.change("active"));assert.match(flatten(tree.toJSON()),/Synthetic Consultation/);
  await Renderer.act(async()=>timers[0]());assert.equal(calls,3);
  await Renderer.act(async()=>tree.unmount());

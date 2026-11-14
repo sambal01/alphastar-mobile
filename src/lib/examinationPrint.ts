@@ -13,6 +13,13 @@ export type ExaminationLayout = {
   bands:{source?:number;top:number;height:number;borders?:number[]}[];
   entries:{key:string;value:string;lines:string[];x:number;y:number;width:number;height:number;font:number;kind:string}[];
 };
+/** Patient remarks use their existing history slot, never the staff-only vital-sign fields. */
+export function examinationPrintData(data: ExaminationPrintData): ExaminationPrintData {
+  const patientRemarks = examinationType(data) === "smape" ? String(data.medicalHistoryDetails.otherMedicalCondition || "").trim() : "";
+  if (!patientRemarks) return data;
+  return { ...data, medicalHistoryDetails: { ...data.medicalHistoryDetails, otherMedicalCondition: "" },
+    physicalAssessment: { ...data.physicalAssessment, remarks: [...new Set([patientRemarks, String(data.physicalAssessment.remarks || "").trim()].filter(Boolean))].join("\n") } };
+}
 const renderer = require("../../schemas/examination-export") as {
   layout:(data:ExaminationPrintData,questions:readonly (readonly [string,string])[])=>ExaminationLayout;
   buildHtml:(data:ExaminationPrintData,template:string,questions:readonly (readonly [string,string])[])=>string;
