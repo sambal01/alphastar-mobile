@@ -1,7 +1,12 @@
 import { bookingRequest } from "./lib/booking";
 import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, examinationApplicationStatus, type ExaminationType } from "./lib/examinations";
-import { buildExaminationPrintHtml, examinationLayout, type ExaminationPrintData } from "./lib/examinationPrint";
+import type { ExaminationPrintData } from "./lib/examinationPrint";
+import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import ExaminationKindSelector from "./components/ExaminationKindSelector";
 import ExaminationFormPreview from "./components/ExaminationFormPreview";
+import PreviousMedicalForms from "./components/PreviousMedicalForms";
+import { previousExaminationForms, type PreviousExaminationForm } from "./lib/examinationHistory";
 import ServiceTimeSlots from "./components/ServiceTimeSlots";
 import BookingDatePicker from "./components/BookingDatePicker";
 import PatientBirthDateCalendar from "./components/PatientBirthDateCalendar";
@@ -787,7 +792,6 @@ const assistantQuickActions: AssistantAction[] = [
   { id: "privacy-policy", kind: "quick", label: "Privacy Policy" },
   { id: "terms-and-conditions", kind: "quick", label: "Terms and Conditions" },
   { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
-  { id: "support-message", kind: "quick", label: "Prepare a Support Message" },
   { id: "staff", kind: "staff", label: "Talk to Staff Support" },
 ];
 
@@ -1047,8 +1051,8 @@ const screenTitles: Record<Screen, string> = {
   privacyPolicy: "Privacy Policy",
   termsAndConditions: "Terms and Conditions",
   queue: "Live Queue",
-  records: "Medical Records",
-  clinicalHistory: "Medical Records History",
+  records: "Medical Info Form",
+  clinicalHistory: "Medical Records",
 };
 
 const navLabels: Partial<Record<Screen, string>> = {
@@ -1057,6 +1061,7 @@ const navLabels: Partial<Record<Screen, string>> = {
   profile: "Profile",
   queue: "Queue",
   records: "Form",
+  clinicalHistory: "Records",
 };
 
 const navIcons: Partial<Record<Screen, FeatherIconName>> = {
@@ -1065,9 +1070,10 @@ const navIcons: Partial<Record<Screen, FeatherIconName>> = {
   profile: "user",
   queue: "clock",
   records: "file-text",
+  clinicalHistory: "folder",
 };
 
-const patientNavItems = ["dashboard", "records", "profile"] as const;
+const patientNavItems = ["dashboard", "clinicalHistory", "records", "profile"] as const;
 
 const helpIcons: Partial<Record<Screen, FeatherIconName>> = {
   appointments: "calendar",
@@ -1154,7 +1160,7 @@ export default function App() {
   const restoredPatientUidRef = useRef<string | null>(null);
   const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState(false);
   const scheduleNotificationReturnRef = useRef<{ patientId: string; returnScreen: Screen } | null>(null);
-  const medicalHistoryReturnRef = useRef<"profile" | "notifications" | null>(null);
+  const medicalHistoryReturnRef = useRef<"profile" | "notifications" | "clinicalHistory" | null>(null);
   const medicalHistoryNotificationsReturnRef = useRef<Screen>("dashboard");
   const medicalHistoryRecordIdRef = useRef<string | null>(null);
   const medicalHistoryDetailBackRef = useRef<(() => void) | null>(null);
@@ -2309,7 +2315,7 @@ export default function App() {
         ? "dashboard"
         : previousScreenRef.current;
     }
-    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "profile";
+    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "clinicalHistory";
     medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(true);
     openScreen("records");
@@ -2321,7 +2327,7 @@ export default function App() {
       medicalHistoryDetailBackRef.current();
       return;
     }
-    const returnScreen = medicalHistoryReturnRef.current || "profile";
+    const returnScreen = medicalHistoryReturnRef.current || "clinicalHistory";
     medicalHistoryReturnRef.current = null;
     medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(false);
@@ -4395,7 +4401,7 @@ export default function App() {
       {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "schedule" && styles.appointmentScheduleHeader, screen === "appointments" && styles.bookAppointmentHeader, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeFormHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeader]}>
           {screen !== "appointments" && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && <Pressable
-            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "clinicalHistory" ? "Medical Records" : medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
             accessibilityState={{ disabled: screen === "reschedule" && loading }}
             disabled={screen === "reschedule" && loading}
@@ -4439,7 +4445,7 @@ export default function App() {
             numberOfLines={1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Records" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Info Form" : "Queue"}
           </Text>}
         </View>
       )}
@@ -4490,7 +4496,7 @@ export default function App() {
           }}
         />
       )}
-      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "profile")} /> : screen === "records" ? (
+      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} forms={data?.records || []} onEditForm={type=>{medicalHistoryReturnRef.current=null;setRecordsExaminationType(type);setRecordsResumeStep(1);recordsStepRef.current=1;setRecordsFormOpen(true);setOpenLatestRecordForEdit(true);openScreen("records");}} onOpenForms={openMedicalHistory} onOpenPrivacy={() => openScreen("privacyPolicy")} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
         <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
           {loading && !data && (
             <View style={styles.loadingBar}>
@@ -5535,22 +5541,21 @@ const physicalAssessmentFields = [
   ["height", "Height (cm)"], ["weight", "Weight (kg)"], ["bloodPressure", "Blood Pressure"], ["pulseRate", "Pulse Rate (bpm)"], ["respiratoryRate", "Respiratory Rate (cpm)"], ["temperature", "Temperature (°C)"],
 ] as const;
 
-const smpeTemplateAssets = { smape: Asset.fromModule(require("../assets/SMAPE.jpg")), mape: Asset.fromModule(require("../assets/MAPE.jpg")) };
-const smpePrintWidth = 595.27559;
+const smpeTemplateAssets = { smape: Asset.fromModule(require("../assets/SMAPE.pdf")), mape: Asset.fromModule(require("../assets/MAPE.pdf")) };
 
 async function loadSmpeTemplateBase64(type: ExaminationType = "smape") {
   const smpeTemplateAsset = smpeTemplateAssets[type];
   if (Platform.OS === "web") {
     const response = await fetch(smpeTemplateAsset.uri);
-    if (!response.ok) throw new Error("The SMAPE form image could not be loaded.");
+    if (!response.ok) throw new Error("The medical form PDF could not be loaded.");
     const imageBlob = await response.blob();
     return await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error("The SMAPE form image could not be read."));
+      reader.onerror = () => reject(new Error("The medical form PDF could not be read."));
       reader.onload = () => {
         const base64 = String(reader.result || "").split(",")[1] || "";
         if (base64) resolve(base64);
-        else reject(new Error("The SMAPE form image is empty."));
+        else reject(new Error("The medical form PDF is empty."));
       };
       reader.readAsDataURL(imageBlob);
     });
@@ -5584,11 +5589,8 @@ function getSmpeRemarks(
   return [...historyRemarks, legacyRemarks, String(physicalAssessment.remarks || "").trim()].filter(Boolean).join("; ");
 }
 
-function buildSmpePrintHtml(data: ExaminationPrintData, templateBase64: string) {
-  return buildExaminationPrintHtml(data, templateBase64, medicalHistoryQuestions);
-}
-
 async function launchSmpePrintPreview(data: {
+  patientPhoto?: string;
   examinationType?: ExaminationType;
   personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
   medicalHistory: Record<string, string | undefined>;
@@ -5602,15 +5604,19 @@ async function launchSmpePrintPreview(data: {
   }
   try {
     const templateBase64 = await loadSmpeTemplateBase64(data.examinationType);
-    const html = buildSmpePrintHtml(data, templateBase64);
+    const { fillExaminationPdf } = require("../schemas/examination-pdf");
+    const base64 = await fillExaminationPdf(templateBase64, data, medicalHistoryQuestions);
     if (printWindow) {
-      printWindow.onload = () => { printWindow?.focus(); printWindow?.print(); };
-      printWindow.document.open();
-      printWindow.document.write(html);
-      printWindow.document.close();
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], {type:"application/pdf"}));
+      printWindow.location.replace(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     } else {
-      const layout = examinationLayout(data, medicalHistoryQuestions);
-      await Print.printAsync({ html, width: smpePrintWidth, height: Math.max(841.88976, layout.height * smpePrintWidth / layout.form.width), margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      const uri = FileSystem.cacheDirectory + "alphastar-" + (data.examinationType || "smape") + "-" + Date.now() + ".pdf";
+      try {
+        await FileSystem.writeAsStringAsync(uri, base64, {encoding:FileSystem.EncodingType.Base64});
+        await Print.printAsync({ uri });
+      } finally { await FileSystem.deleteAsync(uri, {idempotent:true}).catch(() => {}); }
     }
   } catch (error) {
     printWindow?.close();
@@ -5865,7 +5871,7 @@ function Records({
   const keyboardPersonalFieldKeys = personalBackgroundFields.map(([key]) => key).filter(key => key !== "dateOfBirth" && !personalChoiceOptions[key]);
   const form = examinationForms[formType];
   const initialPersonal = useMemo(() => ({
-    companyOccupation: "", emergencyContactName: "", emergencyContactNumber: "", age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
+    presentAddress: "", requestedBy: "", lastMenstrualPeriod: "", companyOccupation: "", emergencyContactName: "", emergencyContactNumber: "", age: "", civilStatus: "", contactNumber: profile?.phone || profile?.contactNumber || "", dateOfBirth: "", emailAddress: profile?.email || "", firstName: "", guardianContactNumber: "", guardianName: "", lastName: "", middleName: "", placeOfBirth: "", relationship: "", religion: "", school: "", sex: "",
   }), [profile?.contactNumber, profile?.email, profile?.phone]);
   const emptyHistory = useMemo(
     () => Object.fromEntries(medicalHistoryQuestions.map(([key]) => [key, ""])) as Record<string, "" | "yes" | "no">,
@@ -5886,6 +5892,7 @@ function Records({
   const recordInputRefs = useRef<Record<string, TextInput | null>>({});
   const formWasOpenRef = useRef(formOpen);
   const [smpeDraft, setSmpeDraft, clearSmpeDraft, smpeDraftReady] = usePatientDraft(patientUid, draftName, () => ({
+    patientPhoto: "",
     recordId: null as string | null,
     personal: initialPersonal,
     history: emptyHistory,
@@ -5902,9 +5909,12 @@ function Records({
   }, [activeRecordId, formOpen, smpeDraftReady, statusOnly, onSavedRecordOpenChange]);
   const [medicalRecordSuccessVisible, setMedicalRecordSuccessVisible] = useState(false);
   const [lastSubmitWasEdit, setLastSubmitWasEdit] = useState(false);
-  const [recordSearch, setRecordSearch] = useState("");
+  const [selectedKind, setSelectedKind] = useState<ExaminationType | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoBusyRef = useRef(false);
   const [medicalHistorySearch, setMedicalHistorySearch] = useState("");
   const [selectedStatusRecordId, setSelectedStatusRecordId] = useState<string | null>(null);
+  const [selectedPreviousForm, setSelectedPreviousForm] = useState<Pick<PreviousExaminationForm, "key" | "ref"> | null>(null);
   const [printingRecordId, setPrintingRecordId] = useState<string | null>(null);
   const printPendingRef = useRef(false);
   const savedRecordsRef = useRef(records);
@@ -5920,6 +5930,26 @@ function Records({
   const [personalFieldErrors, setPersonalFieldErrors] = useState<Record<string, string>>({});
   const personalInputRefs = useRef<Record<string, TextInput | null>>({});
   const personalBackground = smpeDraft.personal;
+  async function attachPatientPhoto() {
+    if (photoBusyRef.current) return;
+    const context = printContextRef.current;
+    photoBusyRef.current = true; setPhotoBusy(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,aspect:[1,1],quality:1});
+      if (result.canceled || !context.active) return;
+      const image = result.assets[0], side = Math.min(image.width,image.height);
+      const editor = ImageManipulator.manipulate(image.uri);
+      editor.crop({originX:Math.floor((image.width-side)/2),originY:Math.floor((image.height-side)/2),width:side,height:side}).resize({width:300,height:300});
+      const rendered = await editor.renderAsync();
+      const saved = await rendered.saveAsync({format:SaveFormat.JPEG,compress:.7,base64:true});
+      try {
+        if (!context.active || context.uid !== patientUid) return;
+        if (!saved.base64 || saved.base64.length > 179000) throw new Error("Please choose a smaller photo.");
+        setSmpeField("patientPhoto", "data:image/jpeg;base64," + saved.base64);
+      } finally { await FileSystem.deleteAsync(saved.uri,{idempotent:true}).catch(()=>{}); }
+    } catch (error) { if (context.active) Alert.alert("Photo could not be attached", friendlyErrorMessage(error)); }
+    finally { photoBusyRef.current = false; if (context.active) setPhotoBusy(false); }
+  }
   const setPersonalBackground = (value: React.SetStateAction<typeof initialPersonal>) => setSmpeField("personal", value);
   const medicalHistory = smpeDraft.history;
   const setMedicalHistory = (value: React.SetStateAction<typeof emptyHistory>) => setSmpeField("history", value);
@@ -5933,15 +5963,6 @@ function Records({
     initialRecordOpened.current = true;
     if (!patientDrafts.peek(patientUid, draftName) && latestRecord) openSavedRecord(latestRecord, true);
   }, [statusOnly, formOpen, smpeDraftReady, latestRecord?.id, step]);
-  const recordSearchQuery = examinationReference(recordSearch.trim()).toLowerCase();
-  const showStudentRecord = !recordSearchQuery || [
-    "student medical & physical examination",
-    "student medical and physical examination",
-    "smpe",
-    "form",
-    examinationReference(latestRecord?.medicalRecordId),
-    latestRecord?.submittedAt || latestRecord?.recordedAt || "",
-  ].some((value) => value.toLowerCase().includes(recordSearchQuery));
   useEffect(() => {
     if (smpeDraftReady && openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
   }, [smpeDraftReady, openLatestRecordForEdit, latestRecord?.id, formType]);
@@ -5969,9 +5990,13 @@ function Records({
       })
     : [];
   const effectiveStatusRecordId = selectedStatusRecordId || statusRecordId;
-  const statusRecord = effectiveStatusRecordId
+  const currentStatusRecord = effectiveStatusRecordId
     ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || examinationReference(record.medicalRecordId) === examinationReference(effectiveStatusRecordId))) || null
     : latestRecord;
+  const previousForms = useMemo(() => previousExaminationForms(records, patientUid, examinationType(currentStatusRecord)), [records, patientUid, currentStatusRecord?.examinationType]);
+  const statusRecord = selectedPreviousForm
+    ? previousForms.find(form => form.key === selectedPreviousForm.key && form.ref === selectedPreviousForm.ref)?.record || null
+    : currentStatusRecord;
   const statusSummaryRecords = submittedMedicalRecords;
   const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
   const viewSubmittedRecord = (record: MedicalRecord) => {
@@ -5980,6 +6005,7 @@ function Records({
     // and from the patient's unfinished SMAPE draft.
     Keyboard.dismiss();
     setMedicalHistorySearch("");
+    setSelectedPreviousForm(null);
     setSelectedStatusRecordId(record.id);
     onHistoryRecordChange?.(record.id);
     setStep(6);
@@ -5997,7 +6023,7 @@ function Records({
     try {
       // Snapshot this exact saved record; live updates and unfinished drafts
       // must not replace its measurements while the print service opens.
-      const input = JSON.parse(JSON.stringify({ examinationType: examinationType(saved), personalBackground: saved.personalBackground || {},
+      const input = JSON.parse(JSON.stringify({ patientPhoto: saved.patientPhoto || "", examinationType: examinationType(saved), personalBackground: saved.personalBackground || {},
         medicalHistory: saved.medicalHistory || {}, medicalHistoryDetails: saved.medicalHistoryDetails || {},
         physicalAssessment: saved.physicalAssessment || {} }));
       await launchSmpePrintPreview(input);
@@ -6014,6 +6040,7 @@ function Records({
     const backToHistory = () => {
       Keyboard.dismiss();
       setMedicalHistorySearch("");
+      setSelectedPreviousForm(null);
       setSelectedStatusRecordId(null);
       onHistoryRecordChange?.(null);
       setStep(0);
@@ -6037,7 +6064,7 @@ function Records({
     setMedicalHistoryErrors({});
     // Viewing a submitted record is not an unfinished edit. Start the draft
     // only when the patient changes a field, retaining the record ID in state.
-    clearSmpeDraft({ recordId: record.id, personal: { ...initialPersonal, ...(record.personalBackground || {}) },
+    clearSmpeDraft({ patientPhoto: record.patientPhoto || "", recordId: record.id, personal: { ...initialPersonal, ...(record.personalBackground || {}) },
       history: { ...emptyHistory, ...(record.medicalHistory || {}) }, details: record.medicalHistoryDetails || {},
       physical: { bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "", ...(record.physicalAssessment || {}) } });
     onFormOpenChange(true);
@@ -6108,9 +6135,9 @@ function Records({
     const contactKey = formType === "mape" ? "emergencyContactNumber" : "guardianContactNumber";
     const guardianContactNumber = String(personalBackground[contactKey] || "").replace(/[\s-]/g, "");
     if (age && (!/^\d{1,3}$/.test(age) || Number(age) < 1 || Number(age) > 120)) errors.age = "Enter an age from 1 to 120.";
-    if (emailAddress && !/^[^\s@]+@gmail\.com$/i.test(emailAddress)) errors.emailAddress = "Use a valid @gmail.com address.";
+    if (formType === "smape" && emailAddress && !/^[^\s@]+@gmail\.com$/i.test(emailAddress)) errors.emailAddress = "Use a valid @gmail.com address.";
     if (contactNumber && !mobileNumber.test(contactNumber)) errors.contactNumber = "Enter a valid mobile number.";
-    if (guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors[contactKey] = "Enter a valid mobile number.";
+    if (formType === "smape" && guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors[contactKey] = "Enter a valid mobile number.";
     setPersonalFieldErrors(errors);
     const firstInvalidField = personalBackgroundFields.map(([key]) => key).find((key) => errors[key]);
     if (firstInvalidField) personalInputRefs.current[firstInvalidField]?.focus();
@@ -6137,7 +6164,7 @@ function Records({
     setStep(0);
     setPersonalFieldErrors({});
     setMedicalHistoryErrors({});
-    clearSmpeDraft({ recordId: null, personal: initialPersonal, history: emptyHistory, details: {},
+    clearSmpeDraft({ patientPhoto: "", recordId: null, personal: initialPersonal, history: emptyHistory, details: {},
       physical: { bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" } });
   };
 
@@ -6145,6 +6172,7 @@ function Records({
     try {
       const wasEditing = Boolean(activeRecordId);
       const record = await onSubmit({
+        patientPhoto: smpeDraft.patientPhoto || "",
         examinationType: formType,
         medicalHistory: medicalHistory as Record<string, "yes" | "no">,
         medicalHistoryDetails,
@@ -6240,6 +6268,19 @@ function Records({
           <AppIcon name="x" size={18} color="#71827e" />
         </Pressable>}
       </View>}
+      {showingSubmittedDetails && currentStatusRecord && <PreviousMedicalForms
+        key={`${patientUid}:${examinationType(currentStatusRecord)}`}
+        forms={previousForms}
+        historical={Boolean(selectedPreviousForm)}
+        onSelect={form => {
+          setSelectedPreviousForm({ key: form.key, ref: form.ref });
+          historyScrollRef.current?.scrollTo({ y: 0, animated: false });
+        }}
+        onCurrent={() => {
+          setSelectedPreviousForm(null);
+          historyScrollRef.current?.scrollTo({ y: 0, animated: false });
+        }}
+      />}
       {showingSubmittedDetails && !statusRecord ? <View style={styles.recordStatusCard}>
         <Text style={styles.recordStatusCardTitle}>Record unavailable</Text>
         <Text style={styles.recordSubmittedDetailValue}>This medical record is not available right now. Use the back arrow to return to Medical History.</Text>
@@ -6252,7 +6293,7 @@ function Records({
           <View>
             <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
             {examinationPersonalFields(examinationType(statusRecord)).filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
-            <Text style={styles.recordReviewHeading}>{examinationType(statusRecord) === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
+            {examinationType(statusRecord) === "smape" && <Text style={styles.recordReviewHeading}>Guardian Information</Text>}
             {examinationPersonalFields(examinationType(statusRecord)).filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
             <Text style={styles.recordReviewHeading}>Medical History</Text>
             {medicalHistoryQuestions.map(([key, label]) => {
@@ -6260,11 +6301,13 @@ function Records({
               const details = statusRecord.medicalHistoryDetails?.[key];
               return <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
             })}
+            {examinationType(statusRecord) === "mape" && <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>Last Menstrual Period</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal.lastMenstrualPeriod || "Not provided"}</Text></View>}
             <Text style={styles.recordReviewHeading}>Vital Sign</Text>
             {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{statusRecord.physicalAssessment?.[key] || "Not provided"}</Text></View>)}
             {!!statusRecord.physicalAssessment?.remarks && <View style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>Remarks</Text><Text style={styles.recordSubmittedDetailValue}>{statusRecord.physicalAssessment.remarks}</Text></View>}
           </View>
           <SmpeFormPreview
+            patientPhoto={statusRecord.patientPhoto}
             examinationType={examinationType(statusRecord)}
             showForm={false}
             personalBackground={submittedPersonal}
@@ -6281,7 +6324,7 @@ function Records({
         <View style={styles.medicalHistoryEmptyCard}>
           <Image accessibilityLabel="Medical history illustration" resizeMode="contain" source={medicalHistoryImage} style={styles.medicalHistoryEmptyIllustration} />
           <Text style={styles.medicalHistoryEmptyTitle}>No records submitted yet</Text>
-          <Text style={styles.medicalHistoryEmptyText}>You don’t have any submitted medical forms yet. Open Medical Records to <Text
+          <Text style={styles.medicalHistoryEmptyText}>You don’t have any submitted medical forms yet. Open Medical Info Form to <Text
             accessibilityHint="Opens the available medical forms without changing your saved drafts"
             accessibilityLabel="Go to Medical Records"
             accessibilityRole="link"
@@ -6295,7 +6338,6 @@ function Records({
   }
 
   if (step === 0) {
-    const availableForms = (["smape", "mape"] as const).filter(kind => !recordSearchQuery || [kind, examinationForms[kind].title, ...records.filter(record => examinationType(record) === kind).map(record => examinationReference(record.medicalRecordId))].some(value => value.toLowerCase().includes(recordSearchQuery)));
     const openForm = () => {
       if (!smpeDraftReady) return;
       if (patientDrafts.peek(patientUid, draftName)) {
@@ -6317,63 +6359,14 @@ function Records({
     };
     return <>
     <ScrollView contentContainerStyle={styles.recordStartContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.recordScrollView}>
-      <View style={styles.recordSearchBox}>
-        <AppIcon name="search" size={21} color="#71827e" />
-        <TextInput
-          accessibilityLabel="Search medical records"
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChangeText={setRecordSearch}
-          placeholder="Search records, services, or date..."
-          placeholderTextColor="#71827e"
-          returnKeyType="search"
-          style={styles.recordSearchInput}
-          value={recordSearch}
-        />
-        {!!recordSearch && <Pressable accessibilityLabel="Clear search" accessibilityRole="button" onPress={() => setRecordSearch("")} style={styles.recordSearchClear}>
-          <AppIcon name="x" size={18} color="#71827e" />
-        </Pressable>}
-      </View>
-      <View style={styles.recordAvailableRow}>
-        <Text style={styles.recordListSectionTitle}>Available</Text>
-      </View>
-      {availableForms.map(kind => {
-        const saved = records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === kind).sort((a,b) => Date.parse(b.submittedAt || b.recordedAt || "") - Date.parse(a.submittedAt || a.recordedAt || ""))[0];
-        const openSelectedForm = () => {
-          if (kind !== formType) { onChooseForm?.(kind); return; }
-          initialRecordOpened.current = true;
-          openForm();
-        };
-        return <View key={kind} style={styles.recordListItem}>
-          <Image accessibilityLabel="Alphastar Clinic logo" resizeMode="contain" source={profileLogoImage} style={styles.recordListLogo}/>
-          <View style={styles.recordListCopy}>
-            <Text numberOfLines={2} ellipsizeMode="tail" style={styles.recordListTitle}>{saved ? examinationForms[kind].title : examinationForms[kind].label}</Text>
-            <Text style={styles.recordListText}>{saved ? "Review or edit your submitted form" : examinationForms[kind].title}</Text>
-          </View>
-          {saved ? <View style={styles.recordListCompletedActions}>
-            <View accessibilityLabel={examinationForms[kind].label + " application " + examinationApplicationStatus(saved)} style={styles.recordListCompleteBadge}><Text style={styles.recordListCompleteText}>{examinationApplicationStatus(saved)}</Text></View>
-            <Pressable accessibilityRole="button" accessibilityLabel={"View or edit " + examinationForms[kind].label + " form"} accessibilityHint="Opens your editable patient form; saved vital signs remain read-only" onPress={openSelectedForm}
-              style={({pressed}) => [styles.recordListEditCue, pressed && styles.recordListEditCuePressed]}><Text style={styles.recordListEditCueText}>View / edit</Text></Pressable>
-          </View> : <Pressable accessibilityRole="button" accessibilityLabel={"Open " + examinationForms[kind].label + " form"} onPress={openSelectedForm}
-            style={({pressed}) => [styles.recordListArrow, pressed && styles.recordListArrowPressed]}><AppIcon name="chevron-right" size={20} color="#ffffff"/></Pressable>}
-        </View>;
-      })}
-      {!availableForms.length && <View style={styles.recordSearchEmpty}><Text style={styles.recordSearchEmptyText}>No medical record matches that search.</Text></View>}
-      <View style={styles.recordSafetyImageCard}>
-        <Image
-          accessibilityLabel="Keep Your Records Safe. Learn more about how your medical information is protected."
-          resizeMode="contain"
-          source={recordSafetyImage}
-          style={styles.recordSafetyBannerImage}
-        />
-        <Pressable
-          accessibilityHint="Opens the Alphastar Privacy Policy"
-          accessibilityLabel="Learn More about privacy"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onOpenPrivacyPolicy}
-          style={({ pressed }) => [styles.recordSafetyLearnMoreHitbox, pressed && styles.recordSafetyLearnMorePressed]}
-        />
+      <View style={{gap:16}}>
+        <View style={{paddingVertical:8,gap:8}}><Text style={styles.recordSectionTitle}>Patient Information</Text><Text style={styles.recordSectionSubtitle}>Complete your medical information form. Select your patient type to get started.</Text></View>
+        <ExaminationKindSelector value={selectedKind} onChange={setSelectedKind}/>
+        <Pressable accessibilityRole="button" disabled={!selectedKind || !smpeDraftReady} onPress={()=>{
+          if (!selectedKind) return;
+          if (selectedKind !== formType) { onChooseForm?.(selectedKind); return; }
+          initialRecordOpened.current = true; openForm();
+        }} style={[styles.recordListEditCue,{alignSelf:"stretch",minHeight:50,alignItems:"center",justifyContent:"center",opacity:selectedKind?1:.5}]}><Text style={styles.recordListEditCueText}>Continue</Text></Pressable>
       </View>
     </ScrollView>
     <Modal animationType="fade" transparent visible={medicalRecordSuccessVisible} onRequestClose={() => setMedicalRecordSuccessVisible(false)}>
@@ -6415,6 +6408,7 @@ function Records({
     >
       <View style={styles.recordFlowBody}>
     {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
+      <ExaminationKindSelector value={formType} onChange={kind=>{ if(kind!==formType) onChooseForm?.(kind); }}/>
       <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
         <View style={styles.recordSectionCopy}>
           <Text style={styles.recordSectionTitle}>Patient Information</Text>
@@ -6484,9 +6478,17 @@ function Records({
     />}
   </Fragment>)}
       </View>
+      <View style={[styles.recordPersonalGridItem,{marginTop:14,gap:12}]}>
+        <Text style={styles.recordSectionSubtitle}>1×1 patient photo (optional)</Text>
+        <Text style={styles.muted}>Attach a clear, square photo. It will appear in the photo box on your medical form.</Text>
+        {!!smpeDraft.patientPhoto && <Image accessibilityLabel="Attached patient photo" source={{uri:smpeDraft.patientPhoto}} style={{width:96,height:96,borderRadius:8,alignSelf:"center"}}/>}
+        <Pressable accessibilityRole="button" disabled={photoBusy} onPress={()=>void attachPatientPhoto()} style={styles.recordListEditCue}><Text style={styles.recordListEditCueText}>{photoBusy?"Preparing photo…":smpeDraft.patientPhoto?"Replace photo":"Attach photo"}</Text></Pressable>
+        {!!smpeDraft.patientPhoto && <Pressable accessibilityRole="button" disabled={photoBusy} onPress={()=>setSmpeField("patientPhoto","")} style={{padding:12,alignItems:"center"}}><Text style={styles.recordListEditCueText}>Remove photo</Text></Pressable>}
+      </View>
     </View>}
 
     {step === 2 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
+      {formType === "mape" && <FloatingPatientInput label="Last Menstrual Period (optional)" accessibilityLabel="Last Menstrual Period" containerStyle={styles.recordPersonalGridItem} value={personalBackground.lastMenstrualPeriod || ""} onChangeText={value=>setPersonalBackground(current=>({...current,lastMenstrualPeriod:value}))} />}
       <View style={styles.recordSectionHeader}>
         <View style={styles.recordSectionCopy}>
           <Text style={styles.recordSectionTitle}>Medical History</Text>
@@ -6541,6 +6543,7 @@ function Records({
         </View>
       </View>
       {step === 6 && <SmpeFormPreview
+        patientPhoto={activeRecord?.patientPhoto}
         examinationType={formType}
         personalBackground={{ ...initialPersonal, ...(activeRecord?.personalBackground || {}) }}
         medicalHistory={activeRecord?.medicalHistory || {}}
@@ -6568,7 +6571,7 @@ function Records({
         />}
         <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
         {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
-        <Text style={styles.recordReviewHeading}>{formType === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
+        {formType === "smape" && <Text style={styles.recordReviewHeading}>Guardian Information</Text>}
         {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
         <Text style={styles.recordReviewHeading}>Medical History</Text>
         {medicalHistoryQuestions.map(([key, label]) => {
@@ -6576,6 +6579,7 @@ function Records({
           const details = step === 6 ? activeRecord?.medicalHistoryDetails?.[key] : medicalHistoryDetails[key];
           return <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{answer === "yes" ? `Yes${details ? ` — ${details}` : ""}` : answer === "no" ? "No" : "Not provided"}</Text></View>;
         })}
+        {formType === "mape" && <View style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>Last Menstrual Period</Text><Text style={styles.recordReviewValue}>{(step === 6 ? activeRecord?.personalBackground?.lastMenstrualPeriod : personalBackground.lastMenstrualPeriod) || "Not provided"}</Text></View>}
         {step === 6 && <><Text style={styles.recordReviewHeading}>Vital signs · Clinic entry</Text>
         {physicalAssessmentFields.map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{activeRecord?.physicalAssessment?.[key] || "Not recorded by the clinic"}</Text></View>)}</>}
       </View>
@@ -6965,8 +6969,6 @@ function Profile({
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
         <MenuRow attention={profileNeedsAttention} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
-        <MenuRow divider onPress={() => onOpenMedicalHistory()} text="Medical Forms History" />
-        <MenuRow divider onPress={() => onOpen("clinicalHistory")} text="Medical Records History" />
         <MenuRow attention={authenticatorNoticeUnread} attentionLabel="New authenticator option" onPress={() => onOpen("securitySettings")} text="Security Settings" />
       </View>
 
@@ -8178,9 +8180,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Open Medical Records and choose SMAPE for Student Medical & Physical Examination, or MAPE for Medical & Physical Examination. SMAPE asks for school and guardian information; MAPE asks for company/occupation and emergency-contact information. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Profile > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
-        "Sa Medical Records, piliin ang SMAPE para sa Student Medical & Physical Examination o MAPE para sa Medical & Physical Examination. May school at guardian information ang SMAPE; may company/occupation at emergency-contact information ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Profile > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
-        "Sa Medical Records, piliin ang SMAPE o MAPE. SMAPE has school and guardian details; MAPE has company/occupation and emergency-contact details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Profile > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Open Medical Info Form and choose Student (SMAPE) or Non-student (MAPE). SMAPE asks for school and guardian information; MAPE asks for your present address and who requested the examination. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Records > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
+        "Sa Medical Info Form, piliin ang Student (SMAPE) o Non-student (MAPE). May school at guardian information ang SMAPE; may present address at Requested By ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Records > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Sa Medical Info Form, piliin ang Student (SMAPE) o Non-student (MAPE). SMAPE has school and guardian details; MAPE has present address and Requested By details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Records > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
       ),
       [
         { id: "open-records", kind: "quick", label: "Go to Medical Records" },
@@ -8305,8 +8307,8 @@ function Chat({
 
   function showMedicalRecordStatus(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Profile > Medical History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Medical History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
-      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Medical History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Medical History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
+      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Records > Medical Forms History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Records > Medical Forms History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
+      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Records > Medical Forms History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Records > Medical Forms History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
       { id: "open-medical-history", kind: "quick", label: "Open Medical History" },
       { id: "open-records", kind: "quick", label: "Go to Medical Records" },
       { id: "staff", kind: "staff", label: "Talk to Staff Support" },
@@ -8352,8 +8354,8 @@ function Chat({
         "Wala akong verified na price quote. Makipag-ugnayan sa clinic staff para kumpirmahin ang kasalukuyang presyo at requirements. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
       ],
       results: [
-        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Medical History.",
-        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Medical History.",
+        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Records > Medical Forms History.",
+        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Records > Medical Forms History.",
       ],
       preparation: [
         "Preparation depends on the exact service or test. Ask clinic staff for instructions. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions.",
@@ -13052,8 +13054,8 @@ const styles = StyleSheet.create({
   recordFloatingLabelRaised: { backgroundColor: "#ffffff", color: "#0f766e", paddingHorizontal: 3 },
   recordPersonalForm: { backgroundColor: "transparent", borderRadius: 0, paddingBottom: 0, paddingHorizontal: 0, paddingTop: 0 },
   recordPersonalSectionHeader: { marginBottom: 6 },
-  recordPersonalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
-  recordPersonalGridItem: { marginBottom: 12, width: "47.5%" },
+  recordPersonalGrid: { width: "100%", gap: 14 },
+  recordPersonalGridItem: { width: "100%", backgroundColor: "#fff", borderRadius: 12, padding: 18, borderWidth: 1, borderColor: "#e0eeea", minHeight: 98 },
   recordGuardianSectionHeader: { marginBottom: 6, width: "100%" },
   recordPhysicalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   recordPhysicalGridItem: { marginBottom: 12, width: "47.5%" },

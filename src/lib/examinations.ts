@@ -1,6 +1,6 @@
 import type { MedicalRecord, PatientMedicalRecordPersonalBackground } from "./api";
 export type ExaminationType = "smape" | "mape";
-type Layout = {label:string;title:string;image:string;width:number;height:number;personal:[string,number,number,number,number][];history:{top:number;row:number;centers:number[];height:number};remarks:number[];vitals:[string,number,number,number,number][]};
+type Layout = {label:string;title:string;image:string;pdf:string;photo:number[];width:number;height:number;personal:[string,number,number,number,number][];history:{top:number;row:number;centers:number[];height:number};remarks:number[];vitals:[string,number,number,number,number][]};
 export const examinationForms = require("../../schemas/examination-forms") as Record<ExaminationType,Layout>;
 export function examinationType(record?: Pick<MedicalRecord,"examinationType"> | null): ExaminationType { return record?.examinationType === "mape" ? "mape" : "smape"; }
 export const examinationReference = (value:unknown):string => String(value??"").replace(/^SMPE-/i,"SMAPE-");
@@ -15,6 +15,7 @@ const common: [keyof PatientMedicalRecordPersonalBackground,string][] = [
   ["lastName","Last Name"],["firstName","First Name"],["middleName","Middle Name"],["sex","Sex"],["age","Age"],["dateOfBirth","Date of Birth (YYYY-MM-DD)"],["placeOfBirth","Place of Birth"],["civilStatus","Civil Status"],["religion","Religion"],["emailAddress","Email Address"],["contactNumber","Contact Number"]
 ];
 export function examinationPersonalFields(type:ExaminationType): [keyof PatientMedicalRecordPersonalBackground,string][] {
-  return [...common,...(type === "mape" ? [["companyOccupation","Company / Occupation"],["emergencyContactName","Emergency Contact Name"],["relationship","Relationship to You"],["emergencyContactNumber","Emergency Contact Number"]] : [["school","School"],["guardianName","Guardian's Name"],["relationship","Guardian's Relationship to You"],["guardianContactNumber","Guardian's Contact Number"]]) as [keyof PatientMedicalRecordPersonalBackground,string][]];
+  if (type === "mape") return [["lastName","Last Name"],["firstName","First Name"],["middleName","Middle Name"],["presentAddress","Present Address"],["age","Age"],["sex","Sex"],["civilStatus","Civil Status"],["contactNumber","Contact Number"],["requestedBy","Requested By"]];
+  return [...common, ["school","School"],["guardianName","Guardian's Name"],["relationship","Guardian's Relationship to You"],["guardianContactNumber","Guardian's Contact Number"]];
 }
 export const examinationContactFields = new Set<string>(["guardianName","relationship","guardianContactNumber","emergencyContactName","emergencyContactNumber"]);

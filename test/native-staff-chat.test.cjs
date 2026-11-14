@@ -13,6 +13,19 @@ const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join
 const chat = (id = "a".repeat(64), status = "connected", messages = [], cycle = 1) => ({id,provider:"alphastar",status,cycle,visitorName:"Synthetic Patient",updatedAt:"2026-11-02T05:0"+cycle+":00Z",messages,before:""});
 const press = (tree,label) => tree.root.findAllByType("Pressable").find(node=>node.props.accessibilityLabel===label||text(node)===label);
 
+test('ending appends system feedback inside the existing transcript, with no separate modal or page',async()=>{
+ const row=chat(undefined,'connected',[{id:'patient',sender:'visitor',text:'Synthetic original question',time:'2026-11-14T02:00:00Z'},{id:'staff',sender:'staff',name:'Sample Staff',text:'Synthetic original reply',time:'2026-11-14T02:01:00Z'}]);
+ const {Component,reveal}=component({mergeStaffMessages:merge,openStaffConversation:async()=>({conversation:row}),readStaffConversation:async()=>({conversation:row})});
+ let tree;await Renderer.act(()=>{tree=Renderer.create(React.createElement(Component,{session:{uid:'synthetic',idToken:'token'},height:500,onBack(){}}));});await reveal();
+ const history=tree.root.findByProps({testID:'staff-chat-history'});
+ await Renderer.act(()=>press(tree,'End conversation').props.onPress());
+ assert.equal(tree.root.findByProps({testID:'staff-chat-history'}),history);
+ assert.match(text(history),/Synthetic original question/);assert.match(text(history),/Synthetic original reply/);
+ assert.match(text(history),/Was our staff helpful/);assert.match(text(history),/Alphastar Support \(System Message\)/);
+ assert.equal(history.findAllByType('TextInput').length,1);assert.equal(tree.root.findAllByType('Modal').length,0);
+ await Renderer.act(()=>tree.unmount());
+});
+
 test('saved system notices hide the time-zone caption without rewriting staff, patient, or stored messages', async () => {
   for (const caption of ['Philippine time', 'oras sa Pilipinas']) {
     const original = `Staff Support is available daily from 7:00 AM to 5:00 PM (${caption}).`;

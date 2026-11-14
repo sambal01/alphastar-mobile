@@ -28,14 +28,14 @@ for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
 assert.ok(end >= 0, 'APK ZIP directory missing');
 const count = bytes.readUInt16LE(end + 10);
 let offset = bytes.readUInt32LE(end + 16), bundle;
-const nativeModules = { notifications: false, securestore: false, print: false, sharing: false, crypto: false, clipboard: false };
-const templateHashes = Object.fromEntries(['SMAPE','MAPE'].map(name=>[name,hash(fs.readFileSync(path.join(root,'assets',name+'.jpg')))]));
+const nativeModules = { notifications: false, securestore: false, print: false, sharing: false, crypto: false, clipboard: false, imagemanipulator: false };
+const templateHashes = Object.fromEntries(['SMAPE','MAPE'].map(name=>[name,hash(fs.readFileSync(path.join(root,'assets',name+'.pdf')))]));
 const packagedExaminationTemplates = {SMAPE:false,MAPE:false};
 for (let i = 0; i < count; i++) {
   assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
   const nameLength = bytes.readUInt16LE(offset + 28), extraLength = bytes.readUInt16LE(offset + 30), commentLength = bytes.readUInt16LE(offset + 32);
   const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
-  if (/\.jpe?g$/i.test(name)) {
+  if (/\.pdf$/i.test(name)) {
     const local=bytes.readUInt32LE(offset+42),method=bytes.readUInt16LE(offset+10),start=local+30+bytes.readUInt16LE(local+26)+bytes.readUInt16LE(local+28);
     const packed=bytes.subarray(start,start+bytes.readUInt32LE(offset+20)),data=method===8?zlib.inflateRawSync(packed):packed;
     for(const [label,digest] of Object.entries(templateHashes)) packagedExaminationTemplates[label] ||= hash(data)===digest;
@@ -61,6 +61,7 @@ for (let i = 0; i < count; i++) {
 assert.ok(bundle, 'JavaScript bundle missing');
 for (const [module, included] of Object.entries(nativeModules)) assert.ok(included, 'Native module missing from APK: ' + module);
 for(const [label,included] of Object.entries(packagedExaminationTemplates)) assert.ok(included,'New examination template missing from APK: '+label);
+for (const text of ['Medical Info Form', 'Patient type', 'Non-student', 'Attach photo', 'Present Address', 'Requested By', 'Previous Forms']) assert.ok(bundle.includes(Buffer.from(text)), 'PDF/form navigation update missing: ' + text);
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
 for (const text of ['alphastar-mobile.onrender.com', '7:00 AM', '5:00 PM']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
@@ -103,7 +104,15 @@ for (const required of ['src/components/PatientAlertHost.tsx', 'src/lib/patientA
 for (const required of ['src/components/SupportMessageForm.tsx', 'src/lib/supportMessage.ts', 'src/lib/chatConversation.ts', 'src/lib/patientChatHistoryStore.ts', 'src/lib/usePatientChatHistory.ts', 'src/lib/patientDrafts.ts', 'src/components/ScheduleHistory.tsx']) assert.ok(includedSources.includes(required), 'Saved chat/support/update source missing: ' + required);
 for (const required of ['src/components/StaffChat.tsx', 'src/components/ChatTypingIndicator.tsx', 'src/lib/staffChat.ts', 'src/lib/clinicHours.ts']) assert.ok(includedSources.includes(required), 'Native staff messaging source missing: ' + required);
 for (const required of ['src/components/ClinicalHistory.tsx', 'src/lib/clinicalHistory.ts']) assert.ok(includedSources.includes(required), 'Released medical history source missing: ' + required);
-for(const required of ['schemas/examination-forms.js','schemas/examination-export.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
+for(const required of ['schemas/examination-forms.js','schemas/examination-export.js','schemas/examination-pdf.js','src/lib/examinations.ts','src/lib/examinationPrint.ts','src/components/ExaminationFormPreview.tsx','src/components/ExaminationKindSelector.tsx','src/components/PreviousMedicalForms.tsx']) assert.ok(includedSources.includes(required),'Examination source missing: '+required);
+const appIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/App.tsx'));
+assert.ok(appIndex>=0);
+const appSource = map.sourcesContent[appIndex];
+const mainActions = appSource.match(/const assistantQuickActions:[\s\S]*?\n\];/)[0];
+assert.ok(!mainActions.includes('support-message'), 'Removed main-menu support draft is still packaged');
+assert.ok(appSource.includes('"dashboard", "clinicalHistory", "records", "profile"'), 'Four workspace tabs missing');
+const chatIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/StaffChat.tsx'));
+assert.ok(chatIndex>=0&&!map.sourcesContent[chatIndex].includes('!feedback && messages.map'), 'Feedback must keep the conversation visible');
 assert.ok(includedSources.includes('src/lib/useKeyboardFormScroll.ts'), 'Medical form scroll controller is missing');
 for (const text of ['medical-form-', 'resetToTop']) assert.ok(bundle.includes(Buffer.from(text)), 'Medical section scroll fix missing: ' + text);
 for (const [name, digest] of Object.entries(snapshot.previous)) {

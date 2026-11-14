@@ -286,6 +286,14 @@ export type QueueEntry = {
 };
 
 export type MedicalRecord = {
+  patientPhoto?: string;
+  revision?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  reviewedAt?: string;
+  lastEditedAt?: string;
+  reviewHistory?: MedicalRecord[] | Record<string, MedicalRecord>;
+  revisionHistory?: MedicalRecord[] | Record<string, MedicalRecord>;
   examinationType?: "smape" | "mape" | "smpe";
   clinicianName?: string;
   id: string;
@@ -306,6 +314,9 @@ export type MedicalRecord = {
 };
 
 export type PatientMedicalRecordPersonalBackground = {
+  presentAddress?: string;
+  requestedBy?: string;
+  lastMenstrualPeriod?: string;
   companyOccupation?: string;
   emergencyContactName?: string;
   emergencyContactNumber?: string;
@@ -337,6 +348,7 @@ export type PatientMedicalRecordPhysicalAssessment = {
 };
 
 export type PatientMedicalRecordInput = {
+  patientPhoto?: string;
   examinationType?: "smape" | "mape";
   medicalHistory: Record<string, "yes" | "no">;
   medicalHistoryDetails: Record<string, string>;

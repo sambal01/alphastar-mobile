@@ -22,7 +22,7 @@ test('legacy booking, schedule and queue pages cannot reopen, while medical form
   }
   assert.equal(patientNavigation({ screen: 'records' }).screen, 'records');
   const source = fs.readFileSync('src/App.tsx', 'utf8');
-  assert.match(source, /const patientNavItems = \["dashboard", "records", "profile"\]/);
+  assert.match(source, /const patientNavItems = \["dashboard", "clinicalHistory", "records", "profile"\]/);
   assert.doesNotMatch(source, /<MenuRow[^\n]*text="Appointment Schedule"/);
   assert.match(source, /onPress=\{humanSupportBubbleOpen \? dismissHumanSupport : closeTawkAssistant\}/);
 });

@@ -1,19 +1,316 @@
 (function(root,factory){if(typeof module==="object"&&module.exports)module.exports=factory();else root.AlphaExaminationForms=factory();})(typeof window!=="undefined"?window:globalThis,function(){
-  "use strict";
-  const commonPersonal = [
-    ["lastName",24,306,182,20],["firstName",216,306,201,20],["middleName",428,306,208,20],["ageSex",648,306,96,20],
-    ["dateOfBirth",24,354,182,21],["placeOfBirth",216,354,201,21],["civilStatus",428,354,208,21],["religion",648,354,96,21],
-    ["contactNumber",24,404,182,21],["emailAddress",216,404,201,21],["relationship",216,455,257,21]
-  ];
-  const vitals = [["height",24,101],["weight",135,105],["bloodPressure",250,133],["pulseRate",393,82],["respiratoryRate",485,137],["temperature",632,111]];
-  return {
-    smape:{label:"SMAPE",title:"Student Medical & Physical Examination",image:"SMAPE.jpg",width:765,height:1024,
-      personal:commonPersonal.concat([["school",428,404,316,21],["guardianName",24,455,182,21],["guardianContactNumber",484,455,260,21]]),
-      history:{top:555,row:24.8,centers:[39,77,397,435],height:23},remarks:[565,855,178,20],vitals:vitals.map(v=>[v[0],v[1],976,v[2],19]),
-      expanseRows:[{start:279,end:327,borders:[19,212,423,642,748]},{start:327,end:377,borders:[19,212,423,642,748]},{start:377,end:428,borders:[19,212,423,748]},{start:428,end:481,borders:[19,212,478,748]},{start:852,end:876,borders:[20,58,96,124,378,415,454,482,748]}]},
-    mape:{label:"MAPE",title:"Medical & Physical Examination",image:"MAPE.jpg",width:765,height:1024,
-      personal:commonPersonal.map(v=>[v[0],v[1],v[2]>400?v[2]-3:v[2],v[3],v[4]]).concat([["companyOccupation",428,401,316,21],["emergencyContactName",24,452,182,21],["emergencyContactNumber",484,452,260,21]]),
-      history:{top:550,row:25.5,centers:[38,77,397,435],height:24},remarks:[565,858,179,21],vitals:vitals.map(v=>[v[0],v[1],988,v[2],18]),
-      expanseRows:[{start:279,end:327,borders:[19,212,423,644,750]},{start:327,end:376,borders:[19,212,423,644,750]},{start:376,end:425,borders:[19,212,423,750]},{start:425,end:477,borders:[19,212,479,750]},{start:856,end:880,borders:[19,58,96,124,379,415,455,483,750]}]}
-  };
+"use strict";
+// Coordinates extracted from the supplied PDF widgets, in A4 points.
+return {
+  "smape": {
+    "label": "SMAPE",
+    "title": "Student Medical & Physical Examination",
+    "image": "SMAPE-preview.png",
+    "pdf": "SMAPE.pdf",
+    "width": 595.2755737304688,
+    "height": 841.8897705078125,
+    "photo": [
+      495.2756,
+      159,
+      72,
+      72
+    ],
+    "personal": [
+      [
+        "lastName",
+        32,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "firstName",
+        166.8189,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "middleName",
+        301.6378,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "ageSex",
+        436.4567,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "dateOfBirth",
+        32,
+        292,
+        126.8189,
+        16
+      ],
+      [
+        "placeOfBirth",
+        166.8189,
+        292,
+        126.8189,
+        16
+      ],
+      [
+        "civilStatus",
+        301.6378,
+        292,
+        126.8189,
+        16
+      ],
+      [
+        "religion",
+        436.4567,
+        292,
+        126.8189,
+        16
+      ],
+      [
+        "contactNumber",
+        32,
+        328,
+        126.8189,
+        16
+      ],
+      [
+        "emailAddress",
+        166.8189,
+        328,
+        126.8189,
+        16
+      ],
+      [
+        "school",
+        301.6378,
+        328,
+        261.6378,
+        16
+      ],
+      [
+        "guardianName",
+        32,
+        364,
+        126.8189,
+        16
+      ],
+      [
+        "relationship",
+        166.8189,
+        364,
+        126.8189,
+        16
+      ],
+      [
+        "guardianContactNumber",
+        301.6378,
+        364,
+        261.6378,
+        16
+      ]
+    ],
+    "history": {
+      "top": 433.4999694824219,
+      "row": 24,
+      "centers": [
+        233.75,
+        259.25,
+        529.0255737304688,
+        554.5255737304688
+      ],
+      "height": 17
+    },
+    "remarks": [
+      351.3841,
+      720,
+      213.8915,
+      20
+    ],
+    "vitals": [
+      [
+        "height",
+        38.1143,
+        786.5,
+        31,
+        13.5
+      ],
+      [
+        "weight",
+        111.4466,
+        786.5,
+        31,
+        13.5
+      ],
+      [
+        "pulseRate",
+        294.9405,
+        786.5,
+        31,
+        13.5
+      ],
+      [
+        "respiratoryRate",
+        392.1856,
+        786.5,
+        31,
+        13.5
+      ],
+      [
+        "temperature",
+        498.1869,
+        786.5,
+        31,
+        13.5
+      ],
+      [
+        "bloodPressure",
+        192.99969482421875,
+        786.5,
+        66,
+        13.5
+      ]
+    ],
+    "expanseRows": []
+  },
+  "mape": {
+    "label": "MAPE",
+    "title": "Medical & Physical Examination",
+    "image": "MAPE-preview.png",
+    "pdf": "MAPE.pdf",
+    "width": 595.2755737304688,
+    "height": 841.8897705078125,
+    "photo": [
+      495.2756,
+      159,
+      72,
+      72
+    ],
+    "personal": [
+      [
+        "lastName",
+        32,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "firstName",
+        166.8189,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "middleName",
+        301.6378,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "presentAddress",
+        436.4567,
+        256,
+        126.8189,
+        16
+      ],
+      [
+        "ageSex",
+        32,
+        292,
+        126.8189,
+        27
+      ],
+      [
+        "civilStatus",
+        166.8189,
+        292,
+        126.8189,
+        27
+      ],
+      [
+        "contactNumber",
+        301.6378,
+        292,
+        126.8189,
+        27
+      ],
+      [
+        "requestedBy",
+        436.4567,
+        292,
+        126.8189,
+        27
+      ],
+      [
+        "lastMenstrualPeriod",
+        394.5457,
+        713,
+        170.7299,
+        24.5
+      ]
+    ],
+    "history": {
+      "top": 374.7499694824219,
+      "row": 28.5,
+      "centers": [
+        233.75,
+        259.25,
+        529.0255737304688,
+        554.5255737304688
+      ],
+      "height": 17
+    },
+    "remarks": [
+      351,
+      714,
+      214,
+      24
+    ],
+    "vitals": [
+      [
+        "height",
+        45.2123,
+        784,
+        31,
+        13.5
+      ],
+      [
+        "weight",
+        133.6803,
+        784,
+        31,
+        13.5
+      ],
+      [
+        "pulseRate",
+        356.5267,
+        784,
+        31,
+        13.5
+      ],
+      [
+        "respiratoryRate",
+        474.1266,
+        784,
+        31,
+        13.5
+      ],
+      [
+        "bloodPressure",
+        234.54429626464844,
+        784,
+        66.00001525878906,
+        13.5
+      ]
+    ],
+    "expanseRows": []
+  }
+};
 });

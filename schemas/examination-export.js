@@ -23,12 +23,11 @@
     const entries=form.personal.map(([key,x,y,width,height])=>({key,value:String(values[key]??"").trim(),x,y,width,height,kind:"entry",font:11}));
     const detailLines=questions.flatMap(([key,label],i)=>String(data.medicalHistoryDetails?.[key]||"").trim()?[`${i+1}. ${label}: ${String(data.medicalHistoryDetails[key]).trim()}`]:[]);
     const legacy=String(data.medicalHistoryDetails?.otherMedicalCondition||"").trim();if(legacy)detailLines.push(legacy);
-    const remarks=[String(physical.remarks||"").trim(),...detailLines].filter(Boolean).join("\n");
+    const remarks=form.label==="SMAPE" ? String(physical.remarks||"").trim() : "";
     const [rx,ry,rw,rh]=form.remarks;
     entries.push({key:"remarks",value:remarks,x:rx,y:ry,width:rw,height:rh,kind:"remarks",font:11});
     for(const [key,x,y,width,height]of form.vitals)entries.push({key,value:String(physical[key]??"").trim(),x,y,width,height,font:11,kind:"vital"});
     const rows=form.expanseRows.map(row=>({...row,extra:0}));
-    rows.push({start:form.vitals[0][2]-2,end:form.label==="SMAPE"?997:1009,borders:[19,130,245,388,480,628,form.label==="SMAPE"?748:750],extra:0});
     for(const row of rows){
       const cells=entries.filter(e=>e.y>=row.start&&e.y<row.end);
       for(const cell of cells){cell.lines=wrap(cell.value,cell.width-4,cell.font);row.extra=Math.max(row.extra,Math.max(0,Math.ceil(cell.lines.length*cell.font*1.15+4-cell.height)));}
@@ -51,7 +50,7 @@
     return {form,entries,bands,height:form.height+offset};
   }
   function buildHtml(data,templateDataUrl,questions){
-    if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(templateDataUrl))throw Error("The medical form image is unavailable.");
+    if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(templateDataUrl))throw Error("The medical form preview is unavailable.");
     const result=layout(data,questions),{form,height,entries,bands}=result;
     const widthPt=595.27559,scale=widthPt/form.width,pageHeight=Math.max(841.88976,height*scale);
     const background=bands.map(b=>b.source!==undefined?'<div class="image-band" style="top:'+b.top+'px;height:'+b.height+'px"><img src="'+templateDataUrl+'" style="top:-'+b.source+'px" alt=""></div>':'<div class="extension" style="top:'+b.top+'px;height:'+b.height+'px">'+b.borders.map(x=>'<i style="left:'+x+'px"></i>').join("")+'</div>').join("");

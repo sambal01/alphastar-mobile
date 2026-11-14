@@ -1,6 +1,7 @@
 import type { MedicalRecord } from "./api";
 import { examinationForms, examinationType, type ExaminationType } from "./examinations";
 export type ExaminationPrintData = {
+  patientPhoto?: string;
   examinationType?: ExaminationType;
   personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
   medicalHistory: Record<string,string|undefined>;
@@ -21,5 +22,5 @@ export function examinationEntries(data:ExaminationPrintData) {
   return renderer.layout(data,[]).entries.filter(entry=>examinationForms[examinationType(data)].personal.some(([key])=>key===entry.key));
 }
 export function buildExaminationPrintHtml(data:ExaminationPrintData, templateBase64:string, questions:readonly (readonly [string,string])[]) {
-  return renderer.buildHtml(data,"data:image/jpeg;base64,"+templateBase64,questions);
+  return renderer.buildHtml(data,"data:image/png;base64,"+templateBase64,questions);
 }

@@ -156,7 +156,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
       {!supportOpen && <Text accessibilityRole="text" style={s.ended}>{staffNoticeText(STAFF_SUPPORT_HOURS)}</Text>}
       <ScrollView ref={scroll} testID="staff-chat-history" style={s.history} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onLayout={keepLatestVisible} onScrollBeginDrag={() => { followComposer.current = false; nearBottom.current = false; }} onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100; }} scrollEventThrottle={100} onContentSizeChange={() => { if (followComposer.current || nearBottom.current) scrollToLatest(); }}>
         {before && !feedback ? <Pressable accessibilityRole="button" onPress={() => void earlier()} style={s.earlier}><Text style={s.link}>Earlier messages</Text></Pressable> : null}
-        {!feedback && messages.map(row => <View key={row.id} style={[s.messageRow, row.sender === "visitor" && s.ownRow]}>
+        {messages.map(row => <View key={row.id} style={[s.messageRow, row.sender === "visitor" && s.ownRow]}>
           {row.sender === "system" ? profile("initials", "S") : profile(row.avatar || (row.sender === "staff" && ["Support assistant", "Alphastar Staff"].includes(row.name || "Support assistant") ? "clinic" : "initials"), row.initials || initials(row.sender === "visitor" ? row.name || conversation?.visitorName : row.name))}
           <View style={s.bubbleContent}>
             <Text style={[s.messageSender, row.sender === "visitor" && s.ownSender]}>{row.sender === "system" ? systemLabel : row.sender === "staff" ? staffLabel(row) : firstName(row.name || conversation?.visitorName)}</Text>
@@ -165,7 +165,7 @@ export default function StaffChat({ session, height, onBack, onEnded = onBack, r
             </View>
           </View>
         </View>)}
-        {feedback ? <><View style={s.messageRow}>{profile("initials", "S")}<View style={s.bubbleContent}><Text style={s.messageSender}>Alphastar Help Bot</Text><View style={s.bubbleSurface}><Text style={s.message}>Was our staff helpful?</Text></View></View></View>
+        {feedback ? <><View style={s.messageRow}>{profile("initials", "S")}<View style={s.bubbleContent}><Text style={s.messageSender}>{systemLabel}</Text><View style={s.bubbleSurface}><Text style={s.message}>Was our staff helpful? You can leave a rating and an optional comment, or end the conversation without feedback.</Text></View></View></View>
           <View style={s.feedback}>
             <Text style={s.feedbackLabel}>Feedback is optional.</Text>
             <View style={s.rating}>{(["up", "down"] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value === "up" ? "Like" : "Dislike"} accessibilityState={{ selected: rating === value, disabled: sending }} disabled={sending} onPress={() => { if (!busy.current) setRating(current => current === value ? null : value); }} style={[s.choice, s.ratingChoice, rating === value && s.chosen, sending && s.disabled]}><Text style={s.emoji}>{value === "up" ? "👍" : "👎"}</Text><Text style={s.ratingCaption}>{value === "up" ? "Like" : "Dislike"}</Text></Pressable>)}</View>

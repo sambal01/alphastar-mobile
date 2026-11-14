@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import type { Session } from "../lib/api";
+import { ActivityIndicator, AppState, BackHandler, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { MedicalRecord, Session } from "../lib/api";
+import { examinationApplicationStatus, examinationForms, examinationType, type ExaminationType } from "../lib/examinations";
 import { clinicalNoteLabels, clinicalVitalLabels, loadClinicalHistory, type ReleasedMedicalRecord } from "../lib/clinicalHistory";
 import { typography } from "../theme/typography";
 
 const date = (value: string) => Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(value)) : "Not recorded";
 const month = (value: string) => new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(value));
-export default function ClinicalHistory({ session, bottomInset, onBack }: { session: Session; bottomInset: number; onBack: () => void }) {
+export default function ClinicalHistory({ session, bottomInset, onBack, onOpenForms, onOpenPrivacy, forms = [], onEditForm }: { session: Session; bottomInset: number; onBack: () => void; onOpenForms: () => void; onOpenPrivacy: () => void; forms?: MedicalRecord[]; onEditForm: (type: ExaminationType) => void }) {
   const [state, setState] = useState<{ uid: string; records: ReleasedMedicalRecord[]; loading: boolean; error: string }>({ uid: session.uid, records: [], loading: true, error: "" });
   const [selected, setSelected] = useState<string | null>(null);
   const scroll = useRef<ScrollView>(null);
@@ -53,8 +54,17 @@ export default function ClinicalHistory({ session, bottomInset, onBack }: { sess
   const choose = (id: string | null) => { setSelected(id); scroll.current?.scrollTo({ y: 0, animated: false }); };
   let previousMonth = "";
   return <View style={styles.host}>
-    <View style={styles.header}><Pressable accessibilityRole="button" onPress={() => selected ? choose(null) : onBack()} style={styles.back}><Text style={styles.backText}>‹ Back</Text></Pressable><Text accessibilityRole="header" style={styles.title}>Medical Records History</Text></View>
+    <View style={styles.header}><Pressable accessibilityRole="button" onPress={() => selected ? choose(null) : onBack()} style={styles.back}><Text style={styles.backText}>‹ Back</Text></Pressable><Text accessibilityRole="header" style={styles.title}>Medical Records</Text></View>
     <ScrollView ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: bottomInset + 24 }]} refreshControl={<RefreshControl refreshing={visible.loading && visible.records.length > 0} onRefresh={() => void refresh()} tintColor="#0f766e" />}>
+      {!selected && <>
+        {(["smape","mape"] as const).map(type=>{
+          const saved=forms.filter(row=>row.userId===session.uid && row.patientSubmitted && examinationType(row)===type).sort((a,b)=>Date.parse(b.submittedAt||b.recordedAt||"")-Date.parse(a.submittedAt||a.recordedAt||""))[0];
+          return saved ? <View key={type} style={styles.card}><Text style={styles.service}>{examinationForms[type].title}</Text><View style={styles.row}><Text style={styles.badge}>{examinationApplicationStatus(saved)}</Text><Pressable accessibilityRole="button" accessibilityLabel={"View or edit "+type.toUpperCase()+" form"} onPress={()=>onEditForm(type)} style={styles.button}><Text style={styles.buttonText}>View / edit</Text></Pressable></View></View> : null;
+        })}
+        <Pressable accessibilityRole="button" onPress={onOpenForms} style={styles.card}><Text style={styles.service}>Medical Forms History</Text><Text style={styles.muted}>View your submitted forms, review status, and previous forms.</Text><Text style={styles.link}>View forms ›</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacy} style={{backgroundColor:"#fff",borderRadius:18,overflow:"hidden"}}><Image accessible={false} source={require("../../assets/safeicon.jpg")} resizeMode="contain" style={{width:"100%",height:190}} /></Pressable>
+        <Text accessibilityRole="header" style={styles.month}>Medical Results History</Text>
+      </>}
       {visible.loading && !visible.records.length ? <View style={styles.empty}><ActivityIndicator color="#0f766e"/><Text style={styles.muted}>Loading medical records…</Text></View> : <>
         {!!visible.error && <View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{visible.error}</Text><Pressable accessibilityRole="button" style={styles.button} onPress={() => void refresh()}><Text style={styles.buttonText}>Retry</Text></Pressable></View>}
         {record ? <View style={styles.card}>
