@@ -61,7 +61,8 @@ for (let i = 0; i < count; i++) {
 assert.ok(bundle, 'JavaScript bundle missing');
 for (const [module, included] of Object.entries(nativeModules)) assert.ok(included, 'Native module missing from APK: ' + module);
 for(const [label,included] of Object.entries(packagedExaminationTemplates)) assert.ok(included,'New examination template missing from APK: '+label);
-for (const text of ['Medical Info Form', 'Patient type', 'Non-student', 'Attach photo', 'Present Address', 'Requested By', 'Previous Forms']) assert.ok(bundle.includes(Buffer.from(text)), 'PDF/form navigation update missing: ' + text);
+for (const text of ['Medical Form', 'Select student or non-student', 'Non-student', 'Attach photo', 'Present Address', 'Requested By', 'Previous Forms']) assert.ok(bundle.includes(Buffer.from(text)), 'PDF/form navigation update missing: ' + text);
+assert.ok(!bundle.includes(Buffer.from('Medical Info Form')), 'Old form title is still packaged');
 assert.equal(hash(bundle), hash(fs.readFileSync(path.join(root, 'android/app/build/generated/assets/react/release/index.android.bundle'))));
 assert.ok(!bundle.includes(Buffer.from('Find a date and time that works better for you.')), 'Removed intro is still packaged');
 for (const text of ['alphastar-mobile.onrender.com', '7:00 AM', '5:00 PM']) assert.ok(bundle.includes(Buffer.from(text)), 'Required feature missing: ' + text);
@@ -108,6 +109,13 @@ for(const required of ['schemas/examination-forms.js','schemas/examination-expor
 const appIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/App.tsx'));
 assert.ok(appIndex>=0);
 const appSource = map.sourcesContent[appIndex];
+assert.ok(/onPress=\{onOpenMedicalHistory\}[^\n]*text="Medical Forms History"/.test(appSource), 'Profile Account history link is missing');
+assert.ok(appSource.includes('style={styles.recordInputSurface}'), 'Input labels are not anchored to the input surface');
+assert.ok(!appSource.includes('const longLabel = label.length > 18'), 'Old floating-label geometry is still packaged');
+const selectorIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/ExaminationKindSelector.tsx'));
+assert.ok(selectorIndex>=0 && map.sourcesContent[selectorIndex].includes('testID="examination-kind-box"'), 'Attached patient-type dropdown is missing');
+const clinicalIndex = map.sources.findIndex(name=>name.replace(/\\/g,'/').endsWith('/src/components/ClinicalHistory.tsx'));
+assert.ok(clinicalIndex>=0 && !map.sourcesContent[clinicalIndex].includes('onPress={onOpenForms}'), 'Old clinical-page forms-history shortcut is still packaged');
 const mainActions = appSource.match(/const assistantQuickActions:[\s\S]*?\n\];/)[0];
 assert.ok(!mainActions.includes('support-message'), 'Removed main-menu support draft is still packaged');
 assert.ok(appSource.includes('"dashboard", "clinicalHistory", "records", "profile"'), 'Four workspace tabs missing');

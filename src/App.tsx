@@ -1051,7 +1051,7 @@ const screenTitles: Record<Screen, string> = {
   privacyPolicy: "Privacy Policy",
   termsAndConditions: "Terms and Conditions",
   queue: "Live Queue",
-  records: "Medical Info Form",
+  records: "Medical Form",
   clinicalHistory: "Medical Records",
 };
 
@@ -2315,7 +2315,7 @@ export default function App() {
         ? "dashboard"
         : previousScreenRef.current;
     }
-    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "clinicalHistory";
+    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "profile";
     medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(true);
     openScreen("records");
@@ -2327,7 +2327,7 @@ export default function App() {
       medicalHistoryDetailBackRef.current();
       return;
     }
-    const returnScreen = medicalHistoryReturnRef.current || "clinicalHistory";
+    const returnScreen = medicalHistoryReturnRef.current || "profile";
     medicalHistoryReturnRef.current = null;
     medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(false);
@@ -4354,7 +4354,7 @@ export default function App() {
       {(screen === "privacyPolicy" || screen === "termsAndConditions") && (
         <View style={[styles.notificationHeader, styles.patientSectionHeader, styles.privacyPolicyFixedHeader]}>
           <Pressable
-            accessibilityLabel={assistantPrivacyReturn ? "Back to Chat With Us" : screen === "termsAndConditions" ? "Back to Profile" : previousScreenRef.current === "records" ? "Back to Medical Records" : "Back to Profile"}
+            accessibilityLabel={assistantPrivacyReturn ? "Back to Chat With Us" : screen === "termsAndConditions" ? "Back to Profile" : previousScreenRef.current === "records" ? "Back to Medical Form" : "Back to Profile"}
             accessibilityRole="button"
             hitSlop={8}
             onPress={screen === "termsAndConditions" && !assistantPrivacyReturn ? () => openScreen("profile") : returnFromPrivacyPolicy}
@@ -4401,7 +4401,7 @@ export default function App() {
       {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "schedule" && styles.appointmentScheduleHeader, screen === "appointments" && styles.bookAppointmentHeader, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeFormHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeader]}>
           {screen !== "appointments" && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && <Pressable
-            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "clinicalHistory" ? "Medical Records" : medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Records" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "clinicalHistory" ? "Medical Records" : medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Form" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
             accessibilityState={{ disabled: screen === "reschedule" && loading }}
             disabled={screen === "reschedule" && loading}
@@ -4436,7 +4436,7 @@ export default function App() {
           {screen === "appointments" ? <View style={styles.bookAppointmentHeaderCopy}>
             <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2} style={[styles.notificationTitle, styles.bookAppointmentHeaderTitle]}>Book Appointment</Text>
           </View> : screen === "records" && medicalHistoryReturnScreen ? <View style={styles.medicalHistoryHeaderCopy}>
-            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your medical record" : "Medical History"}</Text>
+            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your medical record" : "Medical Forms History"}</Text>
           </View> : <Text
             accessibilityRole="header"
             adjustsFontSizeToFit={screen === "schedule" || screen === "reschedule" || (screen === "records" && !medicalHistoryReturnScreen)}
@@ -4445,7 +4445,7 @@ export default function App() {
             numberOfLines={1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Info Form" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical Forms History" : recordsFormOpen ? recordsSavedFormOpen ? "View/edit your " + recordsExaminationType.toUpperCase() + " form" : "Fill up your " + recordsExaminationType.toUpperCase() + " Form" : "Medical Form" : "Queue"}
           </Text>}
         </View>
       )}
@@ -4496,7 +4496,7 @@ export default function App() {
           }}
         />
       )}
-      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} forms={data?.records || []} onEditForm={type=>{medicalHistoryReturnRef.current=null;setRecordsExaminationType(type);setRecordsResumeStep(1);recordsStepRef.current=1;setRecordsFormOpen(true);setOpenLatestRecordForEdit(true);openScreen("records");}} onOpenForms={openMedicalHistory} onOpenPrivacy={() => openScreen("privacyPolicy")} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
+      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} forms={data?.records || []} onEditForm={type=>{medicalHistoryReturnRef.current=null;setRecordsExaminationType(type);setRecordsResumeStep(1);recordsStepRef.current=1;setRecordsFormOpen(true);setOpenLatestRecordForEdit(true);openScreen("records");}} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
         <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
           {loading && !data && (
             <View style={styles.loadingBar}>
@@ -5664,31 +5664,33 @@ function FloatingPatientInput({
   const [focused, setFocused] = useState(false);
   const labelProgress = useRef(new Animated.Value(value.trim() ? 1 : 0)).current;
   const shouldFloat = focused || Boolean(value.trim());
-  const longLabel = label.length > 18;
 
   useEffect(() => {
-    Animated.timing(labelProgress, {
+    const animation = Animated.timing(labelProgress, {
       duration: 170,
       easing: Easing.out(Easing.cubic),
       toValue: shouldFloat ? 1 : 0,
       useNativeDriver: false,
-    }).start();
+    });
+    animation.start();
+    return () => animation.stop();
   }, [labelProgress, shouldFloat]);
 
-  return <View style={[styles.recordFloatingField, !editable && { backgroundColor: "#edf0ef", borderColor: "#d5dcd9" }, containerStyle]}>
+  return <View style={[styles.recordFloatingField, containerStyle]}>
+    <View style={styles.recordInputSurface}>
     <Animated.Text
       allowFontScaling={false}
       adjustsFontSizeToFit
-      minimumFontScale={0.55}
+      minimumFontScale={0.8}
       numberOfLines={1}
       pointerEvents="none"
       style={[
         styles.recordFloatingLabel,
         {
-          fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [longLabel ? 11 : 13, longLabel ? 8 : 10] }),
-          left: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [18, 12] }),
-          right: 8,
-          top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [23, 6] }),
+          fontSize: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [14, 11] }),
+          left: 14,
+          right: 14,
+          top: labelProgress.interpolate({ inputRange: [0, 1], outputRange: [26, 9] }),
         },
         shouldFloat && styles.recordFloatingLabelRaised,
       ]}
@@ -5716,10 +5718,12 @@ function FloatingPatientInput({
       }}
       onSubmitEditing={onSubmitEditing}
       placeholder=""
+      underlineColorAndroid="transparent"
       returnKeyType={returnKeyType}
       style={[styles.recordFieldInput, styles.recordCompactInput, styles.recordFloatingInput, focused && styles.recordFloatingInputActive, error && styles.recordFloatingInputError, !editable && { backgroundColor: "#edf0ef", color: "#61716d" }]}
       value={value}
     />
+    </View>
     {error && <Text style={styles.recordFloatingErrorText}>{error}</Text>}
   </View>;
 }
@@ -5925,8 +5929,6 @@ function Records({
     printContextRef.current = context;
     return () => { context.active = false; };
   }, [patientUid]);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [personalInputFocused, setPersonalInputFocused] = useState(false);
   const [personalFieldErrors, setPersonalFieldErrors] = useState<Record<string, string>>({});
   const personalInputRefs = useRef<Record<string, TextInput | null>>({});
   const personalBackground = smpeDraft.personal;
@@ -6088,24 +6090,6 @@ function Records({
       setStep(0);
     }
   }, [formOpen, step]);
-
-  useEffect(() => {
-    const showKeyboard = () => setKeyboardVisible(true);
-    const hideKeyboard = () => {
-      setKeyboardVisible(false);
-      setPersonalInputFocused(false);
-    };
-    const keyboardWillShow = Keyboard.addListener("keyboardWillShow", showKeyboard);
-    const keyboardDidShow = Keyboard.addListener("keyboardDidShow", showKeyboard);
-    const keyboardWillHide = Keyboard.addListener("keyboardWillHide", hideKeyboard);
-    const keyboardDidHide = Keyboard.addListener("keyboardDidHide", hideKeyboard);
-    return () => {
-      keyboardWillShow.remove();
-      keyboardDidShow.remove();
-      keyboardWillHide.remove();
-      keyboardDidHide.remove();
-    };
-  }, []);
 
   const canContinue = step === 1
     ? personalBackgroundFields.every(([key]) => String(personalBackground[key] || "").trim())
@@ -6324,9 +6308,9 @@ function Records({
         <View style={styles.medicalHistoryEmptyCard}>
           <Image accessibilityLabel="Medical history illustration" resizeMode="contain" source={medicalHistoryImage} style={styles.medicalHistoryEmptyIllustration} />
           <Text style={styles.medicalHistoryEmptyTitle}>No records submitted yet</Text>
-          <Text style={styles.medicalHistoryEmptyText}>You don’t have any submitted medical forms yet. Open Medical Info Form to <Text
+          <Text style={styles.medicalHistoryEmptyText}>You don’t have any submitted medical forms yet. Open Medical Form to <Text
             accessibilityHint="Opens the available medical forms without changing your saved drafts"
-            accessibilityLabel="Go to Medical Records"
+            accessibilityLabel="Go to Medical Form"
             accessibilityRole="link"
             onPress={onOpenMedicalRecords}
             style={styles.medicalHistoryEmptyLink}
@@ -6362,11 +6346,14 @@ function Records({
       <View style={{gap:16}}>
         <View style={{paddingVertical:8,gap:8}}><Text style={styles.recordSectionTitle}>Patient Information</Text><Text style={styles.recordSectionSubtitle}>Complete your medical information form. Select your patient type to get started.</Text></View>
         <ExaminationKindSelector value={selectedKind} onChange={setSelectedKind}/>
+        <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacyPolicy} style={styles.recordSafetyCard}>
+          <Image accessible={false} resizeMode="contain" source={recordSafetyImage} style={styles.recordSafetyImage} />
+        </Pressable>
         <Pressable accessibilityRole="button" disabled={!selectedKind || !smpeDraftReady} onPress={()=>{
           if (!selectedKind) return;
           if (selectedKind !== formType) { onChooseForm?.(selectedKind); return; }
           initialRecordOpened.current = true; openForm();
-        }} style={[styles.recordListEditCue,{alignSelf:"stretch",minHeight:50,alignItems:"center",justifyContent:"center",opacity:selectedKind?1:.5}]}><Text style={styles.recordListEditCueText}>Continue</Text></Pressable>
+        }} style={[styles.recordLandingNext,{opacity:selectedKind && smpeDraftReady?1:.5}]}><Text style={styles.recordLandingNextText}>Next</Text></Pressable>
       </View>
     </ScrollView>
     <Modal animationType="fade" transparent visible={medicalRecordSuccessVisible} onRequestClose={() => setMedicalRecordSuccessVisible(false)}>
@@ -6408,7 +6395,6 @@ function Records({
     >
       <View style={styles.recordFlowBody}>
     {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
-      <ExaminationKindSelector value={formType} onChange={kind=>{ if(kind!==formType) onChooseForm?.(kind); }}/>
       <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
         <View style={styles.recordSectionCopy}>
           <Text style={styles.recordSectionTitle}>Patient Information</Text>
@@ -6469,7 +6455,6 @@ function Records({
           return next;
         });
       }}
-      onFocusChange={setPersonalInputFocused}
       onFocus={() => recordKeyboard.focusInput(personalInputRefs.current[key])}
       onBlur={() => recordKeyboard.blurInput(personalInputRefs.current[key])}
       onSubmitEditing={() => focusNextPersonalField(key)}
@@ -6478,7 +6463,7 @@ function Records({
     />}
   </Fragment>)}
       </View>
-      <View style={[styles.recordPersonalGridItem,{marginTop:14,gap:12}]}>
+      <View style={[styles.recordPhotoCard,{marginTop:14,gap:12}]}>
         <Text style={styles.recordSectionSubtitle}>1×1 patient photo (optional)</Text>
         <Text style={styles.muted}>Attach a clear, square photo. It will appear in the photo box on your medical form.</Text>
         {!!smpeDraft.patientPhoto && <Image accessibilityLabel="Attached patient photo" source={{uri:smpeDraft.patientPhoto}} style={{width:96,height:96,borderRadius:8,alignSelf:"center"}}/>}
@@ -6523,8 +6508,8 @@ function Records({
           accessibilityLabel={`${label} details`}
           ref={(input) => { recordInputRefs.current[`history-${key}`] = input; }}
           multiline
-          onFocus={() => { setPersonalInputFocused(true); recordKeyboard.focusInput(recordInputRefs.current[`history-${key}`]); }}
-          onBlur={() => { setPersonalInputFocused(false); recordKeyboard.blurInput(recordInputRefs.current[`history-${key}`]); }}
+          onFocus={() => recordKeyboard.focusInput(recordInputRefs.current[`history-${key}`])}
+          onBlur={() => recordKeyboard.blurInput(recordInputRefs.current[`history-${key}`])}
           onContentSizeChange={recordKeyboard.keepFocusedVisible}
           onChangeText={(value) => setMedicalHistoryDetails((current) => ({ ...current, [key]: value }))}
           placeholder="Please provide details (optional)"
@@ -6586,8 +6571,7 @@ function Records({
     </View>}
 
       </View>
-    </ScrollView>
-    {!keyboardVisible && !personalInputFocused && step >= 1 && step <= 4 && <View style={[styles.recordFlowActions, step === 1 && styles.recordFlowActionsSingle]}>
+    {step >= 1 && step <= 4 && <View style={[styles.recordFlowActions, step === 1 && styles.recordFlowActionsSingle]}>
       {step > 1 && <Pressable
         accessibilityRole="button"
         disabled={busy}
@@ -6612,6 +6596,7 @@ function Records({
         <PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label="Edit record" onPress={() => setStep(1)} />
       </View>
     </View>}
+    </ScrollView>
   </KeyboardAvoidingView>;
 }
 
@@ -6969,6 +6954,7 @@ function Profile({
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
         <MenuRow attention={profileNeedsAttention} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
+        <MenuRow divider onPress={onOpenMedicalHistory} text="Medical Forms History" />
         <MenuRow attention={authenticatorNoticeUnread} attentionLabel="New authenticator option" onPress={() => onOpen("securitySettings")} text="Security Settings" />
       </View>
 
@@ -8180,12 +8166,12 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Open Medical Info Form and choose Student (SMAPE) or Non-student (MAPE). SMAPE asks for school and guardian information; MAPE asks for your present address and who requested the examination. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Records > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
-        "Sa Medical Info Form, piliin ang Student (SMAPE) o Non-student (MAPE). May school at guardian information ang SMAPE; may present address at Requested By ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Records > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
-        "Sa Medical Info Form, piliin ang Student (SMAPE) o Non-student (MAPE). SMAPE has school and guardian details; MAPE has present address and Requested By details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Records > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Open Medical Form and choose Student (SMAPE) or Non-student (MAPE). SMAPE asks for school and guardian information; MAPE asks for your present address and who requested the examination. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Profile > Account > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
+        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). May school at guardian information ang SMAPE; may present address at Requested By ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Profile > Account > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). SMAPE has school and guardian details; MAPE has present address and Requested By details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Profile > Account > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
       ),
       [
-        { id: "open-records", kind: "quick", label: "Go to Medical Records" },
+        { id: "open-records", kind: "quick", label: "Go to Medical Form" },
         ...(hasSubmittedSmpe ? [{ id: "edit-smpe", kind: "quick" as const, label: "Edit your latest form" }] : []),
         { id: "staff", kind: "staff", label: "Ask Staff Support" },
         { id: "app", kind: "quick", label: "Back to About the App" },
@@ -8307,10 +8293,10 @@ function Chat({
 
   function showMedicalRecordStatus(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Records > Medical Forms History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Records > Medical Forms History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
-      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Records > Medical Forms History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Records > Medical Forms History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
+      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Profile > Account > Medical Forms History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Account > Medical Forms History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
+      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Account > Medical Forms History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Account > Medical Forms History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
       { id: "open-medical-history", kind: "quick", label: "Open Medical History" },
-      { id: "open-records", kind: "quick", label: "Go to Medical Records" },
+      { id: "open-records", kind: "quick", label: "Go to Medical Form" },
       { id: "staff", kind: "staff", label: "Talk to Staff Support" },
     ], undefined, { topic: "records-status" });
   }
@@ -8354,8 +8340,8 @@ function Chat({
         "Wala akong verified na price quote. Makipag-ugnayan sa clinic staff para kumpirmahin ang kasalukuyang presyo at requirements. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
       ],
       results: [
-        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Records > Medical Forms History.",
-        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Records > Medical Forms History.",
+        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Account > Medical Forms History.",
+        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Account > Medical Forms History.",
       ],
       preparation: [
         "Preparation depends on the exact service or test. Ask clinic staff for instructions. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions.",
@@ -13027,35 +13013,41 @@ const styles = StyleSheet.create({
   recordExamBadgeText: { ...typography.buttonSmall, color: "#0f766e", fontSize: 11 },
   recordFieldInput: { ...typography.input, backgroundColor: "#f8fafc", borderColor: "#cbd5e1", borderRadius: 22, borderWidth: 1, color: "#1f2937", minHeight: 56, paddingHorizontal: 16 },
   recordFieldLabel: { ...typography.body, color: "#115f6a", fontSize: 17, lineHeight: 23, marginBottom: 8 },
-  recordChoiceField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, borderWidth: 1, flexDirection: "row", height: 64, justifyContent: "center", paddingHorizontal: 12 },
-  recordChoiceFieldWrap: { minHeight: 64 },
+  recordChoiceField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 12, borderWidth: 1, flexDirection: "row", minHeight: 76, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 12 },
+  recordChoiceFieldWrap: { minHeight: 76 },
   recordChoiceModal: { ...popup.card },
   recordChoiceOption: { alignItems: "center", borderColor: "#e2efeb", borderRadius: 10, borderWidth: 1, flexDirection: "row", justifyContent: "space-between", marginTop: 8, minHeight: 46, paddingHorizontal: 13 },
   recordChoiceOptionSelected: { backgroundColor: "#e9fbf5", borderColor: "#8ed8c7" },
   recordChoiceOptionText: { ...typography.bodySmall, color: "#234b45" },
   recordChoiceOptionTextSelected: { color: "#0f766e", fontFamily: "Inter_600SemiBold" },
-  recordDateField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 10, borderWidth: 1, flexDirection: "row", height: 64, justifyContent: "center", paddingHorizontal: 12 },
+  recordDateField: { alignItems: "center", backgroundColor: "#ffffff", borderColor: "#badfd6", borderRadius: 12, borderWidth: 1, flexDirection: "row", minHeight: 76, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 12 },
   recordDateFieldActive: { borderColor: "#0f8f82", borderWidth: 1.5 },
   recordDateFieldCopy: { flex: 1, minWidth: 0, paddingRight: 5 },
-  recordDateFieldLabel: { ...typography.bodySmall, color: "#0f766e", fontSize: 10, lineHeight: 14, marginBottom: 1 },
-  recordDateFieldPlaceholder: { color: "#5c7771", fontSize: 13 },
-  recordDateFieldValue: { ...typography.body, color: "#173f3c", fontSize: 13, lineHeight: 18 },
-  recordDateFieldWrap: { minHeight: 64 },
+  recordDateFieldLabel: { ...typography.bodySmall, color: "#0f766e", fontSize: 11, lineHeight: 16, marginBottom: 3 },
+  recordDateFieldPlaceholder: { color: "#5c7771", fontSize: 14 },
+  recordDateFieldValue: { ...typography.body, color: "#173f3c", fontSize: 15, lineHeight: 22, textAlign: "left" },
+  recordDateFieldWrap: { minHeight: 76 },
   recordDateModalBackdrop: { ...popup.backdrop },
   recordDateModalClose: { alignItems: "center", backgroundColor: "#e8f8f3", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   recordDateModalTitle: { ...typography.section, color: "#0f766e", fontSize: 16 },
   recordDateModalTopRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginBottom: 14 },
-  recordFloatingField: { minHeight: 64, position: "relative" },
-  recordFloatingInput: { fontSize: 14, height: 64, lineHeight: 20, minHeight: 64, paddingBottom: 5, paddingTop: 28, textAlignVertical: "top" },
+  recordFloatingField: { minHeight: 76, width: "100%" },
+  recordInputSurface: { position: "relative", width: "100%", minWidth: 0 },
+  recordFloatingInput: { backgroundColor: "#fff", borderRadius: 12, fontSize: 15, includeFontPadding: false, lineHeight: 22, minHeight: 76, paddingBottom: 12, paddingTop: 32, paddingHorizontal: 14, textAlign: "left", textAlignVertical: "top", width: "100%" },
   recordFloatingInputActive: { borderColor: "#0f8f82", borderWidth: 1.5 },
   recordFloatingInputError: { borderColor: "#d92d20", borderWidth: 1.5 },
-  recordFloatingLabel: { ...typography.body, color: "#5c7771", left: 12, lineHeight: 18, paddingHorizontal: 1, position: "absolute", zIndex: 1 },
+  recordFloatingLabel: { ...typography.body, color: "#5c7771", lineHeight: 18, paddingHorizontal: 0, position: "absolute", textAlign: "left", zIndex: 1 },
   recordFloatingErrorText: { ...typography.bodySmall, color: "#b42318", fontSize: 10, lineHeight: 14, marginTop: 3 },
-  recordFloatingLabelRaised: { backgroundColor: "#ffffff", color: "#0f766e", paddingHorizontal: 3 },
+  recordFloatingLabelRaised: { color: "#0f766e" },
   recordPersonalForm: { backgroundColor: "transparent", borderRadius: 0, paddingBottom: 0, paddingHorizontal: 0, paddingTop: 0 },
   recordPersonalSectionHeader: { marginBottom: 6 },
   recordPersonalGrid: { width: "100%", gap: 14 },
-  recordPersonalGridItem: { width: "100%", backgroundColor: "#fff", borderRadius: 12, padding: 18, borderWidth: 1, borderColor: "#e0eeea", minHeight: 98 },
+  recordPersonalGridItem: { width: "100%", backgroundColor: "#fff", borderRadius: 12, minHeight: 76, padding: 0 },
+  recordPhotoCard: { width: "100%", backgroundColor: "#fff", borderRadius: 12, padding: 16, borderWidth: 1, borderColor: "#badfd6" },
+  recordSafetyCard: { width: "100%", borderRadius: 16, overflow: "hidden" },
+  recordSafetyImage: { width: "100%", aspectRatio: 1999 / 786 },
+  recordLandingNext: { alignSelf: "flex-end", alignItems: "center", justifyContent: "center", minHeight: 48, minWidth: 104, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10, backgroundColor: "#0f8f82" },
+  recordLandingNextText: { ...typography.button, color: "#fff", fontSize: 14 },
   recordGuardianSectionHeader: { marginBottom: 6, width: "100%" },
   recordPhysicalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   recordPhysicalGridItem: { marginBottom: 12, width: "47.5%" },

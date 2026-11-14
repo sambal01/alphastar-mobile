@@ -14,8 +14,8 @@ test("the mobile Form tab keeps its records route, icon, and accessible label", 
   const property = (name, key) => initializer(name).properties.find(node => node.name.getText(ast) === key).initializer.text;
   assert.equal(property("navLabels", "records"), "Form");
   assert.equal(property("navIcons", "records"), "file-text");
-  assert.equal(property("screenTitles", "records"), "Medical Records");
-  assert.match(initializer("patientNavItems").getText(ast), /\["dashboard", "records", "profile"\]/);
+  assert.equal(property("screenTitles", "records"), "Medical Form");
+  assert.match(initializer("patientNavItems").getText(ast), /\["dashboard", "clinicalHistory", "records", "profile"\]/);
   assert.match(source, /accessibilityLabel=\{profileAddressNeedsAttention \?[^\n]+navLabels\[item\]/);
   assert.match(source, /onPress=\{\(\) => openScreen\(item\)\}/);
 });

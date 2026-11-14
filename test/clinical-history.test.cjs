@@ -4,7 +4,7 @@ const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOpt
 function fixture(read){
  const module={exports:{}},timers=[],listeners={};
  const labels={clinicalNoteLabels:{findings:"Findings / results",followUp:"Follow-up instructions"},clinicalVitalLabels:{bloodPressure:"Blood pressure (mmHg)"},loadClinicalHistory:read};
- vm.runInNewContext(compile("src/components/ClinicalHistory.tsx"),{module,exports:module.exports,Date,Intl,Map,Error,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==="react")return React;if(name==="react/jsx-runtime")return require(name);if(name==="react-native")return {ActivityIndicator:"ActivityIndicator",Pressable:"Pressable",RefreshControl:"RefreshControl",ScrollView:"ScrollView",Text:"Text",View:"View",StyleSheet:{create:value=>value},BackHandler:{addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}},AppState:{currentState:"active",addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}}};if(name==="../lib/clinicalHistory")return labels;if(name==="../theme/typography")return {typography:{}};throw Error(name);}});
+ vm.runInNewContext(compile("src/components/ClinicalHistory.tsx"),{module,exports:module.exports,Date,Intl,Map,Error,setInterval:fn=>{timers.push(fn);return timers.length;},clearInterval(){},require(name){if(name==="react")return React;if(name==="react/jsx-runtime")return require(name);if(name==="react-native")return {ActivityIndicator:"ActivityIndicator",Pressable:"Pressable",RefreshControl:"RefreshControl",ScrollView:"ScrollView",Text:"Text",View:"View",StyleSheet:{create:value=>value},BackHandler:{addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}},AppState:{currentState:"active",addEventListener:(name,fn)=>{listeners[name]=fn;return {remove(){}};}}};if(name==="../lib/examinations")return require('./helpers/examinations.cjs');if(name==="../lib/clinicalHistory")return labels;if(name==="../theme/typography")return {typography:{}};throw Error(name);}});
  return {Component:module.exports.default,timers,listeners};
 }
 const flatten=node=>typeof node==="string"?node:(node?.children||[]).map(flatten).join(" ");
@@ -56,6 +56,6 @@ test("history API uses authenticated own-record endpoint and refreshes expired s
 test("patient result notifications open clinical history, not the SMAPE/MAPE editor",()=>{
  const source=fs.readFileSync("src/App.tsx","utf8"),navigation=fs.readFileSync("src/lib/patientNavigation.ts","utf8");
  assert.match(source,/notification\.referenceType === "clinicalVisits"[\s\S]{0,110}openScreen\("clinicalHistory"\)/);
- assert.match(source,/<MenuRow[^\n]+onOpen\("clinicalHistory"\)[^\n]+Medical Records History/);
+ assert.match(source,/<MenuRow[^\n]+onPress=\{onOpenMedicalHistory\}[^\n]+Medical Forms History/);
  assert.match(navigation,/"clinicalHistory"/);
 });

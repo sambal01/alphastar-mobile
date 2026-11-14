@@ -202,7 +202,7 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
     const node = tree.root.findAllByType(type).find(predicate); assert.ok(node, `Missing ${type}`); await node.props.onPress(); await store.flush();
   }); };
   const input = name => tree.root.findAllByType('FloatingPatientInput').find(node => node.props.label === name);
-  const openForm = async () => { await act(()=>tree.root.findByType('ExaminationKindSelector').props.onChange('smape')); await press('Pressable', node=>node.findAllByType('Text').some(text=>text.props.children==='Continue')); };
+  const openForm = async () => { await act(()=>tree.root.findByType('ExaminationKindSelector').props.onChange('smape')); await press('Pressable', node=>node.findAllByType('Text').some(text=>text.props.children==='Next')); };
   await mount(); await openForm();
   await act(async () => { input('First name').props.onChangeText('Draft first name'); input('Last name').props.onChangeText('Draft last name'); await store.flush(); });
   const saved = store.peek('one', 'smpe');

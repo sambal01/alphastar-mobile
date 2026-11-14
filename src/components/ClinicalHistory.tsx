@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MedicalRecord, Session } from "../lib/api";
 import { examinationApplicationStatus, examinationForms, examinationType, type ExaminationType } from "../lib/examinations";
 import { clinicalNoteLabels, clinicalVitalLabels, loadClinicalHistory, type ReleasedMedicalRecord } from "../lib/clinicalHistory";
@@ -7,7 +7,7 @@ import { typography } from "../theme/typography";
 
 const date = (value: string) => Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(value)) : "Not recorded";
 const month = (value: string) => new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(value));
-export default function ClinicalHistory({ session, bottomInset, onBack, onOpenForms, onOpenPrivacy, forms = [], onEditForm }: { session: Session; bottomInset: number; onBack: () => void; onOpenForms: () => void; onOpenPrivacy: () => void; forms?: MedicalRecord[]; onEditForm: (type: ExaminationType) => void }) {
+export default function ClinicalHistory({ session, bottomInset, onBack, forms = [], onEditForm }: { session: Session; bottomInset: number; onBack: () => void; forms?: MedicalRecord[]; onEditForm: (type: ExaminationType) => void }) {
   const [state, setState] = useState<{ uid: string; records: ReleasedMedicalRecord[]; loading: boolean; error: string }>({ uid: session.uid, records: [], loading: true, error: "" });
   const [selected, setSelected] = useState<string | null>(null);
   const scroll = useRef<ScrollView>(null);
@@ -61,8 +61,6 @@ export default function ClinicalHistory({ session, bottomInset, onBack, onOpenFo
           const saved=forms.filter(row=>row.userId===session.uid && row.patientSubmitted && examinationType(row)===type).sort((a,b)=>Date.parse(b.submittedAt||b.recordedAt||"")-Date.parse(a.submittedAt||a.recordedAt||""))[0];
           return saved ? <View key={type} style={styles.card}><Text style={styles.service}>{examinationForms[type].title}</Text><View style={styles.row}><Text style={styles.badge}>{examinationApplicationStatus(saved)}</Text><Pressable accessibilityRole="button" accessibilityLabel={"View or edit "+type.toUpperCase()+" form"} onPress={()=>onEditForm(type)} style={styles.button}><Text style={styles.buttonText}>View / edit</Text></Pressable></View></View> : null;
         })}
-        <Pressable accessibilityRole="button" onPress={onOpenForms} style={styles.card}><Text style={styles.service}>Medical Forms History</Text><Text style={styles.muted}>View your submitted forms, review status, and previous forms.</Text><Text style={styles.link}>View forms ›</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacy} style={{backgroundColor:"#fff",borderRadius:18,overflow:"hidden"}}><Image accessible={false} source={require("../../assets/safeicon.jpg")} resizeMode="contain" style={{width:"100%",height:190}} /></Pressable>
         <Text accessibilityRole="header" style={styles.month}>Medical Results History</Text>
       </>}
       {visible.loading && !visible.records.length ? <View style={styles.empty}><ActivityIndicator color="#0f766e"/><Text style={styles.muted}>Loading medical records…</Text></View> : <>
@@ -76,7 +74,7 @@ export default function ClinicalHistory({ session, bottomInset, onBack, onOpenFo
           const heading = month(row.visitAt), showHeading = heading !== previousMonth; previousMonth = heading;
           return <View key={row.id}>{showHeading && <Text accessibilityRole="header" style={styles.month}>{heading}</Text>}<Pressable accessibilityRole="button" accessibilityLabel={"View " + row.serviceName + " result from " + date(row.visitAt)} onPress={() => choose(row.id)} style={styles.card}><Text style={styles.service}>{row.serviceName}</Text><View style={styles.row}><Text style={styles.muted}>{date(row.visitAt)}</Text><Text style={styles.link}>View result ›</Text></View></Pressable></View>;
         })}
-        {!visible.error && !visible.records.length && <View style={styles.card}><Text style={styles.service}>No released medical records yet</Text><Text style={styles.muted}>Your results will appear here after the clinic reviews and releases them. Your submitted SMAPE and MAPE forms remain in Medical Forms History.</Text></View>}
+        {!visible.error && !visible.records.length && <View style={styles.card}><Text style={styles.service}>No released medical records yet</Text><Text style={styles.muted}>Your results will appear here after the clinic reviews and releases them. Find your submitted forms in Profile → Account → Medical Forms History.</Text></View>}
       </>}
     </ScrollView>
   </View>;
