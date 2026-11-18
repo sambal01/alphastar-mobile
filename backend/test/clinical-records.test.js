@@ -4,7 +4,7 @@ const { registerClinicalRoutes, __test: clinical } = require("../src/clinical-re
 const { submitSmpe, __test: forms } = require("../src/smpe-routes");
 const NOV = Date.parse("2026-11-30T15:59:00Z"), DEC = NOV + 120000;
 function root() { return { users: { patient: { role:"patient" }, other: {role:"patient"}, staff: {role:"staff",name:"Synthetic Staff"}, admin: {role:"admin"}, doctor: {role:"staff",accountType:"Doctor"} }, staff: {doctor:{accountType:"Doctor",fullName:"Synthetic Reviewer"}}, services: {check:{status:"active",service_name:"Consultation"},xray:{status:"active",service_name:"Digital X-Ray"},off:{status:"inactive",name:"Inactive"},home:{status:"active",service_name:"Home Service"}} }; }
-const payload = { examinationType:"smape",personalBackground:{firstName:"Synthetic",lastName:"Patient",dateOfBirth:"2000-01-01",sex:"Female",contactNumber:"09170000000"},medicalHistory:{asthma:"no"},physicalAssessment:{} };
+const payload = { examinationType:"smape",schoolIdPhoto:require("./helpers/school-id"),personalBackground:{firstName:"Synthetic",lastName:"Patient",dateOfBirth:"2000-01-01",sex:"Female",contactNumber:"09170000000"},medicalHistory:{asthma:"no"},physicalAssessment:{} };
 function approved() {
   const state = root(); submitSmpe(state,payload,{uid:"patient"},{recordKey:"form_one",medicalRecordId:"SMAPE-TEST"},NOV-1000);
   forms.approveSmpe(state,"form_one",{expectedRevision:1,expectedSubmittedAt:state.medicalRecords.form_one.submittedAt},{uid:"staff"},NOV);

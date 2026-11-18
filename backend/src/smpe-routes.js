@@ -46,6 +46,7 @@ function snapshot(record) {
   for (const key of SECTIONS) copy[key] = JSON.parse(JSON.stringify(record[key] || {}));
   copy.examinationType = examinationType(record);
   if (record.patientPhoto) copy.patientPhoto = record.patientPhoto;
+  if (record.schoolIdPhoto) copy.schoolIdPhoto = record.schoolIdPhoto;
   copy.revision = revision(record);
   copy.submittedAt = submittedAt(record);
   return copy;
@@ -185,6 +186,13 @@ function submitSmpe(root, payload, actor, ids, now) {
   }
   if (!ids.editing && existing) throw new SmpeError("Please submit the form again.", 409, "SMPE_CONFLICT");
   if (existing && examinationType(existing) !== type) throw new SmpeError("A saved form cannot be changed to a different examination type.", 409, "EXAMINATION_TYPE_MISMATCH");
+  let schoolProof;
+  if (type === "smape") {
+    try { schoolProof = require("./examination-photo").schoolIdPhoto(payload.schoolIdPhoto); }
+    catch (error) { throw new SmpeError(error.message, 400, "INVALID_SCHOOL_ID_PHOTO"); }
+    // New submissions need proof; do not retroactively invalidate saved forms.
+    if (!existing && !schoolProof) throw new SmpeError("Attach your school ID as proof of student status.", 400, "SCHOOL_ID_REQUIRED");
+  }
   // Old clients may echo unchanged measurements; neither old nor new clients
   // may create or change clinical measurements or assessment remarks.
   if (PHYSICAL_FIELDS.some(field => String(payload.physicalAssessment?.[field] ?? "").trim() &&
@@ -202,6 +210,7 @@ function submitSmpe(root, payload, actor, ids, now) {
     updatedAt: timestamp, submittedAt: timestamp, recordedAt: timestamp };
   for (const field of SECTIONS) record[field] = JSON.parse(JSON.stringify(payload[field] || {}));
   if (payload.patientPhoto !== undefined) record.patientPhoto = require("./examination-photo").examinationPhoto(payload.patientPhoto);
+  if (schoolProof) record.schoolIdPhoto = schoolProof;
   record.physicalAssessment = JSON.parse(JSON.stringify(existing?.physicalAssessment || {}));
   for (const field of ["staffRemarks", "reviewedAt", "reviewedBy", "reviewerName", "lastEditedAt", "lastEditedBy", "lastEditorName", "lastEditReason"]) delete record[field];
   if (reviewHistory.length) record.reviewHistory = reviewHistory;

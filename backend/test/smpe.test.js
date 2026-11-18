@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { registerSmpeRoutes, submitSmpe, mutateSmpe, __test: smpe } = require("../src/smpe-routes");
 const { createStaffAccessGuard } = require("../src/queue-routes");
 const NOW = Date.parse("2026-10-13T04:00:00Z");
-const payload = { personalBackground: { firstName: "Synthetic", lastName: "Patient", sex: "Female" },
+const payload = { schoolIdPhoto: require("./helpers/school-id"), personalBackground: { firstName: "Synthetic", lastName: "Patient", sex: "Female" },
   medicalHistory: { tuberculosis: "yes", previousOperations: "no" }, medicalHistoryDetails: { tuberculosis: "Patient-provided detail" },
   physicalAssessment: {} };
 function seed() {

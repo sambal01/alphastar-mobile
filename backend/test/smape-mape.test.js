@@ -4,7 +4,7 @@ const {submitSmpe,__test:{approveSmpe,updateSmpe}}=require("../src/smpe-routes")
 const {examinationType,validateExaminationType,personalFields}=require("../src/examination-types");
 const now=Date.parse("2026-11-03T03:00:00Z");
 const root=()=>({users:{patient:{role:"patient"},other:{role:"patient"},staff:{role:"staff",name:"Synthetic Reviewer"}}});
-const payload=type=>({examinationType:type,personalBackground:type==="mape"?{firstName:"Synthetic",companyOccupation:"Synthetic company",emergencyContactName:"Synthetic contact",relationship:"Sibling",emergencyContactNumber:"09123456789"}:{firstName:"Synthetic",school:"Synthetic school",guardianName:"Synthetic guardian"},medicalHistory:{tuberculosis:"no"},medicalHistoryDetails:{},physicalAssessment:{}});
+const payload=type=>({examinationType:type,...(type==="smape"?{schoolIdPhoto:require("./helpers/school-id")} : {}),personalBackground:type==="mape"?{firstName:"Synthetic",companyOccupation:"Synthetic company",emergencyContactName:"Synthetic contact",relationship:"Sibling",emergencyContactNumber:"09123456789"}:{firstName:"Synthetic",school:"Synthetic school",guardianName:"Synthetic guardian"},medicalHistory:{tuberculosis:"no"},medicalHistoryDetails:{},physicalAssessment:{}});
 const submit=(db,type,key=type)=>submitSmpe(db,payload(type),{uid:"patient"},{recordKey:key,medicalRecordId:type.toUpperCase()+"-SYNTHETIC"},now);
 const expected=record=>({expectedRevision:record.revision,expectedSubmittedAt:record.submittedAt});
 test("legacy records remain SMAPE; supported type validation does not silently coerce unknown kinds",()=>{

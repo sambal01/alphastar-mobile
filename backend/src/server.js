@@ -3510,6 +3510,7 @@ function patientMedicalRecordPayload(body = {}) {
   const physicalFields = ["height", "weight", "bloodPressure", "pulseRate", "respiratoryRate", "temperature", "remarks"];
   const cleanedPersonal = Object.fromEntries(personalFields.map((field) => [field, sanitizePlainText(personal[field] || "", 300)]));
   const patientPhoto = require("./examination-photo").examinationPhoto(source.patientPhoto);
+  const schoolIdPhoto = examinationType === "smape" ? require("./examination-photo").schoolIdPhoto(source.schoolIdPhoto) : undefined;
   const cleanedHistory = Object.fromEntries(historyFields.map((field) => {
     const answer = String(history[field] || "").toLowerCase();
     return [field, ["yes", "no"].includes(answer) ? answer : ""];
@@ -3521,6 +3522,7 @@ function patientMedicalRecordPayload(body = {}) {
     medicalHistory: cleanedHistory,
     medicalHistoryDetails: cleanedDetails,
     ...(patientPhoto !== undefined ? { patientPhoto } : {}),
+    ...(schoolIdPhoto !== undefined ? { schoolIdPhoto } : {}),
     personalBackground: cleanedPersonal,
     physicalAssessment: cleanedPhysical,
   };
@@ -3587,6 +3589,7 @@ app.get("/api/ready", (_req, res) => {
     medicalRecordTypes: ["smape", "mape"],
     medicalInfoForms: 1,
     patientMedicalFormPhoto: true,
+    medicalFormAttachments: ["patient-photo", "school-id"],
     medicalRecordAssessmentCorrections: true,
     clinicalRecords: 1,
     patientEnteredVitals: false,

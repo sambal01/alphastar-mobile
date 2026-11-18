@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { registerSmpeRoutes, submitSmpe, mutateSmpe, __test: smpe } = require('../src/smpe-routes');
 const { createStaffAccessGuard } = require('../src/queue-routes');
 const NOW = Date.parse('2026-10-19T02:00:00Z');
-const payload = { personalBackground: { firstName: 'Synthetic', lastName: 'Patient', sex: 'Female', age: '18', dateOfBirth: '2008-01-01' }, medicalHistory: { tuberculosis: 'yes' }, medicalHistoryDetails: { tuberculosis: 'Fictional earlier answer' }, physicalAssessment: { height: '158', weight: '52' } };
+const payload = { schoolIdPhoto: require('./helpers/school-id'), personalBackground: { firstName: 'Synthetic', lastName: 'Patient', sex: 'Female', age: '18', dateOfBirth: '2008-01-01' }, medicalHistory: { tuberculosis: 'yes' }, medicalHistoryDetails: { tuberculosis: 'Fictional earlier answer' }, physicalAssessment: { height: '158', weight: '52' } };
 function seed() {
   const root = { users: { patient: { role: 'patient' }, other: { role: 'patient' }, reviewer: { role: 'staff', name: 'Synthetic Reviewer' }, second: { role: 'staff', name: 'Second Reviewer' } } };
   submitSmpe(root, { ...payload, physicalAssessment: {} }, { uid: 'patient' }, { recordKey: 'test_record', medicalRecordId: 'SMPE-TEST' }, NOW);
