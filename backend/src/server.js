@@ -3592,6 +3592,8 @@ app.get("/api/ready", (_req, res) => {
     medicalFormAttachments: ["patient-photo", "school-id"],
     medicalRecordAssessmentCorrections: true,
     clinicalRecords: 1,
+    clinicalWorkflow: 2,
+    clinicalMultiService: true,
     patientEnteredVitals: false,
     privateClinicalDrafts: true,
     patientSavedVitalsReadOnly: true,
