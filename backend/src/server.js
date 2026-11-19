@@ -3594,6 +3594,7 @@ app.get("/api/ready", (_req, res) => {
     clinicalRecords: 1,
     clinicalWorkflow: 2,
     clinicalMultiService: true,
+    clinicalResultFiles: 2,
     patientEnteredVitals: false,
     privateClinicalDrafts: true,
     patientSavedVitalsReadOnly: true,

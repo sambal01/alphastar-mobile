@@ -5,7 +5,7 @@ class ClinicalFileError extends Error {
   constructor(message) { super(message); this.status = 400; this.code = "CLINICAL_FILE_INVALID"; }
 }
 class ClinicalStorageError extends ClinicalFileError {
-  constructor(upload = false) { super(upload ? "Your draft is saved, but the result file could not be uploaded. Private result-file storage is unavailable. Ask the clinic administrator to configure it, then retry the upload." : "This result file is temporarily unavailable. Ask the clinic to check its private result-file storage."); this.status = 503; this.code = "CLINICAL_STORAGE_UNAVAILABLE"; }
+  constructor(upload = false) { super(upload ? "Your draft is saved, but the result file could not be uploaded. Please retry. If it continues, ask the clinic administrator to check private file access and Firebase usage limits." : "This result file could not be opened. Please try again."); this.status = 503; this.code = "CLINICAL_STORAGE_UNAVAILABLE"; }
 }
 function checkedFile(input) {
   if (!["application/pdf", "image/jpeg", "image/png"].includes(input.mime) || typeof input.name !== "string" || !input.name.trim() || input.name.length > 160 || /[\\/\u0000-\u001f\u007f]/.test(input.name)) throw new ClinicalFileError("Choose a PDF, JPEG or PNG file with a valid filename.");
@@ -44,7 +44,7 @@ function firebaseFileStore(app) {
         await object.save(Buffer.from(file.base64, "base64"), { resumable: false, preconditionOpts: { ifGenerationMatch: 0 },
           metadata: { contentType: file.mime, cacheControl: "private, no-store", metadata: { fingerprint } } });
       } catch (error) {
-        if ([403, 404].includes(Number(error.code))) throw new ClinicalStorageError(true);
+        if ([402, 403, 404].includes(Number(error.code))) throw new ClinicalStorageError(true);
         if (Number(error.code) !== 412) throw error;
         const [metadata] = await object.getMetadata();
         if (metadata.metadata?.fingerprint !== fingerprint) throw new ClinicalFileError("This attachment reference has already been used. Choose the file again.");
@@ -59,4 +59,4 @@ function firebaseFileStore(app) {
     },
   };
 }
-module.exports = { checkedFile, fileMetadata, firebaseFileStore, ClinicalFileError, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES };
+module.exports = { checkedFile, fileMetadata, firebaseFileStore, ClinicalFileError, ClinicalStorageError, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES };

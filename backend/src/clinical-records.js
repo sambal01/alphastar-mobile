@@ -3,7 +3,8 @@
 // Private clinical work is deliberately separate from patient-readable medical forms.
 const { transactionWithLiveSnapshot } = require("./realtime-transaction");
 const { catalog } = require("./service-journey");
-const { checkedFile, fileMetadata, firebaseFileStore, ClinicalFileError, MAX_FILES, MAX_TOTAL_BYTES } = require("./clinical-files");
+const { checkedFile, fileMetadata, ClinicalFileError, MAX_FILES, MAX_TOTAL_BYTES } = require("./clinical-files");
+const { privateFileStore } = require("./private-clinical-files");
 const ROLES = new Set(["admin", "staff", "doctor"]);
 const VITALS = Object.freeze({ height: "Height (cm)", weight: "Weight (kg)", bloodPressure: "Blood pressure (mmHg)", pulseRate: "Pulse (bpm)", respiratoryRate: "Respiratory rate (/min)", temperature: "Temperature (°C)" });
 const NOTES = Object.freeze({ concern: "Presenting concern", findings: "Findings / results", assessment: "Clinical assessment", treatment: "Treatment / instructions", followUp: "Follow-up instructions" });
@@ -240,7 +241,7 @@ function releasedHistory(records, uid) {
     notes: Object.fromEntries(Object.keys(NOTES).map(field => [field, String(row.notes?.[field] || "")])),
   })).sort(newestVisit);
 }
-function attachFile(root, id, input, actor, now) {
+function attachFile(root, id, input, actor, now, storageBackend) {
   const staff = actorFor(root, actor), record = root.clinicalVisits?.[key(id)];
   if (!record || record.deletedAt) throw new ClinicalError("This visit is unavailable.", 404);
   exactObject(input, ["id", "expectedRevision", "serviceId", "name", "mime", "base64"]);
@@ -257,6 +258,10 @@ function attachFile(root, id, input, actor, now) {
   if (attachments.length >= MAX_FILES || attachments.reduce((sum, row) => sum + row.size, 0) + file.size > MAX_TOTAL_BYTES) throw new ClinicalError("A visit supports up to 8 files and 8 MB in total.");
   const { base64, ...metadata } = file;
   const timestamp = new Date(now).toISOString(), stored = { ...metadata, objectPath: "clinical-results/" + id + "/" + attachmentId, id: attachmentId, serviceId: input.serviceId, uploadedAt: timestamp, uploadedBy: staff.uid };
+  if (storageBackend !== undefined) {
+    if (!["firestore", "storage"].includes(storageBackend)) throw new ClinicalError("Invalid private file storage.");
+    stored.storageBackend = storageBackend;
+  }
   ((root.clinicalVisitFiles ||= {})[id] ||= {})[attachmentId] = stored;
   const next = { ...record, attachments: [...attachments, fileMetadata(stored)], status: "draft", revision: record.revision + 1, updatedAt: timestamp, updatedBy: staff.uid };
   (root.clinicalVisitRevisions ||= {})[id + "_r" + record.revision] = record;
@@ -317,16 +322,16 @@ function registerClinicalRoutes(app, options) {
     const prepared = attachFile(root, id, req.body, actor, now());
     if (prepared.duplicate) return prepared;
     const file = root.clinicalVisitFiles[id][req.body.id];
-    await (options.fileStore || firebaseFileStore(options.getFirebaseApp())).put({ ...file, base64: req.body.base64 });
-    // Generation-guarded private objects are immutable. A racing metadata change
+    const location = await (options.fileStore || privateFileStore(options.getFirebaseApp())).put({ ...file, base64: req.body.base64 });
+    // Create-only private files are immutable. A racing metadata change
     // cannot overwrite bytes already linked by a different request.
-    return mutate(database, current => attachFile(current, id, req.body, actor, now()));
+    return mutate(database, current => attachFile(current, id, req.body, actor, now(), location?.storageBackend));
   }));
   app.post("/api/staff/clinical-records/:id/delete", wrap(async req => { const { database, actor } = staffAccess(req); return mutate(database, root => deleteVisit(root, req.params.id, req.body, actor, now())); }));
   app.get("/api/staff/clinical-records/:id/attachments/:fileId", wrap(async req => {
     const { database, actor } = staffAccess(req), root = (await database.ref().get()).val() || {};
     const result = readFile(root, req.params.id, req.params.fileId, actor);
-    result.attachment.base64 = await (options.fileStore || firebaseFileStore(options.getFirebaseApp())).read(root.clinicalVisitFiles[req.params.id][req.params.fileId]);
+    result.attachment.base64 = await (options.fileStore || privateFileStore(options.getFirebaseApp())).read(root.clinicalVisitFiles[req.params.id][req.params.fileId]);
     return result;
   }));
   async function patientAccess(req) {
@@ -360,7 +365,7 @@ function registerClinicalRoutes(app, options) {
     if (!record || record.deletedAt || record.userId !== uid || record.clinicRecordId || record.status !== "released" || !values(record.attachments).some(file => file.id === fileId)) throw new ClinicalError("This attachment is unavailable.", 404);
     const file = (await database.ref("clinicalVisitFiles/" + id + "/" + fileId).get()).val();
     const result = readFile({ users: { [uid]: { role: "patient" } }, clinicalVisits: { [id]: record }, clinicalVisitFiles: { [id]: { [fileId]: file } } }, id, fileId, { uid }, true);
-    result.attachment.base64 = await (options.fileStore || firebaseFileStore(options.getFirebaseApp())).read(file);
+    result.attachment.base64 = await (options.fileStore || privateFileStore(options.getFirebaseApp())).read(file);
     return result;
   }));
 }
