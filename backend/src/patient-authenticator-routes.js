@@ -69,7 +69,8 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
     const result = await service.enable(account, req.body?.setupToken, req.body?.code);
     await recordPatientAudit(audit, account, "patient_authenticator_enabled", { eventKey: result.revision });
     stage("session-issue");
-    return { ...result, session: await issueSession(account, result.revision) };
+    const { authTime: _authTime, ...session } = await issueSession(account, result.revision);
+    return { ...result, session };
   });
   route("disable", async (req, stage) => {
     const account = await authenticate(req);
@@ -97,8 +98,8 @@ function registerPatientAuthenticatorRoutes(app, { service, authenticate, reauth
     stage("verify-account");
     const account = await verifyFirstFactor(verified);
     stage("session-issue");
-    const session = await issueSession(account, verified.revision);
-    await recordPatientAudit(audit, account, "patient_login", { verification: "two_factor" });
+    const { authTime, ...session } = await issueSession(account, verified.revision);
+    await recordPatientAudit(audit, { ...account, authTime }, "patient_login", { verification: "two_factor" });
     return { session };
   });
 }

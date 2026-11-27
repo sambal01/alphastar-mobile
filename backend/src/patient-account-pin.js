@@ -187,7 +187,12 @@ function registerPatientAccountPinRoutes(app, { pins, authenticate, audit = asyn
         const body = req.body || {};
         const result = await pins[action](account, body.pin, action === "change" ? body.changeToken : body.resetToken);
         const events = { create: "patient_pin_created", verify: "patient_pin_verified", reset: "patient_pin_reset", change: "patient_pin_changed" };
-        if (events[action]) await recordPatientAudit(audit, account, events[action]);
+        if (action === "create") {
+          await Promise.all([
+            recordPatientAudit(audit, account, events.create),
+            recordPatientAudit(audit, account, "patient_login", { verification: "pin_setup" }),
+          ]);
+        } else if (events[action]) await recordPatientAudit(audit, account, events[action]);
         res.json({ ok: true, ...result });
       } catch (cause) {
         if (account && ["PATIENT_PIN_INCORRECT", "PATIENT_PIN_LOCKED"].includes(cause.code)) {

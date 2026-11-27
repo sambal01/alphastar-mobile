@@ -28,15 +28,19 @@ function buildPatientAudit(account, action, options = {}, now = Date.now()) {
   const uid = text(account.uid, 128);
   const provider = ["password", "google.com"].includes(account.authProviderId) ? account.authProviderId : "";
   const registrationKey = action === "patient_account_created" ? `${uid}:${provider}` : "";
+  const signInKey = action === "patient_login" && Number.isSafeInteger(account.authTime) && account.authTime > 0
+    ? `${provider}:${account.authTime}` : "";
   // Stable IDs preserve one registration and one event per committed SMPE
   // revision/security operation, including transaction retries and mirroring.
-  const key = registrationKey || options.eventKey;
+  const key = registrationKey || signInKey || options.eventKey;
   const id = "patient-audit-" + (key ? crypto.createHash("sha256").update(JSON.stringify([uid, action, key])).digest("hex") : crypto.randomUUID());
   const createdAt = new Date(now).toISOString();
   const medical = category === "medical_records";
   const details = {};
   if (provider) details.authProvider = provider === "google.com" ? "Google" : "Email and password";
   if (["primary", "two_factor"].includes(options.verification)) details.verification = options.verification === "two_factor" ? "Two-factor verification" : "Primary sign-in";
+  const pinSetup = action === "patient_login" && options.verification === "pin_setup";
+  if (pinSetup) details.verification = "Account PIN setup";
   if (medical && Number.isSafeInteger(options.revision) && options.revision > 0) details.revision = options.revision;
   if (medical && options.medicalRecordId) details.medicalRecordId = text(options.medicalRecordId, 180);
   if (action === "patient_pin_failed" && ["PATIENT_PIN_INCORRECT", "PATIENT_PIN_LOCKED"].includes(options.reason)) details.reason = options.reason === "PATIENT_PIN_LOCKED" ? "Attempt limit or temporary lock" : "Incorrect PIN";
@@ -45,7 +49,9 @@ function buildPatientAudit(account, action, options = {}, now = Date.now()) {
   return { id, action, type: action, actionLabel, category, actorId: uid, actorRole: "patient",
     actorEmail: text(account.email, 254), actorName, source: "mobile", status: action === "patient_pin_failed" ? "failed" : "success",
     createdAt, timestamp: createdAt, targetId: medical ? text(options.recordId, 180) : uid,
-    targetType: targetCollection, targetCollection, summary, details, auditVersion: 1 };
+    targetType: targetCollection, targetCollection,
+    summary: pinSetup ? "Completed mobile sign-in after setting up the account PIN." : summary,
+    details, auditVersion: 1 };
 }
 
 function createPatientAuditWriter({ getDatabase, cache = () => {}, onError = () => {},

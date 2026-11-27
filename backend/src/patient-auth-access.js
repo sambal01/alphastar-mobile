@@ -106,7 +106,7 @@ async function verifyPatientSignInAccess({ uid, email, idToken, authProviderId }
     throw accessError("This patient account is inactive. Please contact the clinic for help.", 403, "PATIENT_INACTIVE");
   }
   if (options.assertAuthenticatorAccess) await options.assertAuthenticatorAccess(decoded);
-  return { user };
+  return { user, authTime: decoded.auth_time };
 }
 
 module.exports = { findStaffAccount, hasStaffRole, staffAccountError, verifyPatientSignInAccess };

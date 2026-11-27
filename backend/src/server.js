@@ -3081,9 +3081,9 @@ async function issuePatientAuthenticatorSession(account, revision) {
     alphastarMfaRevision: revision, alphastarMfaProvider: account.authProviderId,
   });
   const result = await firebaseRequest("accounts:signInWithCustomToken", { token, returnSecureToken: true });
-  await verifyPatientLogin({ ...result, localId: account.uid, email: account.email, authProviderId: account.authProviderId });
+  const { authTime } = await verifyPatientLogin({ ...result, localId: account.uid, email: account.email, authProviderId: account.authProviderId });
   return { uid: account.uid, email: account.email, authProviderId: account.authProviderId,
-    idToken: result.idToken, refreshToken: result.refreshToken };
+    idToken: result.idToken, refreshToken: result.refreshToken, authTime };
 }
 
 const accountPatientPins = createPatientAccountPin({
@@ -3599,6 +3599,7 @@ app.get("/api/ready", (_req, res) => {
     privateClinicalDrafts: true,
     patientSavedVitalsReadOnly: true,
     patientChatOptionalFeedback: true,
+    patientPinSetupLoginAudit: true,
     service: "alphastar-mobile-backend",
   });
 });
@@ -3765,7 +3766,7 @@ app.post("/api/patient-auth/google/sign-in", async (req, res) => {
       ]);
     }
 
-    await auditPatientActivity({ uid, email, fullName, authProviderId: "google.com" }, "patient_login", { verification: "primary" });
+    await auditPatientActivity({ uid, email, fullName, authProviderId: "google.com", authTime: access.authTime }, "patient_login", { verification: "primary" });
     res.json({
       email,
       fullName,
@@ -3896,12 +3897,13 @@ app.post("/api/auth/login", async (req, res) => {
     assertLoginAllowed(store, email, audience);
 
     const result = await firebaseSignInWithPassword(email, password);
+    let patientAccess;
     if (audience === "patient") {
       await verifyPatientLogin({ ...result, email: result.email || email }, true);
       const challenge = await patientAuthenticator.challenge({ uid: result.localId, email: result.email || email, authProviderId: "password" }, { ...result, email: result.email || email });
       res.set("Cache-Control", "no-store");
       if (challenge) return res.json(challenge);
-      await verifyPatientLogin({ ...result, email: result.email || email });
+      patientAccess = await verifyPatientLogin({ ...result, email: result.email || email });
 
       // Repair missing registration fields, never replace a Firebase record
       // with the backend's stale local signup/login cache. Firebase owns the
@@ -3933,7 +3935,7 @@ app.post("/api/auth/login", async (req, res) => {
     clearLoginFailures(email, audience);
 
     if (audience === "patient") {
-      await auditPatientActivity({ uid: result.localId, email: result.email || email, authProviderId: "password" }, "patient_login", { verification: "primary" });
+      await auditPatientActivity({ uid: result.localId, email: result.email || email, authProviderId: "password", authTime: patientAccess?.authTime }, "patient_login", { verification: "primary" });
     }
 
     res.json({

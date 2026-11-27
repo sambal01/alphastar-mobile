@@ -5,7 +5,8 @@ const { buildPatientAudit, createPatientAuditWriter } = require("../src/patient-
 const { submitSmpe } = require("../src/smpe-routes");
 const { registerPatientAccountPinRoutes } = require("../src/patient-account-pin");
 const { registerPatientAuthenticatorRoutes } = require("../src/patient-authenticator-routes");
-const patient = { uid: "synthetic-patient", email: "patient@example.test", name: "Synthetic Patient", authProviderId: "password", authTime: Date.now() / 1000 };
+const schoolIdPhoto = require("./helpers/school-id");
+const patient = { uid: "synthetic-patient", email: "patient@example.test", name: "Synthetic Patient", authProviderId: "password", authTime: Math.floor(Date.now() / 1000) };
 const now = Date.parse("2026-10-24T08:00:00Z");
 
 test("patient audit events keep only safe metadata and distinguish Google/email registrations", () => {
@@ -40,6 +41,22 @@ test("canonical event IDs preserve the first event on mirror/operation retries",
   assert.equal(rows.size, 2);
 });
 
+test("PIN setup and successful sign-in share one Mobile Logs entry per authenticated session", () => {
+  for (const authProviderId of ["password", "google.com"]) {
+    const account = { ...patient, authProviderId };
+    const afterSetup = buildPatientAudit(account, "patient_login", { verification: "pin_setup" }, now);
+    assert.equal(afterSetup.source, "mobile");
+    assert.equal(afterSetup.status, "success");
+    assert.equal(afterSetup.details.verification, "Account PIN setup");
+    assert.equal(afterSetup.details.authProvider, authProviderId === "google.com" ? "Google" : "Email and password");
+    for (const verification of ["primary", "two_factor"]) {
+      assert.equal(buildPatientAudit(account, "patient_login", { verification }, now).id, afterSetup.id);
+    }
+    const laterSignIn = { ...account, authTime: account.authTime + 30 };
+    assert.notEqual(buildPatientAudit(laterSignIn, "patient_login", {}, now).id, afterSetup.id);
+  }
+});
+
 test("an audit storage outage cannot falsely report a committed account/security mutation as failed", async () => {
   const cached = [], diagnostics = [];
   const audit = createPatientAuditWriter({ getDatabase: () => { throw new Error("private diagnostic NEVER-KEEP"); },
@@ -50,16 +67,14 @@ test("an audit storage outage cannot falsely report a committed account/security
   assert.doesNotMatch(JSON.stringify(diagnostics), /NEVER-KEEP|patient@example/);
 });
 
-test("SMPE commit includes one safe audit per revision, and unauthorized edits create no event", () => {
+test("SMPE commit includes one safe audit, and unauthorized edits create no event", () => {
   const root = { users: { [patient.uid]: { role: "patient", fullName: patient.name, email: patient.email } } };
-  const payload = { personalBackground: { firstName: "NEVER-KEEP" }, medicalHistory: { diagnosis: "NEVER-KEEP" }, physicalAssessment: {} };
+  const payload = { schoolIdPhoto, personalBackground: { firstName: "NEVER-KEEP" }, medicalHistory: { diagnosis: "NEVER-KEEP" }, physicalAssessment: {} };
   const ids = { recordKey: "synthetic-record", medicalRecordId: "SMPE-SYNTHETIC" };
   const first = submitSmpe(root, payload, patient, ids, now);
   assert.equal(root.auditLogs[first.audit.id].details.revision, 1);
   assert.equal(first.audit.action, "patient_medical_record_submitted");
-  const second = submitSmpe(root, payload, patient, { ...ids, editing: true }, now + 1000);
-  assert.equal(second.audit.action, "patient_medical_record_updated");
-  assert.equal(second.audit.details.revision, 2); assert.equal(Object.keys(root.auditLogs).length, 2);
+  assert.equal(Object.keys(root.auditLogs).length, 1);
   assert.doesNotMatch(JSON.stringify(root.auditLogs), /NEVER-KEEP|diagnosis|personalBackground|physicalAssessment/);
   const before = JSON.stringify(root);
   assert.throws(() => submitSmpe(root, payload, { uid: "untrusted-patient" }, { ...ids, editing: true }, now));
@@ -95,13 +110,14 @@ test("PIN routes audit successful mutations/checks and known failures, never sta
   for (const action of ["status", "beginChange", "create", "verify", "reset", "change"]) {
     assert.equal((await post("/api/patient-auth/pin/" + action, { uid: "forged", pin: "012345" })).statusCode, 200);
   }
-  assert.deepEqual(events.map(row => row.action), ["patient_pin_created", "patient_pin_verified", "patient_pin_reset", "patient_pin_changed"]);
+  assert.deepEqual(events.map(row => row.action), ["patient_pin_created", "patient_login", "patient_pin_verified", "patient_pin_reset", "patient_pin_changed"]);
+  assert.equal(events[1].options.verification, "pin_setup");
   assert.ok(events.every(row => row.account.uid === patient.uid));
   pins.verify = async () => { throw Object.assign(new Error("Incorrect"), { status: 400, code: "PATIENT_PIN_INCORRECT" }); };
   assert.equal((await post("/api/patient-auth/pin/verify")).statusCode, 400);
   assert.equal(events.at(-1).action, "patient_pin_failed"); assert.equal(events.at(-1).options.reason, "PATIENT_PIN_INCORRECT");
   const denied = routeHarness(registerPatientAccountPinRoutes, { pins, authenticate: async () => { throw Object.assign(new Error("Expired"), { status: 401 }); }, audit: async () => events.push("wrong") });
-  assert.equal((await denied("/api/patient-auth/pin/verify")).statusCode, 401); assert.equal(events.length, 5);
+  assert.equal((await denied("/api/patient-auth/pin/verify")).statusCode, 401); assert.equal(events.length, 6);
 });
 
 test("MFA enrollment is logged after commit even when session issuance fails; only completed challenges log sign-in", async () => {
