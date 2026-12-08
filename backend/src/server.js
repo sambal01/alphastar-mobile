@@ -2484,7 +2484,30 @@ function googleAuthError(error) {
 function duplicateEmailError() {
   const error = new Error("Email is already registered. Please use a different email or login instead.");
   error.status = 409;
+  error.code = "PATIENT_EMAIL_ALREADY_REGISTERED";
   return error;
+}
+
+async function checkGoogleOnlyPatientSignup(email) {
+  if (separatePatientProviders) return;
+  const appInstance = firebaseAdminApp();
+  if (!appInstance) return;
+
+  let authUser;
+  try {
+    authUser = await getAuth(appInstance).getUserByEmail(email);
+  } catch (error) {
+    if (isFirebaseEmailNotFound(error)) return;
+    throw Object.assign(new Error("Account registration is temporarily unavailable. Please try again shortly."), { status: 503 });
+  }
+  const providers = authUser.providerData || [];
+  if (providers.some(({ providerId }) => providerId === "google.com") &&
+      !providers.some(({ providerId }) => providerId === "password")) {
+    throw Object.assign(new Error("This email uses Google sign-in. Go back to Login and tap Continue with Google to access or finish setting up your account."), {
+      status: 409,
+      code: "PATIENT_SIGNUP_USE_GOOGLE",
+    });
+  }
 }
 
 function existingPatientAccountRecoveryError() {
@@ -2492,6 +2515,7 @@ function existingPatientAccountRecoveryError() {
     "An account already exists for this email. Sign in or use Forgot password to recover it.",
   );
   error.status = 409;
+  error.code = "PATIENT_EMAIL_ALREADY_REGISTERED";
   return error;
 }
 
@@ -3231,6 +3255,7 @@ async function createOrRecoverPatientAuthSession(email, password) {
     return { ...createdSession, createdAuthUser: true };
   } catch (error) {
     if (!isFirebaseEmailExists(error)) throw error;
+    await checkGoogleOnlyPatientSignup(email);
 
     if (separatePatientProviders) {
       const appInstance = firebaseAdminApp();
@@ -3600,6 +3625,7 @@ app.get("/api/ready", (_req, res) => {
     patientSavedVitalsReadOnly: true,
     patientChatOptionalFeedback: true,
     patientPinSetupLoginAudit: true,
+    patientSignupGoogleAccountCheck: true,
     service: "alphastar-mobile-backend",
   });
 });
@@ -4370,10 +4396,7 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
       if (existingAccount.uid) {
         claimLocalEmailRegistry(email, existingAccount.uid);
       }
-      return res.status(409).json({
-        error: "Email is already registered. Please use a different email or login instead.",
-        ok: false,
-      });
+      throw duplicateEmailError();
     }
 
     const challenge = createChallenge({
@@ -4409,7 +4432,7 @@ app.post("/api/patient-auth/signup-code/start", async (req, res) => {
   }
 });
 
-app.post("/api/patient-auth/signup-code/verify", (req, res) => {
+app.post("/api/patient-auth/signup-code/verify", async (req, res) => {
   const body = requestBody(req);
   try {
     const challenge = verifyChallenge({
@@ -4418,6 +4441,7 @@ app.post("/api/patient-auth/signup-code/verify", (req, res) => {
       email: normalizeEmail(body.email),
       purpose: "patient_signup",
     });
+    await checkGoogleOnlyPatientSignup(challenge.email);
     const registration = createRegistrationToken({
       email: challenge.email,
       metadata: challenge.metadata || {},
@@ -4474,10 +4498,7 @@ app.post("/api/patient-auth/signup", async (req, res) => {
       if (existingAccount.uid) {
         claimLocalEmailRegistry(email, existingAccount.uid);
       }
-      return res.status(409).json({
-        error: "Email is already registered. Please use a different email or login instead.",
-        ok: false,
-      });
+      throw duplicateEmailError();
     }
 
     const result = await createOrRecoverPatientAuthSession(email, password);
@@ -4559,10 +4580,7 @@ app.post("/api/patient-auth/signup", async (req, res) => {
     });
   } catch (error) {
     if (isFirebaseEmailExists(error)) {
-      return res.status(409).json({
-        error: "Email is already registered. Please use a different email or login instead.",
-        ok: false,
-      });
+      return sendError(res, duplicateEmailError());
     }
     sendError(res, error);
   }

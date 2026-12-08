@@ -359,7 +359,21 @@ async function requestRoute(route, config = {}) {
     cleanupChallenges: () => {}, assertLoginAllowed: () => {}, clearLoginFailures: () => {},
     recordLoginFailure: () => { effects.push("login-failure"); return Boolean(config.lockLogin); },
     consumeRegistrationToken: () => { effects.push("registration-token"); }, isStrongPassword: () => true,
-    databaseEmailOwner: async () => null, firebaseAdminApp: () => null,
+    databaseEmailOwner: async () => null, firebaseAdminApp: () => config.authProviders ? {} : null,
+    separatePatientProviders: Boolean(config.separatePatientProviders),
+    getAuth: () => ({ getUserByEmail: async () => {
+      effects.push("auth-provider-lookup");
+      return { providerData: config.authProviders.map(providerId => ({ providerId })) };
+    } }),
+    verifyChallenge: ({ email }) => {
+      effects.push("verify-otp");
+      if (config.invalidOtp) throw Object.assign(new Error("Incorrect code"), { status: 401 });
+      return { email };
+    },
+    createRegistrationToken: () => {
+      effects.push("registration-grant");
+      return { token: "test-registration-token" };
+    },
     sendMail: async () => { effects.push("mail"); if (config.mailFailure) throw new Error("Test delivery failure"); }, patientWelcomeEmailHtml: () => "Test welcome",
     emailReady: () => { effects.push("email-ready"); return true; },
     createChallenge: () => {
@@ -369,7 +383,6 @@ async function requestRoute(route, config = {}) {
     securityCodeEmailHtml: () => "Test OTP", challengeDurationLabel: "5 minutes",
     maskEmail: () => "p***@example.test", emailSender: () => "sender@example.test", resendDelaySeconds: 60,
     isFirebaseEmailExists: () => false,
-    duplicateEmailError: () => Object.assign(new Error("Email is already registered."), { status: 409 }),
     googleAuthError: (error) => error,
     isFirebaseInvalidCredentials: (error) =>
       ["EMAIL_NOT_FOUND", "INVALID_PASSWORD", "INVALID_LOGIN_CREDENTIALS"].includes(error?.message),
@@ -379,6 +392,9 @@ async function requestRoute(route, config = {}) {
     sendError: (res, error) => res.status(error.status || 500).json({ error: error.message, code: error.code, ok: false }),
     console,
   };
+  const duplicateStart = serverSource.indexOf("function duplicateEmailError(");
+  const duplicateEnd = serverSource.indexOf("\nfunction existingPatientAccountRecoveryError(", duplicateStart);
+  vm.runInNewContext(serverSource.slice(duplicateStart, duplicateEnd), context);
   vm.runInNewContext(serverSource.slice(start, end), context);
   const response = { statusCode: 200, set() { return this; }, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } };
   await handler({ headers: { authorization: `Bearer ${identity.idToken}` }, body: {
@@ -471,6 +487,35 @@ test("successful email signup removes only confirmed orphan patient cache rows",
   });
   assert.equal(response.statusCode, 201);
   assert.ok(effects.includes("orphan-cleanup"));
+});
+
+test("verified OTP redirects a Google-only identity before PIN setup in shared-account mode", async () => {
+  const route = "/api/patient-auth/signup-code/verify";
+  const googleOnly = { authProviders: ["google.com"] };
+  const invalid = await requestRoute(route, { ...googleOnly, invalidOtp: true });
+  assert.equal(invalid.response.statusCode, 401);
+  assert.deepEqual(invalid.effects, ["verify-otp"]);
+
+  const valid = await requestRoute(route, googleOnly);
+  assert.equal(valid.response.statusCode, 409);
+  assert.equal(valid.response.body.code, "PATIENT_SIGNUP_USE_GOOGLE");
+  assert.match(valid.response.body.error, /Continue with Google/);
+  assert.deepEqual(valid.effects, ["verify-otp", "auth-provider-lookup"]);
+  assert.deepEqual(valid.writes, []);
+
+  for (const config of [{ authProviders: ["password"] }, { ...googleOnly, separatePatientProviders: true }]) {
+    const allowed = await requestRoute(route, config);
+    assert.equal(allowed.response.statusCode, 200);
+    assert.equal(allowed.response.body.registrationToken, "test-registration-token");
+  }
+});
+
+test("an account created during signup still blocks duplicate creation after PIN confirmation", async () => {
+  const result = await requestRoute("/api/patient-auth/signup");
+  assert.equal(result.response.statusCode, 409);
+  assert.equal(result.response.body.code, "PATIENT_EMAIL_ALREADY_REGISTERED");
+  assert.deepEqual(result.writes, ["local-registry"]);
+  assert.equal(result.audits.length, 0);
 });
 
 test("missing patient Auth account gives signup guidance while wrong password and rate limit stay distinct", async () => {
