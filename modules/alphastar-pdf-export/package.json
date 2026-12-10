@@ -1,0 +1,6 @@
+{
+  "name": "alphastar-pdf-export",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Save patient-requested PDFs to Android Downloads without sharing"
+}

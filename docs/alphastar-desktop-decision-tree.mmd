@@ -1,0 +1,89 @@
+---
+title: AlphaStar Desktop Decision Tree
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    primaryColor: '#ffffff'
+    primaryTextColor: '#171717'
+    primaryBorderColor: '#404040'
+    lineColor: '#404040'
+    edgeLabelBackground: '#ffffff'
+  flowchart:
+    curve: linear
+    nodeSpacing: 24
+    rankSpacing: 28
+    padding: 9
+---
+flowchart TD
+    accTitle: AlphaStar Desktop decision tree
+    accDescr: Clinic sign-in, workspace permissions, form approval, clinical visit release, inventory, and administration.
+
+    %% Clinic sign-in
+    start(["Start"]) --> app["Open AlphaStar Desktop"]
+    app --> savedAccount{"Saved clinic<br/>account?"}
+    savedAccount -->|Yes| hasPIN
+    savedAccount -->|No| login[/"Choose Admin or Staff Login.<br/>Enter registered email and password."/]
+    login --> validAccount{"Credentials valid and<br/>account authorized?"}
+    validAccount -->|No| loginError["Show the error and stay on Sign In"]
+    validAccount -->|Yes| hasPIN{"Account PIN set?"}
+    hasPIN -->|No| setupPIN["Create and confirm a 6-digit PIN"]
+    hasPIN -->|Yes| enterPIN[/"Enter the saved 6-digit PIN"/]
+    setupPIN -->|PIN saved| verifyPIN
+    enterPIN --> verifyPIN{"PIN verified?"}
+    verifyPIN -->|No| pinError["Retry, use Forgot PIN,<br/>or sign in again if required"]
+    verifyPIN -->|Yes| dashboard["Open the Admin, Staff, or Doctor dashboard"]
+    dashboard --> modules{"Choose an available<br/>workspace module"}
+
+    %% Medical Forms and Patient Records
+    modules -->|Medical Forms| forms{"Choose a forms<br/>section"}
+    forms -->|Patient History| formHistory["View reviewed SMAPE and MAPE forms"]
+    forms -->|Patient Approval| approveAllowed{"Account can approve<br/>this pending form?"}
+    approveAllowed -->|No| formView["View the form and its current status"]
+    approveAllowed -->|Yes| reviewForm["Confirm required measurements and acknowledge review. Select Approve & Complete."]
+    reviewForm --> approvalSaved{"Approval saved?"}
+    approvalSaved -->|Yes| approved[/"Show approval in Patient History"/]
+    approvalSaved -->|No| approvalError["Show the error and keep the form pending"]
+
+    modules -->|Patient Records| records{"Choose a patient<br/>record action"}
+    records -->|View| patientHistory["Open patient details, forms, or visit history"]
+    records -->|Prepare a visit| draftVisit[["Select services, record vital signs,<br/>and save the visit draft"]]
+    draftVisit -->|Draft saved| requestReview["Add notes or result files as applicable. Select Finish & Request Review."]
+    requestReview -->|Review requested| reviewer{"Doctor or designated<br/>clinical reviewer?"}
+    reviewer -->|No| awaiting[/"Keep the visit private and awaiting review"/]
+    reviewer -->|Yes| mobileLinked{"Mobile account<br/>linked?"}
+    mobileLinked -->|Yes| sendVisit["Complete & Send to Patient"]
+    mobileLinked -->|No| completeClinicVisit["Complete Record for the clinic"]
+    sendVisit --> completed{"Completion confirmed?"}
+    completeClinicVisit --> completed
+    completed -->|Yes| completedVisit[/"Show the completed visit as read-only"/]
+    completed -->|No| completionError["Show the error and keep the visit open"]
+
+    %% Medicines and supplies
+    modules -->|Medicines and Supplies| inventory{"Choose an inventory<br/>action"}
+    inventory -->|View stock| stockView["View Medicine or Supply Inventory and stock history"]
+    inventory -->|Add or remove stock| stockChange["Admin or Staff account<br/>Enter quantity and confirm stock movement"]
+    stockChange --> stockSaved{"Stock change saved?"}
+    stockSaved -->|Yes| showStock[/"Show updated stock and transaction"/]
+    stockSaved -->|No| stockError["Show the error and allow retry"]
+    inventory -->|Manage items| items[["Admin can add or edit items.<br/>Admin and Doctor can confirm deletion."]]
+
+    %% Role-restricted modules
+    modules -->|Admin or Staff workspace| staffModules{"Choose a module"}
+    staffModules -->|Chat Support| canReply{"Can connect or<br/>already assigned?"}
+    canReply -->|Yes| chatReply["Connect when needed and reply to the patient"]
+    canReply -->|No| chatView["View the conversation or Chats history"]
+    staffModules -->|Generate Reports| reports["Choose a report section and period.<br/>Load current clinic data."]
+    reports --> reportReady{"Report generated?"}
+    reportReady -->|Yes| reportOutput["View the report, print, or export to PDF or Excel"]
+    reportReady -->|No| reportError["Show the error and allow retry"]
+
+    modules -->|Admin workspace only| adminModules{"Choose an<br/>admin module"}
+    adminModules -->|User Accounts| accounts[["Manage Desktop Accounts<br/>and Mobile Accounts"]]
+    adminModules -->|System Logs| logs[["Filter Desktop, Mobile, or Activity Logs.<br/>Export to PDF or Excel if needed."]]
+
+    %% Session exit
+    modules -->|Logout| logout{"Confirm logout?"}
+    logout -->|Yes| loginAgain["End the session and return to Sign In"]
+    logout -->|No| stay["Stay in the current workspace"]
+    modules -->|Close app| finish(["End"])

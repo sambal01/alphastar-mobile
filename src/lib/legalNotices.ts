@@ -15,13 +15,13 @@ export type PatientLegalNotice = {
 
 // Update this date only when the notice changes, not every time the app opens.
 // Clinic review is required before release. See docs/patient-legal-notices.md.
-export const LEGAL_NOTICES_UPDATED = "November 10, 2026";
+export const LEGAL_NOTICES_UPDATED = "November 17, 2026";
 const clinicEmail = { label: "Email Alphastar Clinic", url: "mailto:info@alphastarlabclinic.com" };
 
 export const privacyPolicyNotice: PatientLegalNotice = {
   title: "Privacy Policy",
   brandTitle: "Alphastar\u00a0Privacy\nPolicy",
-  introduction: "This notice explains what Alphastar Mobile handles, why it is needed, and how you can ask about your information. It covers your patient account, clinic updates, SMAPE and MAPE forms, saved drafts, security settings, and support.",
+  introduction: "This notice explains what Alphastar Mobile handles, why it is needed, and how you can ask about your information. It covers your patient account, Medical Form and Medical Form History, released Medical Records, optional patient photos, student school-ID proof, PDF exports, saved drafts, security settings, notifications, and support.",
   updatedAt: LEGAL_NOTICES_UPDATED,
   sections: [
     {
@@ -35,18 +35,19 @@ export const privacyPolicyNotice: PatientLegalNotice = {
         "Account details: your name, email, contact number, sign-in provider, and account identifier. A profile image may also be associated with your account.",
         "Patient profile details: contact information, address, and other details you save in your account.",
         "Clinic notifications and other account-linked information returned for your account.",
-        "SMAPE and MAPE information: patient details, school/guardian or company/emergency-contact details, medical history, examination answers, vital signs, submission dates, and clinic review status or remarks.",
+        "Medical forms: personal and contact details, medical-history answers, school and guardian details for student forms, address and Requested By details for non-student forms, an optional attached 1x1 patient photo, a required school-ID image for new student submissions, submission dates, and clinic review status or remarks. Authorized clinic personnel enter examination findings and vital signs.",
+        "Medical results: clinic services and visit dates, measured vital signs, clinical notes, results, treatment or follow-up instructions where recorded, and the clinic's release status.",
         "Security information: sign-in sessions, protected PIN verification records, email-verification steps, and security-request status.",
         "Service notifications, locally saved form drafts, and the information you choose to send to clinic support.",
       ],
     },
     {
       id: "purposes", title: "Why this information is used",
-      body: "The app uses information to identify your patient account, keep your details up to date, show your SMAPE or MAPE status, support clinic review, send record notices or verification emails, and help protect account access. Health information requires an appropriate legal basis, such as specific consent or another basis allowed by Philippine law. Reading this policy is not blanket consent for every use of your data.",
+      body: "The app uses information to identify your patient account, keep your details up to date, submit and review medical forms, verify student status using the attached school ID, show your form history and released medical results, create requested PDF copies, send record notices or verification emails, and help protect account access. Health information requires an appropriate legal basis, such as specific consent or another basis allowed by Philippine law. Reading this policy is not blanket consent for every use of your data.",
     },
     {
       id: "access", title: "Who may access your information",
-      body: "Authorized clinic staff and administrators may access information needed for their clinic duties. Technical providers process information needed to run the related app feature. Disclosure may also be required by a valid legal obligation. Ask the clinic about a particular disclosure or who has access to a specific record.",
+      body: "Authorized clinic staff, administrators, and doctors may access information permitted by their assigned roles and needed for their clinic duties. Patients can access only information made available to their own account, not another patient's records. Technical providers process information needed to run the related app feature. Disclosure may also be required by a valid legal obligation. Ask the clinic about a particular disclosure or who has access to a specific record.",
     },
     {
       id: "providers", title: "Services that help the app work",
@@ -71,22 +72,31 @@ export const privacyPolicyNotice: PatientLegalNotice = {
         "On supported Android devices, messages, timestamps, language choices, Help Bot feedback, and unfinished chat drafts are saved encrypted on this device, separately for each patient account. Help Bot feedback is not automatically sent to clinic staff.",
         "Saved chat has no automatic expiry and remains after logout so the same patient can resume after signing in again. Closing chat or a storage error does not clear the conversation. Clearing app data, reinstalling the app, or losing the device encryption key may prevent recovery.",
         "Help Bot chat is not backed up or synchronized to another device by this feature. Storage failure or unsupported web storage is shown in the chat rather than falling back to a plaintext transcript.",
-        "Prepare a Support Message makes a draft for your review; it does not send it. Appointment details are not automatically added to a support message.",
+        "Help Bot replies and local feedback do not send a message to staff. To contact a person, choose Talk to Staff Support in Chat With Us and confirm the connection before sending your message.",
       ],
     },
     {
       id: "staff-chat", title: "Staff Support conversations and feedback",
-      body: "Staff Support is Alphastar's own messaging service for conversations with authorized clinic staff, separate from the Help Bot. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Appointment details and Help Bot transcripts are not automatically shared.",
+      body: "Staff Support is Alphastar's own messaging service for conversations with authorized clinic staff, separate from the Help Bot. If you choose Chat with staff, your account name, email and patient identifier are shared with authorized clinic staff inside Alphastar. Your Help Bot transcript is not automatically shared.",
       bullets: [
         "Staff messages, sender information, timestamps, connection status, and any feedback you submit are saved on the clinic backend. Authorized staff and administrators can review conversations and feedback for support duties. A clinic display name does not make the staff account anonymous to the clinic.",
         "Staff conversations can be resumed after signing in to the same patient account. Older messages remain available through Earlier messages. Logging out, closing chat, ending a conversation, or removing a notification does not delete the saved staff transcript. Ending moves the conversation to staff chat history; a later mobile support request can reopen the conversation.",
-        "Like/Dislike ratings and comments are optional. You can end a conversation without either. Feedback submitted through the staff-chat feedback form is visible to authorized clinic staff; it is different from local Help Bot feedback.",
+        "Like/Dislike ratings and comments are optional. You can end a conversation without either. Feedback submitted through the inline staff-chat feedback controls is visible to authorized clinic staff; it is different from local Help Bot feedback.",
         "Messages and temporary typing indicators update while connected. Typing indicators show activity, not a guarantee that a message was sent, read, or answered. Staff conversations are not copied into the local Help Bot history. Do not post passwords, PINs, email codes, or unnecessary medical information in chat.",
       ],
     },
     {
-      id: "records", title: "Medical forms, printing, and notifications",
-      body: "Submitted SMAPE and MAPE forms are stored for clinic review. Pending, approved, or other review labels describe the form's status; they are not a diagnosis or a promise of clinical clearance. If you print or save a record using your phone's print tools, the resulting copy is outside the app's access controls. Keep it private. With your device notification permission, record and staff-chat notifications can be sent through Expo and Google FCM or Apple APNs, using a device push token, account identifier and notification content. Delivery depends on connectivity and provider configuration. Notifications remain available in the app; removing one does not remove the underlying medical record. Device registrations are updated on sign-in and session cleanup; offline sign-out cannot immediately revoke a registration already saved remotely.",
+      id: "records", title: "Medical forms, results, and PDF downloads",
+      body: "Medical Form offers Student Medical & Physical Examination (SMAPE) and Medical & Physical Examination (MAPE) forms. A successful patient submission is sent for clinic review as Pending. Review labels are not a diagnosis or a promise of clinical clearance.",
+      bullets: [
+        "Medical Form History shows submissions and review status for your account. Patients do not enter their own examination vital signs or edit a submitted form. Ask authorized clinic personnel for corrections or a new form for a later visit; saved earlier forms and review history may remain part of the clinic record.",
+        "Medical Records separately shows clinic visit information released to your account, including available vital signs, results, and clinical notes. Patient access is view-only. Copying saved form measurements into a clinic visit does not change the original form; a clinician must confirm whether older measurements are suitable for that visit.",
+        "Export PDF creates a downloadable copy of the selected medical form, including an attached 1x1 patient photo when available. On Android, the app saves it to Downloads rather than opening a sharing screen. The downloaded PDF is outside the app's access controls and can remain after logout or account closure. School-ID proof is for clinic review and is not inserted into the medical-form PDF. Protect, share, or delete exported copies carefully, especially on shared devices.",
+      ],
+    },
+    {
+      id: "notifications", title: "Device notifications",
+      body: "With your device notification permission, record and staff-chat notifications can be sent through Expo and Google FCM or Apple APNs, using a device push token, account identifier, and notification content. Delivery depends on connectivity and provider configuration. Your phone may display previews on its lock screen; adjust notification settings if needed. Notifications remain available in the app; removing one does not remove the underlying medical record. Device registrations are updated on sign-in and session cleanup; offline sign-out cannot immediately revoke a registration already saved remotely.",
     },
     {
       id: "retention", title: "Retention, logout, and deletion requests",
@@ -103,7 +113,7 @@ export const privacyPolicyNotice: PatientLegalNotice = {
     },
     {
       id: "contact", title: "Privacy questions or concerns",
-      body: "Use Profile > Staff Support or email info@alphastarlabclinic.com and ask to speak with the person responsible for patient privacy. Say what you need, such as access, correction, account closure, or a privacy concern. The clinic may need to verify your identity. Do not include a password, PIN, verification code, or full medical record in an initial message.",
+      body: "Use Chat With Us > Talk to Staff Support or email info@alphastarlabclinic.com and ask to speak with the person responsible for patient privacy. Say what you need, such as access, correction, account closure, or a privacy concern. The clinic may need to verify your identity. Do not include a password, PIN, verification code, or full medical record in an initial message.",
       links: [clinicEmail],
     },
     {
@@ -121,7 +131,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
   sections: [
     {
       id: "purpose", title: "What Alphastar Mobile is for",
-      body: "Alphastar Mobile helps patients manage their profile, submit and view SMAPE and MAPE forms, receive clinic notifications, manage account security, and use Staff Support. Available services and app features may change; confirm clinic information with staff when needed.",
+      body: "Alphastar Mobile helps patients manage their profile, submit a Medical Form, view Medical Form History and released Medical Records, export a form as PDF, receive clinic notifications, manage account security, and use Staff Support. It does not provide appointment booking, patient queue management, or home-service requests. Available clinic services and app features may change; confirm clinic information with staff when needed.",
     },
     {
       id: "account", title: "Your account and accurate information",
@@ -133,15 +143,19 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "requests", title: "Clinic hours and Staff Support",
-      body: "The clinic and Staff Support operate daily from 7:00 AM to 5:00 PM (Philippine time). Staff chat connections and messages are available only during these hours. Saved conversations remain readable outside support hours. Individual service and provider availability may differ; confirm with clinic staff.",
+      body: "The clinic and Staff Support operate daily from 7:00 AM to 5:00 PM, using the clinic's local time. Staff chat connections and messages are available only during these hours. Saved conversations remain readable outside support hours. Individual service and provider availability may differ; confirm with clinic staff.",
     },
     {
       id: "changes", title: "Clinic information and fees",
       body: "Contact clinic staff for assistance with saved medical forms or information about current clinic services and fees. These terms do not introduce an automatic charge, penalty, or refund promise.",
     },
     {
-      id: "smpe", title: "SMAPE and MAPE forms and medical information",
-      body: "Answer the appropriate Student Medical & Physical Examination (SMAPE) or Medical & Physical Examination (MAPE) form truthfully and review it before submitting. SMAPE includes school and guardian details; MAPE includes company/occupation and emergency-contact details. Use Medical History to view submissions and their review status. Edit only where the app permits it, or ask clinic staff to correct a record. A submitted form or an approved review label does not replace a clinician's examination, diagnosis, medical certificate, or treatment advice. Keep any printed or saved copy private.",
+      id: "smpe", title: "Medical Form submission and review",
+      body: "Choose Student for Student Medical & Physical Examination (SMAPE), or Non-student for Medical & Physical Examination (MAPE). Answer truthfully and review your information before submitting. Requested By and the 1x1 patient photo are optional. A clear school-ID image is required for new student submissions as proof of student status; non-student forms do not require it. Patients do not fill in examination vital signs; authorized clinic personnel record them. After a successful submission, the form is Pending until clinic review. The mobile app allows one initial patient submission and then shows its status instead of a new blank form. Use Medical Form History in Profile > Account to view saved submissions. Ask authorized clinic personnel to correct a submitted form or create a new form for a later visit. A submitted form or an approved review label does not replace a clinician's examination, diagnosis, medical certificate, or treatment advice.",
+    },
+    {
+      id: "results", title: "Medical results and exported copies",
+      body: "Medical Records contains clinic visit information released to your account, separate from Medical Form History. These records are view-only for patients; contact the clinic about missing or incorrect information. Older measurements or instructions may not describe your current condition. Export PDF downloads a copy of the selected form and includes the attached patient photo when available. Keep the PDF private: it is outside app access controls and is not removed by signing out. Do not alter a copy to misrepresent a clinical result or another patient's identity.",
     },
     {
       id: "drafts", title: "Drafts, mobile data, and app availability",
@@ -149,7 +163,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "support", title: "Help Bot and clinic support",
-      body: "The Help Bot is a rule-based automated guide, not a clinician or a live staff member. Its replies do not confirm a booking, diagnose a condition, or guarantee a staff response. Staff Support is Alphastar's separate messaging service with authorized clinic personnel. Messages are saved for support and follow-up; ending the conversation does not delete its transcript. Like/Dislike ratings and comments are optional, and neither is required to end a conversation. Staff Support is available daily from 7:00 AM to 5:00 PM (Philippine time). Delivery depends on connectivity; a typing indicator is not a promise of an immediate reply. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
+      body: "The Help Bot is a rule-based automated guide, not a clinician or a live staff member. Its replies do not diagnose a condition or guarantee a staff response. Choose Talk to Staff Support in Chat With Us to contact authorized clinic personnel through Alphastar's separate messaging service. Messages are saved for support and follow-up; ending the conversation does not delete its transcript. Like/Dislike ratings and comments are optional, and neither is required to end a conversation. Staff Support is available daily from 7:00 AM to 5:00 PM, using the clinic's local time. Delivery depends on connectivity; a typing indicator is not a promise of an immediate reply. For urgent medical concerns, contact emergency services or go to an appropriate medical facility; do not wait for this chat.",
     },
     {
       id: "conduct", title: "Use the app respectfully",
@@ -171,7 +185,7 @@ export const termsAndConditionsNotice: PatientLegalNotice = {
     },
     {
       id: "contact", title: "Questions, concerns, and updates",
-      body: "Contact clinic staff through Profile > Staff Support or info@alphastarlabclinic.com if you need an explanation, help with a request, or a correction. Check the Last updated date for changes. A revised notice does not silently create new charges or replace any consent that is legally required. Keep using current app versions and review the notices when features change.",
+      body: "Contact clinic staff through Chat With Us > Talk to Staff Support or info@alphastarlabclinic.com if you need an explanation, help with a request, or a correction. Check the Last updated date for changes. A revised notice does not silently create new charges or replace any consent that is legally required. Keep using current app versions and review the notices when features change.",
       links: [clinicEmail],
     },
   ],

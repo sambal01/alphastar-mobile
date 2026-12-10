@@ -40,8 +40,9 @@ export default function AuthenticatorLoginScreen({ challenge, onVerified, onCanc
         editable={!busy && remaining > 0} onChangeText={value => { setError(""); setCode(recovery ? value : value.replace(/\D/g, "").slice(0, 6)); }} onSubmitEditing={() => void submit()} style={s.input} />
       <Text accessibilityLiveRegion="polite" style={s.hint}>{remaining > 0 ? `Sign-in request expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "This request expired. Go back and sign in again."}</Text>
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-      <Pressable accessibilityRole="button" disabled={busy || remaining <= 0 || (recovery ? !code.trim() : code.length !== 6)} onPress={() => void submit()} style={[s.primary, (busy || remaining <= 0) && { opacity: 0.6 }]}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>Verify and continue</Text>}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy || remaining <= 0 || (recovery ? !code.trim() : code.length !== 6) }} disabled={busy || remaining <= 0 || (recovery ? !code.trim() : code.length !== 6)} onPress={() => void submit()} style={[s.primary, (busy || remaining <= 0) && { opacity: 0.6 }, busy && s.progress]}>
+        {busy && <ActivityIndicator size="small" color="#fff" />}
+        <Text style={s.primaryText}>{busy ? "Verifying sign-in…" : "Verify and continue"}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setRecovery(value => !value); setCode(""); setError(""); }} style={s.linkButton}><Text style={[s.link, s.recoveryLink]}>{recovery ? "Use authenticator code" : "Use a recovery code instead"}</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.linkButton}><Text style={s.link}>Back to sign-in</Text></Pressable>
       <Text style={s.hint}>If you lost both your authenticator and recovery codes, contact the clinic for identity-checked recovery. Email alone cannot turn this protection off.</Text>
@@ -49,6 +50,7 @@ export default function AuthenticatorLoginScreen({ challenge, onVerified, onCanc
   </KeyboardAvoidingView></SafeAreaView>;
 }
 const s = StyleSheet.create({
+  progress: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   flex: { flex: 1 }, page: { flex: 1, backgroundColor: "#c2ece3" }, content: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 22 }, card: { width: "100%", maxWidth: 420, alignItems: "center", paddingVertical: 24 },
   logo: { alignSelf: "center", backgroundColor: "transparent", width: 88, height: 88, maxWidth: "100%", flexShrink: 0 },
   title: { fontFamily: "Inter_700Bold", fontSize: 25, lineHeight: 34, color: "#123e36", textAlign: "center", marginTop: 20 }, email: { fontFamily: "Inter_600SemiBold", fontSize: 14, lineHeight: 22, color: "#123e36", textAlign: "center", marginTop: 10 }, body: { fontFamily: "Inter_400Regular", color: "#476b65", fontSize: 15, lineHeight: 24, textAlign: "center", marginTop: 16 },

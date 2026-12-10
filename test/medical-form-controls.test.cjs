@@ -10,8 +10,8 @@ test('simplified form guidance uses Medical Form and the Profile Account history
   const copy = require('./helpers/chat-feedback.cjs').assistantSimplerExplanation('records-guide');
   for (const language of ['english', 'tagalog']) {
     assert.match(copy[language], /Medical Form/);
-    assert.match(copy[language], /Profile > Account > Medical Forms History/);
-    assert.doesNotMatch(copy[language], /Medical Info Form|Records > Medical Forms History/);
+    assert.match(copy[language], /Profile > Account > Medical Form History/);
+    assert.doesNotMatch(copy[language], /Medical Info Form|Records > Medical Form History/);
   }
 });
 
@@ -93,6 +93,58 @@ test('a selector near the screen bottom opens above and dismisses without changi
   assert.equal(popup.bottom,44); assert.equal(popup.top,undefined);
   await act(() => tree.root.findByProps({accessibilityLabel:'Close choices'}).props.onPress());
   assert.equal(tree.root.findAllByType('Modal').length,0); assert.equal(changes,0);
+  await act(() => tree.unmount());
+});
+for (const [label, options] of [
+  ['Civil Status', ['Single','Married','Engaged','In a relationship','Separated','Divorced','Widowed','Prefer not to say']],
+  ['Relation to You', ['Mother','Father','Grandparent','Sibling','Aunt / Uncle','Legal Guardian','Other']],
+]) test(label + ' has a bounded scrollable list with a visible scrollbar and every choice stays selectable', async () => {
+  for (const y of [100, 680]) {
+    const { native } = animatedMock(), { ConnectedSelect } = controls(native), selected = [];
+    let tree, renders = 0;
+    await act(() => { tree = create(React.createElement(React.Profiler, { id: 'dropdown', onRender: () => renders++ }, React.createElement(ConnectedSelect, { accessibilityLabel: label, label, placeholder: label, value: null,
+      options: options.map(value => ({ value, label: value })), onChange: value => selected.push(value), fieldStyle: { minHeight: 76 },
+    })), { createNodeMock: () => ({ measureInWindow: callback => callback(16, y, 328, 76) }) }); });
+    const trigger = () => tree.root.findByProps({ testID: 'connected-select-trigger' });
+    await act(() => trigger().props.onPress());
+    const scroll = tree.root.findByType('ScrollView'), style = flatten(scroll.props.style);
+    assert.ok(style.height > 0 && style.height <= 250 && style.height < options.length * 50);
+    assert.equal(style.height, style.maxHeight); assert.equal(style.flexGrow, 0);
+    assert.equal(scroll.props.nestedScrollEnabled, true); assert.equal(scroll.props.showsVerticalScrollIndicator, true); assert.equal(scroll.props.persistentScrollbar, true);
+    const track = () => flatten(tree.root.findByProps({ testID: 'connected-select-scroll-track' }).props.style);
+    const thumb = () => flatten(tree.root.findByProps({ testID: 'connected-select-scroll-thumb' }).props.style);
+    assert.equal(thumb().transform[0].translateY.read(), 0, 'The thumb is visible at the top before the first swipe');
+    assert.equal(tree.root.findByProps({ testID: 'connected-select-scroll-track' }).props.pointerEvents, 'none');
+    await act(() => {
+      scroll.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+      scroll.props.onContentSizeChange(328, 500);
+      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 150 } } });
+    });
+    assert.ok(thumb().height > 0 && thumb().height < track().height);
+    assert.equal(thumb().transform[0].translateY.read(), (track().height - thumb().height) / 2);
+    const beforeScroll = renders;
+    assert.equal(scroll.props.onScroll.useNativeDriver, true);
+    await act(() => { for (let y = 0; y <= 300; y += 5) scroll.props.onScroll({ nativeEvent: { contentOffset: { y } } }); });
+    assert.equal(renders, beforeScroll, '61 scroll frames cause zero React commits');
+    await act(() => scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 300 } } }));
+    assert.equal(thumb().transform[0].translateY.read() + thumb().height, track().height, 'Thumb reaches the bottom with the last choice');
+    assert.equal(scroll.findAllByType('Pressable').length, options.length);
+    await act(() => tree.root.findByProps({ accessibilityLabel: options.at(-1) }).props.onPress());
+    assert.equal(selected.at(-1), options.at(-1)); assert.equal(trigger().props.accessibilityState.expanded, false);
+    await act(() => trigger().props.onPress());
+    assert.equal(thumb().transform[0].translateY.read(), 0, 'Reopening resets the visible scroll indicator');
+    await act(() => tree.unmount());
+  }
+});
+
+test('short lists do not show an unnecessary custom scroll track', async () => {
+  const { native } = animatedMock(), { ConnectedSelect } = controls(native);
+  let tree;
+  await act(() => { tree = create(React.createElement(ConnectedSelect, { accessibilityLabel: 'Sex', placeholder: 'Sex', value: null,
+    options: [{ value: 'Female', label: 'Female' }, { value: 'Male', label: 'Male' }], onChange() {},
+  }), { createNodeMock: () => ({ measureInWindow: callback => callback(16, 100, 328, 76) }) }); });
+  await act(() => tree.root.findByProps({ testID: 'connected-select-trigger' }).props.onPress());
+  assert.equal(tree.root.findAllByProps({ testID: 'connected-select-scroll-track' }).length, 0);
   await act(() => tree.unmount());
 });
 

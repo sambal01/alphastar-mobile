@@ -129,7 +129,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
     SupportMessageForm: 'SupportMessageForm', Clipboard: { async setStringAsync(value) { clipboardCopies.push(value); } },
     KeyboardAvoidingView: 'KeyboardAvoidingView', View: 'View', Text: 'Text',
     ScrollView: 'ScrollView', TextInput: 'TextInput', Pressable: 'Pressable',
-    ActivityIndicator: 'ActivityIndicator', AssistantBubble: 'AssistantBubble',
+    LoadingLine: 'LoadingLine', ActivityIndicator: 'ActivityIndicator', AssistantBubble: 'AssistantBubble',
     TypingIndicator: 'TypingIndicator', AppIcon: 'AppIcon', ChatTranslationIcon: 'ChatTranslationIcon',
     Platform: { OS: 'android' }, styles: new Proxy({}, { get: () => ({}) }), tawkHeaderHeight: 56,
   };
@@ -163,6 +163,7 @@ function chatHarness(initialConversation, { today = '2026-09-25', appointments =
   return {
     render,
     requestMainMenu() { props.mainMenuRequest = true; render(); },
+    requestStaffSupport() { props.mainMenuRequest = 'staff'; render(); },
     mainMenusShown: () => mainMenusShown,
     savedConversation: () => savedConversation,
     savedLegalPage: () => savedLegalPage,
@@ -209,6 +210,7 @@ function navigationHarness(screen = 'dashboard') {
   const context = {
     screen, session: { uid: 'patient-1' }, tawkBubbleOpen: screen !== 'chat',
     humanSupportBackRequestRef: { current: null },
+    humanSupportOriginRef: { current: 'assistant' },
     tawkPromptVisible: true, humanSupportBubbleOpen: true, keyboardDismissals: 0,
     rescheduleTarget: null,
     appointmentForm: { date: '2026-10-01', notes: 'Keep this draft', serviceName: 'CBC', time: '08:00' },
@@ -216,6 +218,7 @@ function navigationHarness(screen = 'dashboard') {
     assistantPrivacyReturnRef: { current: null }, previousScreenRef: { current: 'dashboard' },
     assistantMedicalRecordReturnRef: { current: null }, assistantConversationResumeRef: { current: null },
     medicalHistoryReturnRef: { current: null }, medicalHistoryRecordIdRef: { current: null },
+    recordsLeaveRequestRef: { current: null },
     scheduleNotificationReturnRef: { current: null },
     recordsStepRef: { current: 0 }, bookingStepRef: { current: 0 },
     Keyboard: { dismiss() { context.keyboardDismissals++; } },
@@ -229,6 +232,7 @@ function navigationHarness(screen = 'dashboard') {
     setTawkBubbleOpen(value) { pendingState.tawkBubbleOpen = value; },
     setHumanSupportBubbleOpen(value) { pendingState.humanSupportBubbleOpen = value; },
     setStaffChatMenuFor(value) { pendingState.staffChatMenuFor = value; },
+    setStaffChatReturnTo(value) { pendingState.staffChatReturnTo = value; },
     setRescheduleTarget(value) { pendingState.rescheduleTarget = value; },
     setAppointmentForm(value) { pendingState.appointmentForm = typeof value === 'function' ? value(context.appointmentForm) : value; },
     setScreen(value) { pendingState.screen = value; },
@@ -430,22 +434,20 @@ test('opening chat normally discards a saved Privacy conversation', () => {
 
 test('the main menu appears after the one-second opening intro', () => {
   const chat = chatHarness();
-  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), true);
+  assert.equal(chat.render().some(node => node.type === 'LoadingLine' && /Help Bot/.test(node.props.label)), true);
   assert.equal(chat.messages().length, 0);
   assert.equal(chat.render().some(node => node.type === 'TextInput'), false, 'Composer is hidden during the intro');
   assert.equal([...chat.timers.values()].filter(timer => timer.delay === 1000).length, 1);
   chat.runReplies(1000);
-  assert.equal(chat.render().some(node => node.props?.accessibilityLabel === 'Opening Alphastar Help Bot'), false);
+  assert.equal(chat.render().some(node => node.type === 'LoadingLine'), false);
   assert.equal(chat.snapshot().welcomeTopicsReady, true);
   const menu = chat.messages()[0].actions;
   assert.deepEqual(plain(menu.map(({ id, label }) => ({ id, label }))), [
     { id: 'about', label: 'About Alphastar' },
     { id: 'app', label: 'About the App' },
-    { id: 'status', label: 'My Schedule' },
     { id: 'privacy-policy', label: 'Privacy Policy' },
     { id: 'terms-and-conditions', label: 'Terms and Conditions' },
-    { id: 'security-help', label: 'PIN and Authenticator Help' },
-    { id: 'support-message', label: 'Prepare a Support Message' },
+    { id: 'security-help', label: 'Security Settings' },
     { id: 'staff', label: 'Talk to Staff Support' },
   ]);
   assert.equal(menu.find(action => action.id === 'staff').kind, 'staff');
@@ -457,11 +459,30 @@ test('the main menu appears after the one-second opening intro', () => {
   assert.deepEqual(plain(reply.actions.map(({ id, label }) => ({ id, label }))), [
     { id: 'hours', label: 'Clinic Schedule' },
     { id: 'services', label: 'All Services Offered' },
+    { id: 'clinic-website', label: 'Visit Clinic Website' },
     { id: 'parking', label: 'Vehicle Parking' },
-    { id: 'home-service', label: 'Home Service' },
     { id: 'license', label: 'Is Alphastar Licensed?' },
     { id: 'main-menu', label: 'Back to Main Menu' },
   ]);
+  chat.unmount();
+});
+
+test('saved menus move the clinic shortcuts into About Alphastar when reopened', () => {
+  const action = id => ({ id, kind: 'quick', label: id });
+  const chat = chatHarness({
+    ...conversation(),
+    messages: [
+      { id: 'main', role: 'assistant', text: 'Welcome', createdAt: 1,
+        actions: ['about', 'services', 'app', 'clinic-website'].map(action) },
+      { id: 'about', role: 'assistant', text: 'About Alphastar', createdAt: 2,
+        actions: ['hours', 'services', 'parking', 'license', 'main-menu'].map(action) },
+    ],
+  });
+  const [main, about] = chat.messages();
+  for (const id of ['services', 'clinic-website']) {
+    assert.ok(!main.actions.some(action => action.id === id));
+    assert.ok(about.actions.some(action => action.id === id));
+  }
   chat.unmount();
 });
 
@@ -475,7 +496,7 @@ test('About the App offers home service and records guides and a return to the m
   assert.deepEqual(plain(reply.actions.map(({ id, label }) => ({ id, label }))), [
     { id: 'how-to-book', label: 'About Home Services' },
     { id: 'about-records', label: 'About Medical Records' },
-    { id: 'security-help', label: 'PIN and Authenticator Help' },
+    { id: 'security-help', label: 'Security Settings' },
     { id: 'main-menu', label: 'Back to Main Menu' },
   ]);
   chat.unmount();
@@ -539,20 +560,18 @@ test('About topics provide schedule, all services, parking, home service and sco
     const reply = chat.messages().at(-1);
     assert.equal(reply.role, 'assistant');
     assert.ok(reply.text.trim().length > 40, `${id} should explain the topic`);
-    assert.ok(reply.actions.some(action => action.id === 'about'), `${id} needs a way back to About`);
+    const back = id === 'services' || id === 'home-service' ? 'main-menu' : 'about';
+    assert.ok(reply.actions.some(action => action.id === back), `${id} needs a way back`);
     return reply;
   };
   assert.match(replyTo('hours').text, /Monday.*Saturday/i);
   const serviceReply = replyTo('services');
-  for (const service of chat.services) assert.ok(serviceReply.text.includes(service), `Missing service: ${service}`);
+  for (const service of assistantModule.exports.publishedClinicServices) assert.ok(serviceReply.text.includes(service), `Missing service: ${service}`);
   const parking = replyTo('parking').text;
   assert.match(parking, /no car parking|no parking (?:space )?for cars|does not (?:have|offer).*car parking/i);
   assert.match(parking, /1\s*[-–]\s*3.*motorcycle|one to three.*motorcycle/i);
   const home = replyTo('home-service').text;
-  assert.match(home, /staff/i);
-  assert.match(home, /coverage|area/i);
-  assert.match(home, /fee|cost|charge/i);
-  assert.match(home, /availab/i);
+  assert.match(home, /contact staff support/i);
   const license = replyTo('license').text;
   assert.match(license, /X[- ]?ray/i);
   assert.match(license, /(?:December|Dec\.?)[ ]+18,?[ ]+2021|18[ ]+(?:December|Dec\.?)[ ]+2021|2021-12-18/i);
@@ -571,11 +590,20 @@ test('license information warns when the posted X-ray validity period has expire
   chat.unmount();
 });
 
-test('About reference buttons open the clinic website and published license page', () => {
+test('Chat links open the official clinic website, published services, and license page', () => {
   const chat = chatHarness({ ...conversation(), assistantLanguage: 'english' });
-  for (const id of ['clinic-website', 'license-source']) chat.action({ id, kind: 'quick', label: id });
+  chat.action({ id: 'about', kind: 'quick', label: 'About Alphastar' });
+  chat.runReplies();
+  const about = chat.messages().at(-1).actions;
+  chat.action(about.find(action => action.id === 'clinic-website'));
+  chat.action(about.find(action => action.id === 'services'));
+  chat.runReplies();
+  const services = chat.messages().at(-1).text;
+  for (const title of assistantModule.exports.publishedClinicServices) assert.ok(services.includes(title), title);
+  for (const id of ['clinic-services', 'license-source']) chat.action({ id, kind: 'quick', label: id });
   assert.deepEqual(chat.openedUrls, [
-    'https://alphastarlabclinic.com/',
+    'https://alphastarkasiglahan.com/',
+    'https://alphastarkasiglahan.com/#services',
     'https://alphastarlabclinic.com/2025/07/23/alphastar-doh-fda-licensed-yearly-inspected-xray-rizal/',
   ]);
   assert.deepEqual(chat.alerts, []);
@@ -781,7 +809,7 @@ test('a short Sunday follow-up keeps the clinic-hours topic, including after ret
   const resumed = chatHarness(saved);
   resumed.send('and Sunday?');
   resumed.runReplies();
-  assert.match(resumed.messages().at(-1).text, /Sunday: 7:00 AM.*4:00 PM/);
+  assert.match(resumed.messages().at(-1).text, /Sunday: 7:00 AM.*5:00 PM/);
   assert.equal(resumed.snapshot().lastClinicTopic, 'hours');
   resumed.unmount();
 });
@@ -902,8 +930,8 @@ test('diagnostic-service questions explain clinic services without treating them
   chat.send('What diagnostic services does Alphastar offer?');
   chat.runReplies();
   const reply = chat.messages().at(-1);
-  assert.match(reply.text, /CBC and urinalysis/);
-  assert.match(reply.text, /not a promise that every service is available at home/);
+  assert.match(reply.text, /Complete Laboratory/);
+  assert.match(reply.text, /Ask clinic staff about availability/);
   assert.doesNotMatch(reply.text, /cannot provide diagnoses/);
   assert.equal(chat.snapshot().lastClinicTopic, 'services');
   chat.unmount();
@@ -1065,6 +1093,7 @@ test('staff handoff returns to the main menu instead of Continue with AlphaStar 
  const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});
  chat.action({id:'staff',kind:'staff',label:'Talk to Staff Support'});chat.runReplies();const handoff=chat.messages().at(-1);
  assert.equal(handoff.actions.some(action=>action.id==='continue-ai'),false);
+ assert.equal(handoff.feedbackEligible,false,'Staff Support must not show Did this help before ending');
  const back=handoff.actions.find(action=>action.id==='main-menu');assert.equal(back.label,'Back to Main Menu');
  chat.action(back,handoff.id);chat.runReplies();assert.ok(chat.messages().at(-1).actions.some(action=>action.id==='status'));assert.equal(chat.supportOpens(),0);chat.unmount();
 });
@@ -1244,7 +1273,8 @@ test('ending staff chat returns to the saved chatbot main menu exactly once with
   const messages = chat.messages();
   for (const message of original.messages) assert.ok(messages.some(row => row.id === message.id));
   assert.match(messages.at(-1).text, /What would you like help with/);
-  assert.ok(messages.at(-1).actions.some(action => action.id === 'support-message'));
+  assert.ok(messages.at(-1).actions.some(action => action.id === 'staff'));
+  assert.ok(messages.at(-1).actions.some(action => action.id === 'security-help' && action.label === 'Security Settings'));
   chat.render(); chat.runReplies(); assert.equal(chat.mainMenusShown(), 1);
   assert.equal(chat.messages().length, messages.length);
   assert.equal(chat.supportOpens(), 0); assert.equal(chat.bookingSubmissions(), 0);
@@ -1259,6 +1289,23 @@ test('mobile outer Back delegates to the active chat; successful feedback opens 
     nav.call('returnToAssistantMenu');
     assert.equal(nav.context.humanSupportBubbleOpen, false); assert.equal(nav.context.screen, screen);
     assert.equal(nav.context.staffChatMenuFor, 'patient-1');
+    assert.equal(nav.context.staffChatReturnTo, 'menu');
     assert.equal(nav.context.tawkBubbleOpen, screen !== 'chat');
   }
+});
+
+test('Back returns to Staff Support without feedback or ending; completed feedback still returns to the menu', () => {
+  const chat=chatHarness({...conversation(),bookingStep:'idle',assistantLanguage:'english'});chat.ensureReady();
+  const count=chat.messages().length;chat.requestStaffSupport();chat.runReplies();
+  const handoff=chat.messages().at(-1);
+  assert.equal(chat.messages().length,count+1);assert.match(handoff.text,/Chat with clinic staff/);
+  assert.equal(handoff.feedbackEligible,false);assert.ok(handoff.actions.some(action=>action.id==='connect-human'));
+  assert.ok(handoff.actions.some(action=>action.id==='main-menu'));assert.equal(chat.supportOpens(),0);
+  chat.render();chat.runReplies();assert.equal(chat.messages().length,count+1,'Return request is acknowledged once');
+  chat.requestMainMenu();chat.runReplies();assert.ok(chat.messages().at(-1).actions.some(action=>action.id==='staff'));chat.unmount();
+  for(const screen of ['dashboard','chat']){const nav=navigationHarness(screen);nav.context.previousScreenRef.current=screen;
+    nav.call('closeHumanSupport');assert.equal(nav.context.staffChatReturnTo,'staff');assert.equal(nav.context.staffChatMenuFor,'patient-1');
+    assert.equal(nav.context.humanSupportBubbleOpen,false);assert.equal(nav.context.screen,screen);
+  }
+  assert.equal((source.match(/onBack=\{\(\) => returnToAssistantMenu\("staff"\)\}/g)||[]).length,2);
 });

@@ -4,6 +4,7 @@ import type { TextStyle } from "react-native";
 // wherever the screen allows it. Each weight uses its bundled Inter font face.
 export const typography = {
   appBarFont: { fontFamily: "Poppins_500Medium", fontWeight: "normal" },
+  medicalPageTitle: { fontFamily: "Poppins_500Medium", fontWeight: "normal", fontSize: 20, lineHeight: 28, color: "#0f766e", textTransform: "uppercase" },
   body: { fontFamily: "Inter_400Regular", fontWeight: "normal", fontSize: 15, lineHeight: 22 },
   bodySmall: { fontFamily: "Inter_400Regular", fontWeight: "normal", fontSize: 14, lineHeight: 20 },
   input: { fontFamily: "Inter_400Regular", fontWeight: "normal", fontSize: 16, lineHeight: 24 },

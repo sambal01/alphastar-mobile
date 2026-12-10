@@ -1,13 +1,14 @@
 import { bookingRequest } from "./lib/booking";
-import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, examinationApplicationStatus, type ExaminationType } from "./lib/examinations";
+import { examinationType, examinationForms, examinationPersonalFields, examinationContactFields, examinationDraftName, examinationReference, examinationApplicationStatus, schoolIdImage, type ExaminationType } from "./lib/examinations";
 import { examinationPrintData, type ExaminationPrintData } from "./lib/examinationPrint";
+import { downloadMedicalPdf } from "./lib/medicalPdfDownload";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import ExaminationKindSelector from "./components/ExaminationKindSelector";
 import ConnectedSelect from "./components/ConnectedSelect";
+import LoadingLine from "./components/LoadingLine";
 import ExaminationFormPreview from "./components/ExaminationFormPreview";
-import PreviousMedicalForms from "./components/PreviousMedicalForms";
-import { previousExaminationForms, type PreviousExaminationForm } from "./lib/examinationHistory";
+import SchoolIdPreview from "./components/SchoolIdPreview";
 import ServiceTimeSlots from "./components/ServiceTimeSlots";
 import BookingDatePicker from "./components/BookingDatePicker";
 import PatientBirthDateCalendar from "./components/PatientBirthDateCalendar";
@@ -22,6 +23,7 @@ import { popup } from "./theme/popup";
 import { typography } from "./theme/typography";
 import { cardSurface, colors, headerDividerShadow, layout } from "./theme/layout";
 import AppIcon, { type AppIconName } from "./components/AppIcon";
+import { passwordChecks, passwordRules } from "./lib/passwordRules";
 import WorkspaceIcon from "./components/WorkspaceIcon";
 import ChatLauncherIcon from "./components/ChatLauncherIcon";
 import ChatTranslationIcon from "./components/ChatTranslationIcon";
@@ -53,8 +55,6 @@ import { clinicDate } from "./lib/booking";
 import { StatusBar } from "expo-status-bar";
 import { Asset } from "expo-asset";
 import * as FileSystem from "expo-file-system/legacy";
-import * as Print from "expo-print";
-import * as Sharing from "expo-sharing";
 import { Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold } from "@expo-google-fonts/poppins";
 import {
   Inter_400Regular,
@@ -160,7 +160,7 @@ import PatientPinRecoveryScreen from "./components/PatientPinRecoveryScreen";
 import SecuritySettings from "./components/SecuritySettings";
 import AuthenticatorLoginScreen from "./components/AuthenticatorLoginScreen";
 import { createRefreshCoordinator } from "./lib/patientSync";
-import { assistantAppointmentReply, assistantSecurityGuides, containsAssistantSecret, resolveClinicAssistantTopic, type ClinicAssistantTopic } from "./lib/clinicAssistant";
+import { assistantAppointmentReply, assistantSecurityGuides, clinicWebsiteUrl, containsAssistantSecret, publishedClinicServices, resolveClinicAssistantTopic, type ClinicAssistantTopic } from "./lib/clinicAssistant";
 import {
   getBarangays,
   getCitiesAndMunicipalities,
@@ -746,31 +746,8 @@ const profileLogoImage = require("../assets/alphastarlogo.png");
 const homeGreetingImage = require("../assets/homeicon.png");
 const recordSafetyImage = require("../assets/safeicon.jpg");
 const medicalHistoryImage = require("../assets/medical history.png");
+const approvedFormImage = require("../assets/Approved.png");
 const googleIconImage = require("../assets/google-g.png");
-
-const passwordRules = [
-  {
-    id: "length",
-    label: "8 characters minimum",
-    test: (value: string) => value.length >= 8,
-  },
-  {
-    id: "number",
-    label: "At least one number",
-    test: (value: string) => /\d/.test(value),
-  },
-  {
-    id: "mixed-case",
-    label: "Upper & lowercase letters",
-    test: (value: string) => /[a-z]/.test(value) && /[A-Z]/.test(value),
-  },
-  {
-    id: "special",
-    label: "At least one special character",
-    test: (value: string) => /[^A-Za-z0-9]/.test(value),
-  },
-];
-
 
 const clinicOffers = [
   { id: "offer1", image: offer1Image, title: "Laboratory Promo Package" },
@@ -790,22 +767,22 @@ const assistantWelcomeMessage =
 const assistantQuickActions: AssistantAction[] = [
   { id: "about", kind: "quick", label: "About Alphastar" },
   { id: "app", kind: "quick", label: "About the App" },
-  { id: "status", kind: "quick", label: "My Appointment Records" },
   { id: "privacy-policy", kind: "quick", label: "Privacy Policy" },
   { id: "terms-and-conditions", kind: "quick", label: "Terms and Conditions" },
-  { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
+  { id: "security-help", kind: "quick", label: "Security Settings" },
   { id: "staff", kind: "staff", label: "Talk to Staff Support" },
 ];
 
 const assistantAppActions: AssistantAction[] = [
   { id: "about-records", kind: "quick", label: "About Medical Records" },
-  { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
+  { id: "security-help", kind: "quick", label: "Security Settings" },
   { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
 ];
 
 const assistantAboutActions: AssistantAction[] = [
   { id: "hours", kind: "quick", label: "Clinic Schedule" },
   { id: "services", kind: "quick", label: "All Services Offered" },
+  { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
   { id: "parking", kind: "quick", label: "Vehicle Parking" },
   { id: "license", kind: "quick", label: "Is Alphastar Licensed?" },
   { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
@@ -1152,17 +1129,20 @@ export default function App() {
       : 0,
   }), [mainScreen, profileDetailsOpen, session?.uid]);
   const [recordsFormOpen, setRecordsFormOpen] = useState(false);
+  const [clinicalRecordDetailUid, setClinicalRecordDetailUid] = useState<string | null>(null);
+  const clinicalRecordDetailOpen = screen === "clinicalHistory" && clinicalRecordDetailUid === session?.uid;
   const [recordsExaminationType, setRecordsExaminationType] = useState<ExaminationType>("smape");
   const [recordsSavedFormOpen, setRecordsSavedFormOpen] = useState(false);
   const [openLatestRecordForEdit, setOpenLatestRecordForEdit] = useState(false);
   const [recordsResumeStep, setRecordsResumeStep] = useState(0);
   const recordsStepRef = useRef(0);
+  const recordsLeaveRequestRef = useRef<((leave: () => void) => void) | null>(null);
   const [bookingResumeStep, setBookingResumeStep] = useState(0);
   const bookingStepRef = useRef(0);
   const restoredPatientUidRef = useRef<string | null>(null);
   const [scheduleHistoryOpen, setScheduleHistoryOpen] = useState(false);
   const scheduleNotificationReturnRef = useRef<{ patientId: string; returnScreen: Screen } | null>(null);
-  const medicalHistoryReturnRef = useRef<"profile" | "notifications" | "clinicalHistory" | null>(null);
+  const medicalHistoryReturnRef = useRef<"profile" | "notifications" | "clinicalHistory" | "records" | null>(null);
   const medicalHistoryNotificationsReturnRef = useRef<Screen>("dashboard");
   const medicalHistoryRecordIdRef = useRef<string | null>(null);
   const medicalHistoryDetailBackRef = useRef<(() => void) | null>(null);
@@ -1185,6 +1165,12 @@ export default function App() {
   } | null>(null);
   const assistantConversationResumeRef = useRef<AssistantConversationState | null>(null);
   const [loading, setLoading] = useState(false);
+  const [authAction, setAuthAction] = useState<"submit" | "resend" | null>(null);
+  const authActionRef = useRef(false);
+  const [notificationsAction, setNotificationsAction] = useState<"read" | "remove" | null>(null);
+  const notificationsActionRef = useRef(false);
+  const notificationReadsRef = useRef(new Set<string>());
+  const [readingNotificationIds, setReadingNotificationIds] = useState<string[]>([]);
   const bookingSubmissionRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
@@ -1199,8 +1185,11 @@ export default function App() {
   const [tawkPromptMounted, setTawkPromptMounted] = useState(false);
   const [humanSupportBubbleOpen, setHumanSupportBubbleOpen] = useState(false);
   const humanSupportBackRequestRef = useRef<(() => void) | null>(null);
+  const humanSupportOriginRef = useRef<"assistant" | "profile">("assistant");
   const [staffChatMenuFor, setStaffChatMenuFor] = useState("");
+  const [staffChatReturnTo, setStaffChatReturnTo] = useState<"menu" | "staff">("menu");
   const [authError, setAuthError] = useState("");
+  const [authNoticesAccepted, setAuthNoticesAccepted] = useState(false);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [googlePickerOpen, setGooglePickerOpen] = useState(false);
   const [pendingGoogleSession, setPendingGoogleSession] = useState<Session | null>(null);
@@ -1255,6 +1244,11 @@ export default function App() {
   const [signupPhoneTouched, setSignupPhoneTouched] = useState(false);
   const [resetForm, setResetForm] = useState(emptyResetForm);
   const [resetStep, setResetStep] = useState<PasswordResetStep>("email");
+  const resetActionLabels = {
+    email: ["Send OTP", "Sending OTP…"],
+    code: ["Verify OTP", "Verifying OTP…"],
+    password: ["Save Password", "Saving password…"],
+  } as const;
   const authKeyboard = useKeyboardFormScroll(`auth:${authMode}:${resetStep}`);
   const [resetChallengeToken, setResetChallengeToken] = useState("");
   const [resetVerifiedToken, setResetVerifiedToken] = useState("");
@@ -1622,13 +1616,19 @@ export default function App() {
   function sendToLoginForExpiredSession() {
     setPendingAuthenticator(null);
     authGenerationRef.current += 1;
+    notificationsActionRef.current = false;
+    notificationReadsRef.current.clear();
+    setNotificationsAction(null);
+    setReadingNotificationIds([]);
     showPinGate(null);
     refreshCoordinator.invalidate();
+    restoredPatientUidRef.current = null;
     sessionRef.current = null;
     setSession(null);
     setData(null);
-    setScreen("dashboard");
-    setScheduleHistoryOpen(false);
+    resetPatientWorkspace();
+    setPendingGoogleSession(null);
+    setAuthNoticesAccepted(false);
     setAuthMode("login");
     setAuthError("Your login session expired. Please login again.");
   }
@@ -1658,11 +1658,15 @@ export default function App() {
     logoutPendingRef.current = true;
     setLogoutConfirmVisible(false);
     authGenerationRef.current += 1;
+    notificationsActionRef.current = false;
+    notificationReadsRef.current.clear();
+    setNotificationsAction(null);
+    setReadingNotificationIds([]);
     restoredPatientUidRef.current = null;
     const draftUid = sessionRef.current?.uid || pinGateRef.current?.session?.uid;
     // Explicit logout discards unfinished local drafts, not saved clinic data.
     // The idle PIN lock does not clear drafts.
-    if (draftUid) void patientDrafts.clearAccount(draftUid);
+    const clearDrafts = draftUid ? patientDrafts.clearAccount(draftUid) : Promise.resolve();
     showPinGate(null);
     pinCreatedSessionRef.current = null;
     pinResetTokenRef.current = "";
@@ -1678,29 +1682,16 @@ export default function App() {
     setLoading(false);
     setRefreshing(false);
     setShowIntro(false);
-    setTawkBubbleOpen(false);
-    setHumanSupportBubbleOpen(false);
-    tawkBubbleProgress.stopAnimation();
-    tawkBubbleProgress.setValue(0);
-    setCancelTarget(null);
-    setRescheduleTarget(null);
     setAppointmentForm({ date: clinicDate(), notes: "", serviceName: "", time: "" });
     setProfileForm({ userId: "" });
     setSignupSuccessMessage("");
     setResetSuccessMessage("");
     setOtpSentMessage("");
-    previousScreenRef.current = "dashboard";
-    medicalHistoryReturnRef.current = null;
-    medicalHistoryNotificationsReturnRef.current = "dashboard";
-    medicalHistoryRecordIdRef.current = null;
-    assistantMedicalRecordReturnRef.current = null;
-    assistantConversationResumeRef.current = null;
-    setOpenLatestRecordForEdit(false);
-    setScreen("dashboard");
-    setScheduleHistoryOpen(false);
+    resetPatientWorkspace();
     switchAuthMode("login");
     try {
       await Promise.all([
+        clearDrafts,
         enqueueAuthStorage(clearAuthSession),
         previousSession ? removeCache(patientDataCacheKey(previousSession.uid)) : Promise.resolve(),
         clearGoogleSignInSession(),
@@ -1784,7 +1775,7 @@ export default function App() {
     if (nextScreen === "appointments") {
       setRescheduleTarget(null);
     }
-    if (nextScreen === "records") setRecordsFormOpen(false);
+    if (nextScreen === "records") closeMedicalForm();
     if (nextScreen === "medical-history") openMedicalHistory();
     else openScreen(nextScreen);
   }
@@ -1815,8 +1806,7 @@ export default function App() {
 
   function returnFromAssistantMedicalRecord() {
     const chatReturn = assistantMedicalRecordReturnRef.current;
-    setOpenLatestRecordForEdit(false);
-    setRecordsFormOpen(false);
+    closeMedicalForm();
     assistantMedicalRecordReturnRef.current = null;
     if (!chatReturn || chatReturn.patientId !== session?.uid) {
       assistantConversationResumeRef.current = null;
@@ -1857,7 +1847,8 @@ export default function App() {
     return () => subscription.remove();
   }, [screen, session?.uid]);
 
-  function openHumanSupport() {
+  function openHumanSupport(origin: "assistant" | "profile" = "assistant") {
+    humanSupportOriginRef.current = origin;
     setTawkPromptVisible(false);
     tawkPromptProgress.stopAnimation();
     tawkPromptProgress.setValue(0);
@@ -1869,7 +1860,7 @@ export default function App() {
 
   function closeHumanSupport() {
     if (humanSupportBackRequestRef.current) { humanSupportBackRequestRef.current(); return; }
-    dismissHumanSupport();
+    returnToAssistantMenu("staff");
   }
 
   function dismissHumanSupport() {
@@ -1882,9 +1873,16 @@ export default function App() {
     setScreen(previousScreen);
   }
 
-  function returnToAssistantMenu() {
+  function returnToAssistantMenu(target: "menu" | "staff" = "menu") {
+    const fromProfile = humanSupportOriginRef.current === "profile";
+    setStaffChatReturnTo(target);
     setStaffChatMenuFor(session?.uid || "");
     dismissHumanSupport();
+    if (fromProfile) {
+      humanSupportOriginRef.current = "assistant";
+      setTawkBubbleOpen(false);
+      return;
+    }
     if (previousScreenRef.current !== "chat") showTawkAssistant();
   }
 
@@ -2256,7 +2254,23 @@ export default function App() {
     [data?.queue],
   );
 
-  function openScreen(nextScreen: Screen) {
+  function closeMedicalForm() {
+    recordsStepRef.current = 0;
+    recordsLeaveRequestRef.current = null;
+    medicalHistoryDetailBackRef.current = null;
+    medicalHistoryReturnRef.current = null;
+    medicalHistoryRecordIdRef.current = null;
+    setRecordsResumeStep(0);
+    setRecordsFormOpen(false);
+    setRecordsSavedFormOpen(false);
+    setOpenLatestRecordForEdit(false);
+  }
+
+  function openScreen(nextScreen: Screen, draftConfirmed = false) {
+    if (!draftConfirmed && screen === "records" && nextScreen !== "records" && recordsLeaveRequestRef.current) {
+      recordsLeaveRequestRef.current(() => openScreen(nextScreen, true));
+      return;
+    }
     // Keep old shortcuts and notification links useful, but never reopen the
     // removed booking or rescheduling editors.
     if (["appointments", "reschedule", "schedule", "queue"].includes(nextScreen)) nextScreen = "dashboard";
@@ -2272,14 +2286,7 @@ export default function App() {
     if (nextScreen !== screen) {
       previousScreenRef.current = screen;
     }
-    if (nextScreen !== "records") {
-      recordsStepRef.current = 0;
-      setRecordsResumeStep(0);
-      setRecordsFormOpen(false);
-      setOpenLatestRecordForEdit(false);
-      medicalHistoryReturnRef.current = null;
-      medicalHistoryRecordIdRef.current = null;
-    }
+    if (nextScreen !== "records") closeMedicalForm();
     if (nextScreen !== "appointments") {
       bookingStepRef.current = 0;
       setBookingResumeStep(0);
@@ -2317,7 +2324,7 @@ export default function App() {
         ? "dashboard"
         : previousScreenRef.current;
     }
-    medicalHistoryReturnRef.current = screen === "notifications" ? "notifications" : "profile";
+    medicalHistoryReturnRef.current = screen === "records" ? medicalHistoryReturnRef.current || "records" : screen === "notifications" ? "notifications" : "profile";
     medicalHistoryRecordIdRef.current = null;
     setRecordsFormOpen(true);
     openScreen("records");
@@ -2330,9 +2337,7 @@ export default function App() {
       return;
     }
     const returnScreen = medicalHistoryReturnRef.current || "profile";
-    medicalHistoryReturnRef.current = null;
-    medicalHistoryRecordIdRef.current = null;
-    setRecordsFormOpen(false);
+    closeMedicalForm();
     if (returnScreen === "notifications") {
       previousScreenRef.current = medicalHistoryNotificationsReturnRef.current;
     }
@@ -2341,12 +2346,8 @@ export default function App() {
 
   function openMedicalRecordsFromHistory() {
     Keyboard.dismiss();
-    medicalHistoryReturnRef.current = null;
-    medicalHistoryRecordIdRef.current = null;
+    closeMedicalForm();
     medicalHistoryNotificationsReturnRef.current = "dashboard";
-    setRecordsFormOpen(false);
-    setRecordsSavedFormOpen(false);
-    setOpenLatestRecordForEdit(false);
     openScreen("records");
   }
 
@@ -2383,20 +2384,12 @@ export default function App() {
   }
 
   const signupPasswordChecks = useMemo(
-    () =>
-      passwordRules.map((rule) => ({
-        ...rule,
-        met: rule.test(signupForm.password),
-      })),
-    [signupForm.password],
+    () => passwordChecks(signupForm.password, signupForm.confirmPassword),
+    [signupForm.password, signupForm.confirmPassword],
   );
   const resetPasswordChecks = useMemo(
-    () =>
-      passwordRules.map((rule) => ({
-        ...rule,
-        met: rule.test(resetForm.password),
-      })),
-    [resetForm.password],
+    () => passwordChecks(resetForm.password, resetForm.confirmPassword),
+    [resetForm.password, resetForm.confirmPassword],
   );
 
   async function loadFreshPatientData(activeSession: Session, isCurrent: () => boolean) {
@@ -2453,7 +2446,7 @@ export default function App() {
         const cachedData = await loadCachedPatientData(activeSession);
         if (!isCurrent()) return;
         if (cachedData) {
-          setData((current) => current && String(current.cachedAt || "") > String(cachedData.cachedAt || "") ? current : cachedData);
+          setData((current) => current && String(current.cachedAt || "") >= String(cachedData.cachedAt || "") ? current : cachedData);
           setLastSyncedAt(cachedData.cachedAt || "");
           setSyncMessage("Showing saved mobile data - reconnecting");
           setSyncStatus("cached");
@@ -2471,6 +2464,8 @@ export default function App() {
   async function saveProfileDetails(profile: Partial<PatientProfile>) {
     const activeSession = sessionRef.current;
     if (!activeSession) throw new Error("Please sign in again before saving your profile.");
+    const generation = authGenerationRef.current;
+    const isCurrent = () => generation === authGenerationRef.current && sessionRef.current?.uid === activeSession.uid;
 
     const savedFields: PatientProfile = {
       ...profile,
@@ -2479,13 +2474,18 @@ export default function App() {
       userId: activeSession.uid,
     };
     await updateProfile(activeSession, savedFields);
-    setProfileForm((current) => ({ ...current, ...savedFields }));
-    setData((current) => current
+    if (!isCurrent()) {
+      throw new Error("Your session has changed. Please sign in again to view your profile.");
+    }
+    refreshCoordinator.invalidate();
+    setProfileForm((current) => isCurrent() ? { ...current, ...savedFields } : current);
+    setData((current) => current && isCurrent()
       ? {
         ...current,
         profile: { ...(current.profile || { userId: activeSession.uid }), ...savedFields },
       }
       : current);
+    void refreshData(activeSession, true);
   }
 
   function acknowledgeAuthenticatorNotice() {
@@ -2537,6 +2537,7 @@ export default function App() {
       : emptyLoginForm();
 
     setAuthError("");
+    setAuthNoticesAccepted(false);
     setLoginForm(nextLoginForm);
     setSignupForm(emptySignupForm());
     setSignupFullNameTouched(false);
@@ -2588,7 +2589,7 @@ export default function App() {
       lastPatientActivityPersistedRef.current = unlockedAt;
       if (previousUid !== nextSession.uid) setData(null);
       setSession(nextSession);
-      openPatientHomeAfterUnlock();
+      resetPatientWorkspace();
       // Open Home as soon as the PIN is verified. Keep persistence and cache
       // reads ordered in the background so logout can still clear the session
       // after any pending write finishes.
@@ -2620,7 +2621,7 @@ export default function App() {
     sessionRef.current = nextSession;
     lastPatientActivityRef.current = Date.now();
     setSession(nextSession);
-    setScreen("dashboard");
+    resetPatientWorkspace();
   }
 
   async function submitPatientPin(pin: string) {
@@ -2633,15 +2634,15 @@ export default function App() {
     }
   }
 
-  function openPatientHomeAfterUnlock() {
-    // An idle unlock always starts on Home, not the page/dialog that was open
-    // when the device locked. Navigation resets do not clear patient drafts.
-    openScreen("dashboard");
-    recordsStepRef.current = 0;
-    setRecordsResumeStep(0);
+  function resetPatientWorkspace() {
+    // Session transitions bypass the form's leave prompt. Its draft lifecycle
+    // is handled independently by the caller.
+    openScreen("dashboard", true);
     previousScreenRef.current = "dashboard";
+    medicalHistoryNotificationsReturnRef.current = "dashboard";
     assistantPrivacyReturnRef.current = null;
-    setRecordsSavedFormOpen(false);
+    setRecordsExaminationType("smape");
+    setClinicalRecordDetailUid(null);
     setAppointmentSuccessVisible(false);
     setLogoutConfirmVisible(false);
     setCancelTarget(null);
@@ -2667,7 +2668,7 @@ export default function App() {
         // so reveal Home after the account PIN check succeeds.
         const unlockedAt = Date.now();
         lastPatientActivityRef.current = unlockedAt;
-        openPatientHomeAfterUnlock();
+        resetPatientWorkspace();
         showPinGate(null);
         persistPatientActivity(unlockedAt, true);
         return;
@@ -2681,8 +2682,18 @@ export default function App() {
     // so retrying the PIN does not create a second account or resend email.
     let created = pinCreatedSessionRef.current || gate.session;
     if (gate.kind === "emailSignup" && !created) {
-      created = await signUp(signupForm.fullName.trim(), signupForm.email.trim(), signupForm.password,
-        signupForm.phone.trim(), gate.registrationToken);
+      try {
+        created = await signUp(signupForm.fullName.trim(), signupForm.email.trim(), signupForm.password,
+          signupForm.phone.trim(), gate.registrationToken);
+      } catch (error) {
+        const nextStep = patientSignupLoginMessage(error);
+        if (!nextStep) throw error;
+        if (generation !== authGenerationRef.current) return;
+        showPinGate(null);
+        switchAuthMode("login", gate.email);
+        setAuthError(nextStep);
+        return;
+      }
       if (generation !== authGenerationRef.current) return;
       pinCreatedSessionRef.current = created;
     } else if (gate.kind === "googleSignup" && !pinCreatedSessionRef.current) {
@@ -2747,6 +2758,7 @@ export default function App() {
       showPinGate({ kind: "unlock", email: created.email, session: created });
     } else if (gate?.kind === "googleSignup" && created) {
       showPinGate({ kind: "unlock", email: created.email, session: created });
+      setAuthNoticesAccepted(false);
       setGoogleProfileForm({ email: "", fullName: "", phone: "" });
     } else {
       showPinGate(null);
@@ -2846,7 +2858,7 @@ export default function App() {
   }
 
   async function startGoogleSignIn() {
-    if (loading || googleAuthLoading || googleSignInPendingRef.current || logoutPendingRef.current) return;
+    if (loading || authActionRef.current || googleAuthLoading || googleSignInPendingRef.current || logoutPendingRef.current) return;
     setAuthError("");
 
     if (Platform.OS === "web") {
@@ -2860,6 +2872,8 @@ export default function App() {
       return;
     }
 
+    Keyboard.dismiss();
+    const generation = authGenerationRef.current;
     googleSignInPendingRef.current = true;
     setLoading(true);
     setGoogleAuthLoading(true);
@@ -2889,26 +2903,30 @@ export default function App() {
       if (response.type === "cancelled") return;
 
       const googleIdToken = response.data.idToken || (await GoogleSignin.getTokens()).idToken;
-      if (!googleIdToken) {
+      const email = response.data.user.email.trim();
+      if (!googleIdToken || !email) {
         throw new Error("Google did not return a secure sign-in token. Please try again.");
       }
 
+      if (generation !== authGenerationRef.current) return;
       const result = await signInPatientWithGoogleCredential(googleIdToken);
+      if (generation !== authGenerationRef.current) return;
+      setAuthNoticesAccepted(false);
       if (result.requiresProfile) {
         setPendingGoogleSession(result.session);
-        setGoogleProfileForm({
-          email: result.session.email,
-          fullName: "",
-          phone: result.phone,
-        });
+        setGoogleProfileForm({ email: result.session.email, fullName: "", phone: result.phone });
         setGoogleProfileErrors({});
         setAuthMode("googleProfile");
+      } else {
+        await finishPatientSignIn(result.session);
+      }
+    } catch (error) {
+      if (generation !== authGenerationRef.current) return;
+      if (error instanceof PatientAuthenticatorRequired) {
+        setLoginForm(current => ({ ...current, password: "" }));
+        setPendingAuthenticator(error.challenge);
         return;
       }
-
-      await finishPatientSignIn(result.session);
-    } catch (error) {
-      if (error instanceof PatientAuthenticatorRequired) { setLoginForm(current => ({ ...current, password: "" })); setPendingAuthenticator(error.challenge); return; }
       if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.SIGN_IN_CANCELLED) return;
       if (googleSignInModule?.isErrorWithCode(error) && error.code === googleSignInModule.statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         setAuthError("Google Play Services is unavailable. Update it or sign in with email and password.");
@@ -2937,15 +2955,30 @@ export default function App() {
   }
 
   function cancelGoogleProfileCompletion() {
+    if (loading || authActionRef.current) return;
     setPendingGoogleSession(null);
     setGoogleProfileForm({ email: "", fullName: "", phone: "" });
     setGoogleProfileErrors({});
+    setAuthNoticesAccepted(false);
     setAuthError("");
     setAuthMode("login");
   }
 
+  useEffect(() => {
+    if (authMode !== "googleProfile" || pinGate || session) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      cancelGoogleProfileCompletion();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [authMode, loading, pinGate, session]);
+
   async function submitGoogleProfileCompletion() {
     if (loading) return;
+    if (!authNoticesAccepted) {
+      setAuthError("Agree to the Terms and Conditions and acknowledge the Privacy Policy to continue.");
+      return;
+    }
     const fullName = googleProfileForm.fullName.trim();
     const phone = googleProfileForm.phone.trim();
     const phoneError = registrationPhoneError(phone);
@@ -2975,6 +3008,7 @@ export default function App() {
       const completedSession = await completeGooglePatientProfile(pendingGoogleSession, { fullName, phone });
       setPendingGoogleSession(null);
       setGoogleProfileErrors({});
+      setAuthNoticesAccepted(false);
       setGoogleProfileCompletedSession(completedSession);
     } catch (error) {
       setAuthError(friendlyErrorMessage(error));
@@ -2984,6 +3018,11 @@ export default function App() {
   }
 
   async function openSignupOtp(showAlert = false) {
+    if (!authNoticesAccepted) {
+      setAuthError("Agree to the Terms and Conditions and acknowledge the Privacy Policy to continue.");
+      return;
+    }
+
     const email = signupForm.email.trim();
     const fullName = signupForm.fullName.trim();
     const phone = signupForm.phone.trim();
@@ -3015,7 +3054,7 @@ export default function App() {
       setAuthMode("otp");
       if (showAlert) setOtpSentMessage(`A 6-digit OTP has been sent to ${email}. Check your inbox or spam folder, then enter the code to continue.`);
     } catch (error) {
-      setAuthError(friendlyErrorMessage(error));
+      setAuthError(patientSignupLoginMessage(error) || friendlyErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -3052,6 +3091,18 @@ export default function App() {
       setAuthError(friendlyErrorMessage(error));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function runAuthAction(action: "submit" | "resend", run: () => Promise<void>) {
+    if (loading || authActionRef.current || googleSignInPendingRef.current || logoutPendingRef.current) return;
+    authActionRef.current = true;
+    setAuthAction(action);
+    try {
+      await run();
+    } finally {
+      authActionRef.current = false;
+      setAuthAction(null);
     }
   }
 
@@ -3180,7 +3231,9 @@ export default function App() {
         );
         setSignupSuccessMessage("Your account was created successfully. Please sign in to continue.");
       } catch (error) {
-        setAuthError(friendlyErrorMessage(error));
+        const nextStep = patientSignupLoginMessage(error);
+        if (nextStep) switchAuthMode("login", signupForm.email);
+        setAuthError(nextStep || friendlyErrorMessage(error));
       } finally {
         setLoading(false);
       }
@@ -3219,7 +3272,7 @@ export default function App() {
         return;
       }
 
-      if (!signupPasswordChecks.every((rule) => rule.met)) {
+      if (!passwordRules.every((rule) => rule.test(password))) {
         setAuthError("Use at least 8 characters with uppercase, lowercase, number, and special character.");
         return;
       }
@@ -3259,15 +3312,21 @@ export default function App() {
   }
 
   async function submitMedicalRecord(input: PatientMedicalRecordInput) {
-    if (!session) return;
-    setLoading(true);
-    try {
-      const record = await submitPatientMedicalRecord(session, input);
-      await refreshData(session, true);
-      return record;
-    } finally {
-      setLoading(false);
+    const activeSession = sessionRef.current;
+    if (!activeSession) throw new Error("Please sign in again before submitting your medical record.");
+    const generation = authGenerationRef.current;
+    const isCurrent = () => generation === authGenerationRef.current && sessionRef.current?.uid === activeSession.uid;
+    const record = await submitPatientMedicalRecord(activeSession, input);
+    if (!isCurrent()) {
+      throw new Error("Your session has changed. Please sign in again to view your medical record.");
     }
+
+    refreshCoordinator.invalidate();
+    setData(current => current && isCurrent() ? {
+      ...current, records: [record, ...current.records.filter(row => row.id !== record.id)],
+    } : current);
+    void refreshData(activeSession, true);
+    return record;
   }
 
   async function submitReschedule(appointment: Appointment, date: string, time: string) {
@@ -3298,142 +3357,111 @@ export default function App() {
     return () => subscription.remove();
   }, [screen, loading, scheduleHistoryOpen, session?.uid]);
 
-  async function readAllNotifications() {
-    if (!session || !data) return;
+  async function saveNotificationReads(notifications: NotificationItem[], markAll = false) {
+    const activeSession = sessionRef.current;
+    if (!activeSession || (markAll && notificationsActionRef.current)) return;
+    const pending = notificationReadsRef.current;
+    const changes = notifications.filter((notice) => notice.id && notice.userId === activeSession.uid
+      && !isNotificationRead(notice) && !pending.has(notice.id));
+    if (!changes.length) return;
+    for (const notice of changes) pending.add(notice.id);
+    if (markAll) {
+      notificationsActionRef.current = true;
+      setNotificationsAction("read");
+    } else setReadingNotificationIds([...pending]);
 
-    const unreadNotifications = data.notifications.filter((notification) => !isNotificationRead(notification));
-    if (unreadNotifications.length === 0) return;
-
-    const readAt = new Date().toISOString();
-    setLoading(true);
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            notifications: current.notifications.map((notification) => ({
-              ...notification,
-              isRead: true,
-              read: true,
-              readAt: notification.readAt || readAt,
-            })),
-          }
-        : current,
-    );
-
+    const generation = authGenerationRef.current;
+    const isCurrent = () => generation === authGenerationRef.current && sessionRef.current?.uid === activeSession.uid;
     try {
-      await markPatientNotificationsRead(session, data.notifications);
-      await refreshData(session, true);
+      const results = await markPatientNotificationsRead(activeSession, changes);
+      if (!isCurrent()) return;
+      const saved = new Map(results.flatMap(result => result.status === "fulfilled"
+        ? [[result.value.id, result.value.readAt] as const] : []));
+      if (saved.size) {
+        refreshCoordinator.invalidate();
+        setData(current => current && isCurrent() ? {
+          ...current,
+          notifications: current.notifications.map(notice => {
+            const readAt = saved.get(notice.id);
+            return notice.userId === activeSession.uid && readAt
+              ? { ...notice, isRead: true, read: true, readAt: notice.readAt || readAt }
+              : notice;
+          }),
+        } : current);
+      }
+      const failure = results.find(result => result.status === "rejected");
+      if (failure) showError(failure.reason);
     } catch (error) {
-      showError(error);
-      await refreshData(session, true);
+      if (isCurrent()) showError(error);
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        for (const notice of changes) pending.delete(notice.id);
+        setReadingNotificationIds([...pending]);
+        if (markAll) {
+          notificationsActionRef.current = false;
+          setNotificationsAction(null);
+        }
+        void refreshData(activeSession, true);
+      }
     }
+  }
+
+  function readAllNotifications() {
+    void saveNotificationReads((data?.notifications || []).filter(isCurrentPatientNotification), true);
   }
 
   function openNotification(notification: NotificationItem) {
     if (!session || notification.userId && notification.userId !== session.uid) return;
-    const wasUnread = !isNotificationRead(notification);
-    const readAt = new Date().toISOString();
     const targetScreen = notificationTargetScreen(notification);
     const targetLabel = targetScreen ? navLabels[targetScreen] || screenTitles[targetScreen] : "";
+    const noticeKind = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
+    const isHumanChatNotice = notification.type === "human_chat" && notification.referenceType === "humanChats";
+    const isClinicalVisitNotice = notification.referenceType === "clinicalVisits" || notification.type === "clinical_result_released";
+    const isMedicalFormNotice = /medical_record|medical record|student medical|medical history|smpe|smape|mape/.test(noticeKind);
+    const hasOpenTarget = isHumanChatNotice || isClinicalVisitNotice || Boolean(targetScreen);
+    const openLabel = isHumanChatNotice ? "Open Staff Support"
+      : isClinicalVisitNotice ? "Open Medical Records"
+      : targetScreen === "records" && isMedicalFormNotice ? "Open Medical Form History"
+      : targetScreen ? `Open ${targetLabel}` : "";
 
-    if (wasUnread) {
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              notifications: current.notifications.map((currentNotification) =>
-                currentNotification.id === notification.id
-                  ? {
-                      ...currentNotification,
-                      isRead: true,
-                      read: true,
-                      readAt: currentNotification.readAt || readAt,
-                    }
-                  : currentNotification,
-              ),
-            }
-          : current,
-      );
+    if (!isNotificationRead(notification)) void saveNotificationReads([notification]);
 
-      if (session) {
-        markPatientNotificationsRead(session, [notification])
-          .then(() => refreshData(session, true))
-          .catch((error) => {
-            showError(error);
-            void refreshData(session, true);
-          });
+    const openNoticeTarget = () => {
+      if (isHumanChatNotice) { openHumanSupport(); return; }
+      if (isClinicalVisitNotice) { openScreen("clinicalHistory"); return; }
+      if (targetScreen === "schedule") {
+        scheduleNotificationReturnRef.current = session && screen === "notifications"
+          ? { patientId: session.uid, returnScreen: previousScreenRef.current === "notifications" ? "dashboard" : previousScreenRef.current }
+          : null;
+        openScreen("schedule");
+        if (notificationOpensAppointmentHistory(notification, data?.appointments || [])) setScheduleHistoryOpen(true);
+        return;
       }
-    }
-
-    if (notification.type === "human_chat" && notification.referenceType === "humanChats") {
-      openHumanSupport();
-      return;
-    }
-    if (notification.referenceType === "clinicalVisits" || notification.type === "clinical_result_released") {
-      openScreen("clinicalHistory");
-      return;
-    }
-
-    if (targetScreen === "schedule" && (
+      if (targetScreen === "records" && isMedicalFormNotice) { openMedicalHistory(); return; }
+      if (targetScreen) openScreen(targetScreen);
+    };
+    const homeServiceUpdate = targetScreen === "schedule" && (
       String(notification.id || "").startsWith("home_update_") ||
       /^home[-\s]+service appointment update$/i.test(String(notification.title || "").trim().replace(/\s+/g, " "))
-    )) {
-      Alert.alert(
-        "Appointment update",
-        String(notification.message || "").trim() || "No message provided.",
-        [{ style: "cancel", text: "Close" }],
-      );
-      return;
-    }
-
-    if (targetScreen === "schedule") {
-      scheduleNotificationReturnRef.current = session && screen === "notifications"
-        ? {
-          patientId: session.uid,
-          returnScreen: previousScreenRef.current === "notifications" ? "dashboard" : previousScreenRef.current,
-        }
-        : null;
-      openScreen("schedule");
-      if (notificationOpensAppointmentHistory(notification, data?.appointments || [])) {
-        setScheduleHistoryOpen(true);
-      }
-      return;
-    }
-
-    const medicalRecordNotice = `${notification.type || ""} ${notification.referenceType || ""} ${notification.title || ""}`.toLowerCase();
-    if (targetScreen === "records" && (
-      medicalRecordNotice.includes("medical_record") ||
-      medicalRecordNotice.includes("medical record") ||
-      medicalRecordNotice.includes("student medical") ||
-      medicalRecordNotice.includes("medical history")
-    )) {
-      openMedicalHistory();
-      return;
-    }
+    );
 
     Alert.alert(
-      notification.title || "Clinic update",
+      homeServiceUpdate ? "Appointment update" : notification.title || "Clinic update",
       `${notification.message || "You have a clinic update."}${
         notification.createdAt ? `\n\n${formatDate(notification.createdAt)}` : ""
       }`,
-      targetScreen
-        ? [
-            { style: "cancel", text: "Close" },
-            {
-              onPress: () => openScreen(targetScreen),
-              text: `Open ${targetLabel}`,
-            },
-          ]
-        : [{ text: "OK" }],
+      [
+        { style: "cancel", text: "Close" },
+        ...(hasOpenTarget ? [{ onPress: openNoticeTarget, text: openLabel }] : []),
+      ],
     );
   }
 
   async function removeAllNotifications() {
-    if (!session || !data || data.notifications.length === 0) return;
+    if (!session || !data || data.notifications.length === 0 || notificationsActionRef.current) return;
 
-    setLoading(true);
+    notificationsActionRef.current = true;
+    setNotificationsAction("remove");
     setData((current) => (current ? { ...current, notifications: [] } : current));
 
     try {
@@ -3443,7 +3471,8 @@ export default function App() {
       showError(error);
       await refreshData(session, true);
     } finally {
-      setLoading(false);
+      notificationsActionRef.current = false;
+      setNotificationsAction(null);
     }
   }
 
@@ -3477,6 +3506,9 @@ export default function App() {
     return (
       <SafeAreaView style={styles.introPage}>
         <StatusBar style="dark" />
+        {(!sessionRestoreLoaded || (!fontsLoaded && !fontError)) && <View style={[styles.topLoadingLine, { top: insets.top }]}>
+          <LoadingLine label="Opening AlphaStar Clinic" />
+        </View>}
         <View style={styles.introStage}>
           <Animated.Image
             source={logoImage}
@@ -3563,6 +3595,9 @@ export default function App() {
       <SafeAreaView style={styles.authPage}>
         <PatientAlertHost scope="signed-out" />
         <StatusBar style="dark" />
+        {(loading || googleAuthLoading) && <View style={[styles.topLoadingLine, { top: insets.top }]}>
+          <LoadingLine label="Loading account" />
+        </View>}
         <Animated.View style={[styles.flex, {
           opacity: authEntryProgress,
           transform: [{ scale: authEntryProgress.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }],
@@ -3589,6 +3624,8 @@ export default function App() {
             contentContainerStyle={[
               styles.authContent,
               authMode === "login" && styles.authContentLogin,
+              authMode === "signup" && styles.authContentSignup,
+              authMode === "login" && keyboardVisible && { justifyContent: "flex-start" },
               authMode === "otp" && styles.authContentOtp,
               { paddingBottom: sy(80) + authKeyboard.bottomInset },
             ]}
@@ -3652,6 +3689,7 @@ export default function App() {
                     </Text>
                   </Pressable>
                   <Pressable
+                    disabled={googleAuthLoading}
                     onPress={() => {
                       switchAuthMode("reset");
                     }}
@@ -3665,9 +3703,10 @@ export default function App() {
                   </Pressable>
                 </View>
                 <PrimaryButton
-                  disabled={loading}
-                  label={loading ? "Please wait..." : "Login"}
-                  onPress={submitAuth}
+                  busy={authAction === "submit"}
+                  disabled={loading || Boolean(authAction)}
+                  label={authAction === "submit" ? "Signing in…" : "Login"}
+                  onPress={() => void runAuthAction("submit", submitAuth)}
                   variant="login"
                 />
                 {authError ? (
@@ -3678,7 +3717,7 @@ export default function App() {
                     {authError}
                   </Text>
                 ) : null}
-                <Pressable onPress={() => switchAuthMode("signup")}>
+                <Pressable disabled={googleAuthLoading} onPress={() => switchAuthMode("signup")}>
                   <Text
                     allowFontScaling={false}
                     style={[
@@ -3704,10 +3743,13 @@ export default function App() {
                 <Pressable
                   accessibilityLabel="Continue with Google"
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: loading }}
-                  disabled={loading}
+                  accessibilityState={{ busy: googleAuthLoading, disabled: loading || Boolean(authAction) }}
+                  disabled={loading || Boolean(authAction)}
                   onPress={startGoogleSignIn}
-                  style={({ pressed }) => [styles.googleSignInButton, pressed && !loading && styles.googleSignInPressed]}
+                  style={({ pressed }) => [
+                    styles.googleSignInButton,
+                    pressed && !loading && styles.googleSignInPressed,
+                  ]}
                 >
                   <Image source={googleIconImage} style={styles.googleSignInIcon} resizeMode="contain" />
                   <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.googleSignInText}>
@@ -3720,7 +3762,7 @@ export default function App() {
             {authMode === "googleProfile" && (
               <>
                 <Image accessibilityLabel="Alphastar logo" source={profileLogoImage} style={styles.signupLogoImage} resizeMode="contain" />
-                <Text allowFontScaling={false} style={[styles.createTitle, styles.googleProfileTitle]}>Complete your patient details</Text>
+                <Text accessibilityRole="header" allowFontScaling={false} style={[styles.createTitle, styles.googleProfileTitle]}>Complete your patient details</Text>
                 <Text allowFontScaling={false} style={styles.googleProfileEmailLabel}>Google account</Text>
                 <Text allowFontScaling={false} numberOfLines={2} style={styles.googleProfileEmail}>{googleProfileForm.email}</Text>
                 <Text allowFontScaling={false} style={styles.googleProfileHint}>
@@ -3754,13 +3796,19 @@ export default function App() {
                   variant="login"
                   value={googleProfileForm.phone}
                 />
+                <AuthNoticeAgreement
+                  accepted={authNoticesAccepted}
+                  disabled={loading || Boolean(authAction)}
+                  onChange={setAuthNoticesAccepted}
+                />
                 <PrimaryButton
-                  disabled={loading}
-                  label={loading ? "Saving your details..." : "Continue"}
-                  onPress={submitGoogleProfileCompletion}
+                  busy={authAction === "submit"}
+                  disabled={!authNoticesAccepted || loading || Boolean(authAction)}
+                  label={authAction === "submit" ? "Saving your details…" : "Continue"}
+                  onPress={() => void runAuthAction("submit", submitGoogleProfileCompletion)}
                   variant="login"
                 />
-                {authError ? <Text allowFontScaling={false} style={styles.authInlineError}>{authError}</Text> : null}
+                {authError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.authInlineError}>{authError}</Text> : null}
                 <Pressable accessibilityRole="button" disabled={loading} onPress={cancelGoogleProfileCompletion}>
                   <Text allowFontScaling={false} style={[styles.authSwitchLine, styles.authFormSwitchLine]}>
                     Do you want to cancel?{" "}
@@ -3839,41 +3887,43 @@ export default function App() {
                   variant="login"
                   value={signupForm.confirmPassword}
                 />
-                <View style={styles.passwordRuleList}>
-                  {signupPasswordChecks.map((rule) => (
-                    <View key={rule.id} style={styles.passwordRuleRow}>
-                      <View
-                        style={[
-                          styles.passwordRuleDot,
-                          rule.met && styles.passwordRuleDotMet,
-                        ]}
-                      >
-                        {rule.met && <AppIcon name="check" size={sf(15)} color="#ffffff" />}
-                      </View>
-                      <Text
-                        allowFontScaling={false}
-                        style={[
-                          styles.passwordRuleText,
-                          rule.met && styles.passwordRuleTextMet,
-                        ]}
-                      >
-                        {rule.label}
-                      </Text>
+                <View style={[styles.passwordRuleList, styles.signupPasswordRuleList]}>
+                  {[signupPasswordChecks.slice(0, 3), signupPasswordChecks.slice(3)].map((column) => (
+                    <View key={column[0].id} style={styles.signupPasswordRuleColumn}>
+                      {column.map((rule) => (
+                        <View key={rule.id} style={styles.passwordRuleRow} accessible accessibilityLabel={`${rule.label}, ${rule.met ? "met" : "not met"}`}>
+                          <View style={[styles.passwordRuleDot, rule.met && styles.passwordRuleDotMet]}>
+                            {rule.met && <AppIcon name="check" size={sf(15)} color="#ffffff" />}
+                          </View>
+                          <Text
+                            allowFontScaling={false}
+                            style={[styles.passwordRuleText, styles.signupPasswordRuleText, rule.met && styles.passwordRuleTextMet]}
+                          >
+                            {rule.label}
+                          </Text>
+                        </View>
+                      ))}
                     </View>
                   ))}
                 </View>
+                <AuthNoticeAgreement
+                  accepted={authNoticesAccepted}
+                  disabled={loading || Boolean(authAction)}
+                  onChange={setAuthNoticesAccepted}
+                />
                 <PrimaryButton
-                  disabled={loading}
-                  label={loading ? "Sending OTP..." : "Send OTP"}
-                  onPress={submitAuth}
+                  busy={authAction === "submit"}
+                  disabled={!authNoticesAccepted || loading || Boolean(authAction)}
+                  label={authAction === "submit" ? "Sending OTP…" : "Send OTP"}
+                  onPress={() => void runAuthAction("submit", submitAuth)}
                   variant="login"
                 />
-                <Pressable onPress={() => switchAuthMode("login")}>
+                <Pressable onPress={() => switchAuthMode("login", signupForm.email)}>
                   <Text
                     allowFontScaling={false}
                     style={[
                       styles.authSwitchLine,
-                      styles.authFormSwitchLine,
+                      styles.signupFooterText,
                     ]}
                   >
                     Already have an account?{" "}
@@ -3997,7 +4047,7 @@ export default function App() {
                     />
                     <View style={styles.passwordRuleList}>
                       {resetPasswordChecks.map((rule) => (
-                        <View key={rule.id} style={styles.passwordRuleRow}>
+                        <View key={rule.id} style={styles.passwordRuleRow} accessible accessibilityLabel={`${rule.label}, ${rule.met ? "met" : "not met"}`}>
                           <View style={[styles.passwordRuleDot, rule.met && styles.passwordRuleDotMet]}>
                             {rule.met && <AppIcon name="check" size={sf(15)} color="#ffffff" />}
                           </View>
@@ -4018,9 +4068,10 @@ export default function App() {
                   </Text>
                 ) : null}
                 <PrimaryButton
-                  disabled={loading}
-                  label={loading ? "Please wait..." : resetStep === "email" ? "Send OTP" : resetStep === "code" ? "Verify OTP" : "Save Password"}
-                  onPress={submitAuth}
+                  busy={authAction === "submit"}
+                  disabled={loading || Boolean(authAction)}
+                  label={resetActionLabels[resetStep][authAction === "submit" ? 1 : 0]}
+                  onPress={() => void runAuthAction("submit", submitAuth)}
                   variant="login"
                 />
                 {authError ? (
@@ -4033,18 +4084,20 @@ export default function App() {
                 ) : null}
                 {resetStep === "code" ? (
                   <Pressable
-                    disabled={loading || otpResendSeconds > 0}
-                    onPress={resendPatientPasswordResetOtp}
+                    disabled={loading || Boolean(authAction) || otpResendSeconds > 0}
+                    onPress={() => void runAuthAction("resend", resendPatientPasswordResetOtp)}
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: loading || otpResendSeconds > 0 }}
+                    accessibilityState={{ busy: authAction === "resend", disabled: loading || Boolean(authAction) || otpResendSeconds > 0 }}
                     style={[
                       styles.primaryButton,
                       styles.loginButton,
                       styles.resetResendButton,
                       styles.resetResendActive,
                       (loading || otpResendSeconds > 0) && styles.resetResendCooldown,
+                      authAction === "resend" && styles.pendingAction,
                     ]}
                   >
+                    {authAction === "resend" && <ActivityIndicator size="small" color="#0f766e" />}
                     <Text
                       allowFontScaling={false}
                       style={[
@@ -4054,8 +4107,8 @@ export default function App() {
                         (loading || otpResendSeconds > 0) && styles.resetResendCooldownText,
                       ]}
                     >
-                      {loading
-                        ? "Sending..."
+                      {authAction === "resend"
+                        ? "Sending OTP…"
                         : otpResendSeconds > 0
                           ? `Resend OTP (${formatTimer(otpResendSeconds)})`
                           : "Resend OTP"}
@@ -4166,9 +4219,10 @@ export default function App() {
                   {otpSession?.message || "OTP sent."}
                 </Text>
                 <PrimaryButton
-                  disabled={loading}
-                  label={loading ? "Please wait..." : "Verify OTP"}
-                  onPress={submitAuth}
+                  busy={authAction === "submit"}
+                  disabled={loading || Boolean(authAction)}
+                  label={authAction === "submit" ? "Verifying OTP…" : "Verify OTP"}
+                  onPress={() => void runAuthAction("submit", submitAuth)}
                   buttonStyle={styles.otpButton}
                   variant="login"
                 />
@@ -4181,16 +4235,18 @@ export default function App() {
                   </Text>
                 ) : null}
                 <Pressable
-                  disabled={loading || otpResendSeconds > 0}
-                  onPress={() => openSignupOtp(true)}
+                  disabled={loading || Boolean(authAction) || otpResendSeconds > 0}
+                  onPress={() => void runAuthAction("resend", () => openSignupOtp(true))}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: loading || otpResendSeconds > 0 }}
+                  accessibilityState={{ busy: authAction === "resend", disabled: loading || Boolean(authAction) || otpResendSeconds > 0 }}
                   style={({ pressed }) => [
                     styles.resendDisabled,
                     !loading && otpResendSeconds <= 0 && styles.resendReady,
                     pressed && !loading && otpResendSeconds <= 0 && styles.resendReadyPressed,
+                    authAction === "resend" && styles.pendingAction,
                   ]}
                 >
+                  {authAction === "resend" && <ActivityIndicator size="small" color="#0f766e" />}
                   <Text
                     allowFontScaling={false}
                     style={[
@@ -4198,7 +4254,7 @@ export default function App() {
                       !loading && otpResendSeconds <= 0 && styles.resendReadyText,
                     ]}
                   >
-                    {otpResendSeconds > 0
+                    {authAction === "resend" ? "Sending OTP…" : otpResendSeconds > 0
                       ? `Resend OTP (${formatTimer(otpResendSeconds)})`
                       : "Resend OTP"}
                   </Text>
@@ -4288,7 +4344,7 @@ export default function App() {
         </Modal>
         <Modal
           animationType="fade"
-          onRequestClose={continueAfterGoogleProfileSuccess}
+          onRequestClose={() => void runAuthAction("submit", continueAfterGoogleProfileSuccess)}
           transparent
           visible={Boolean(googleProfileCompletedSession)}
         >
@@ -4304,10 +4360,12 @@ export default function App() {
               ) : null}
               <Pressable
                 accessibilityRole="button"
-                disabled={loading}
-                onPress={continueAfterGoogleProfileSuccess}
-                style={[styles.resetSuccessButton, loading && { opacity: 0.65 }]}
+                accessibilityState={{ busy: authAction === "submit", disabled: loading || Boolean(authAction) }}
+                disabled={loading || Boolean(authAction)}
+                onPress={() => void runAuthAction("submit", continueAfterGoogleProfileSuccess)}
+                style={[styles.resetSuccessButton, loading && { opacity: 0.65 }, authAction === "submit" && styles.pendingAction]}
               >
+                {authAction === "submit" && <ActivityIndicator accessibilityLabel="Opening your account" size="small" color="#ffffff" />}
                 <Text allowFontScaling={false} style={styles.resetSuccessButtonText}>
                   {loading ? "Please wait..." : "Continue"}
                 </Text>
@@ -4326,6 +4384,7 @@ export default function App() {
   const medicalHistoryDetailOpen = Boolean(medicalHistoryReturnScreen) && recordsResumeStep === 6;
   const scheduleReturnsToNotifications = scheduleNotificationReturnRef.current?.patientId === session.uid;
   const scheduleReturnsToBooking = previousScreenRef.current === "appointments";
+  const patientDataLoading = !data && (loading || refreshing);
 
   return (
     <PatientPrivacyBoundary covered={patientCovered}>
@@ -4353,6 +4412,9 @@ export default function App() {
       ]}
     >
       <StatusBar style="dark" />
+      {patientDataLoading && <View style={[styles.topLoadingLine, { top: insets.top }]}>
+        <LoadingLine label="Loading clinic information" />
+      </View>}
       {(screen === "privacyPolicy" || screen === "termsAndConditions") && (
         <View style={[styles.notificationHeader, styles.patientSectionHeader, styles.privacyPolicyFixedHeader]}>
           <Pressable
@@ -4369,9 +4431,8 @@ export default function App() {
             allowFontScaling={false}
             adjustsFontSizeToFit
             minimumFontScale={0.85}
-            numberOfLines={1}
-            style={[styles.notificationTitle, styles.privacyPolicyHeaderTitle,
-              screen === "termsAndConditions" && { fontSize: Math.min(26, Math.max(18, (viewportWidth - 96) / 10.5)), minWidth: 0, flex: 1 }]}
+            numberOfLines={2}
+            style={[styles.notificationTitle, styles.privacyPolicyHeaderTitle]}
           >
             {screen === "termsAndConditions" ? "Terms and Conditions" : "Privacy Policy"}
           </Text>
@@ -4403,7 +4464,7 @@ export default function App() {
       {(screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "queue" || screen === "schedule") && (
         <View style={[styles.notificationHeader, screen === "appointments" || screen === "reschedule" || screen === "records" || screen === "schedule" ? styles.mintSectionHeader : styles.patientSectionHeader, screen === "schedule" && styles.appointmentScheduleHeader, screen === "appointments" && styles.bookAppointmentHeader, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeFormHeader, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeader, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeader]}>
           {screen !== "appointments" && !(screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen) && <Pressable
-            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "clinicalHistory" ? "Medical Records" : medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Form" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
+            accessibilityLabel={screen === "reschedule" ? scheduleReturnsToNotifications || scheduleReturnsToBooking ? "Back to Appointment Schedule" : "Back to Profile" : screen === "records" && medicalHistoryDetailOpen ? "Back to Medical History" : screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid ? "Back to Chat With Us" : screen === "records" && medicalHistoryReturnScreen ? `Back to ${medicalHistoryReturnScreen === "records" ? "Medical Form" : medicalHistoryReturnScreen === "clinicalHistory" ? "Medical Records" : medicalHistoryReturnScreen === "profile" ? "Profile" : "Notifications"}` : screen === "records" && recordsFormOpen ? "Back to Medical Form" : screen === "schedule" ? scheduleReturnsToNotifications ? "Back to Notifications" : scheduleHistoryOpen ? "Back to Appointment Schedule" : scheduleReturnsToBooking ? "Back to Book Appointment" : "Back to Profile" : "Back to Home"}
             accessibilityRole="button"
             accessibilityState={{ disabled: screen === "reschedule" && loading }}
             disabled={screen === "reschedule" && loading}
@@ -4417,12 +4478,13 @@ export default function App() {
                 return;
               }
               if (screen === "records" && assistantMedicalRecordReturnRef.current?.patientId === session.uid) {
-                returnFromAssistantMedicalRecord();
+                if (recordsLeaveRequestRef.current) recordsLeaveRequestRef.current(returnFromAssistantMedicalRecord);
+                else returnFromAssistantMedicalRecord();
                 return;
               }
               if (screen === "records" && recordsFormOpen) {
-                setRecordsFormOpen(false);
-                setRecordsSavedFormOpen(false);
+                if (recordsLeaveRequestRef.current) recordsLeaveRequestRef.current(closeMedicalForm);
+                else closeMedicalForm();
                 return;
               }
               if (screen === "schedule") {
@@ -4431,23 +4493,23 @@ export default function App() {
               }
               openScreen("dashboard");
             }}
-            style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
+            style={({ pressed }) => [styles.notificationBackButton, screen === "records" && medicalHistoryReturnScreen && styles.medicalHistoryHeaderBack, pressed && styles.notificationBackButtonPressed]}
           >
             <AppIcon name="chevron-left" size={24} color={screen === "records" ? "#0f766e" : "#111827"} />
           </Pressable>}
           {screen === "appointments" ? <View style={styles.bookAppointmentHeaderCopy}>
             <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2} style={[styles.notificationTitle, styles.bookAppointmentHeaderTitle]}>Book Appointment</Text>
           </View> : screen === "records" && medicalHistoryReturnScreen ? <View style={styles.medicalHistoryHeaderCopy}>
-            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your medical record" : "Medical Forms History"}</Text>
+            <Text accessibilityRole="header" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={1} style={[styles.notificationTitle, styles.medicalHistoryHeaderTitle]}>{medicalHistoryDetailOpen ? "Your Medical Form" : "Medical Form History"}</Text>
           </View> : <Text
             accessibilityRole="header"
             adjustsFontSizeToFit={screen === "schedule" || screen === "reschedule" || (screen === "records" && !medicalHistoryReturnScreen)}
             ellipsizeMode="tail"
             minimumFontScale={screen === "records" && recordsFormOpen ? 0.82 : 0.76}
-            numberOfLines={1}
+            numberOfLines={screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && recordsResumeStep === 1 ? 2 : 1}
             style={[styles.notificationTitle, (screen === "schedule" || screen === "reschedule") && styles.appointmentScheduleHeaderTitle, screen === "records" && recordsFormOpen && !medicalHistoryReturnScreen && styles.smpeHeaderTitle, screen === "records" && !recordsFormOpen && !medicalHistoryReturnScreen && styles.recordLandingHeaderTitle]}
           >
-            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical Forms History" : recordsFormOpen ? recordsResumeStep === 2 ? "Medical History" : recordsResumeStep === 4 ? "Review & Submit" : "Patient Information" : "Medical Form" : "Queue"}
+            {screen === "reschedule" ? "Reschedule appointment" : screen === "schedule" ? scheduleHistoryOpen ? "Appointment History" : "Appointment Schedule" : screen === "records" ? medicalHistoryReturnScreen ? "Medical Form History" : recordsFormOpen ? recordsResumeStep === 2 ? "Medical History" : recordsResumeStep === 4 ? "Review & Submit" : "PERSONAL INFORMATION" : "Medical Form" : "Queue"}
           </Text>}
         </View>
       )}
@@ -4498,15 +4560,17 @@ export default function App() {
           }}
         />
       )}
-      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={bottomNavHeight} onOpenForm={() => { medicalHistoryReturnRef.current = null; setRecordsFormOpen(false); setRecordsSavedFormOpen(false); setOpenLatestRecordForEdit(false); openScreen("records"); }} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
+      {screen === "clinicalHistory" ? <ClinicalHistory key={session.uid} session={session} bottomInset={clinicalRecordDetailOpen ? insets.bottom : bottomNavHeight} onDetailPatientChange={setClinicalRecordDetailUid} onOpenForm={() => { medicalHistoryReturnRef.current = null; setRecordsFormOpen(false); setRecordsSavedFormOpen(false); setOpenLatestRecordForEdit(false); openScreen("records"); }} onBack={() => openScreen(previousScreenRef.current === "notifications" ? "notifications" : "dashboard")} /> : screen === "records" ? (
         <Animated.View style={[styles.recordsHost, { opacity: tabContentOpacity, paddingBottom: keyboardVisible || recordsFormOpen ? 0 : bottomNavHeight }]}>
-          {loading && !data && (
-            <View style={styles.loadingBar}>
-              <ActivityIndicator color="#0f766e" />
-              <Text style={styles.muted}>{syncMessage || "Connecting to live data..."}</Text>
+          {!data && (
+            <View accessibilityLiveRegion="polite" style={[styles.loadingBar, styles.moduleLoading]}>
+              <Text style={styles.muted}>{patientDataLoading ? "Checking for submitted forms…" : "Could not load submitted forms."}</Text>
+              {!patientDataLoading && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { void refreshData(session, true); }}>
+                <Text style={styles.medicalHistoryEmptyLink}>Retry</Text>
+              </Pressable>}
             </View>
           )}
-          <Records
+          {(data || !medicalHistoryReturnScreen) && <Records
             key={session.uid + ":" + recordsExaminationType}
             patientUid={session.uid}
             formType={recordsExaminationType}
@@ -4520,6 +4584,7 @@ export default function App() {
             busy={loading}
             profile={data?.profile || null}
             records={data?.records || []}
+            recordsReady={Boolean(data)}
             formOpen={recordsFormOpen}
             initialStep={recordsResumeStep}
             onStepChange={(step) => {
@@ -4529,6 +4594,7 @@ export default function App() {
               persistPatientNavigation();
             }}
             historyBackRequestRef={medicalHistoryDetailBackRef}
+            leaveRequestRef={recordsLeaveRequestRef}
             onHistoryRecordChange={(recordId) => {
               medicalHistoryRecordIdRef.current = recordId;
               patientNavigationRef.current = patientNavigation({ ...patientNavigationRef.current,
@@ -4537,17 +4603,18 @@ export default function App() {
             }}
             openLatestRecordForEdit={openLatestRecordForEdit}
             onFormOpenChange={(open) => {
-              setRecordsFormOpen(open);
-              if (!open) setRecordsSavedFormOpen(false);
+              if (open) setRecordsFormOpen(true);
+              else closeMedicalForm();
             }}
             onSavedRecordOpenChange={setRecordsSavedFormOpen}
             onOpenNotifications={() => openScreen("notifications")}
             onOpenPrivacyPolicy={() => openScreen("privacyPolicy")}
             onOpenMedicalRecords={openMedicalRecordsFromHistory}
+            onOpenFormHistory={openMedicalHistory}
             statusOnly={Boolean(medicalHistoryReturnScreen)}
             statusRecordId={medicalHistoryRecordIdRef.current}
             onSubmit={submitMedicalRecord}
-          />
+          />}
         </Animated.View>
       ) : (
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined} enabled={profileScreen || screen === "payments"}>
@@ -4602,13 +4669,12 @@ export default function App() {
         showsVerticalScrollIndicator={false}
         style={{ opacity: profileScreen ? 1 : tabContentOpacity, flex: 1 }}
       >
-        {loading && !data && (
-          <View style={styles.loadingBar}>
-            <ActivityIndicator color="#0f766e" />
+        {patientDataLoading && (profileScreen || screen === "dashboard" || screen === "schedule" || screen === "payments") && (
+          <View accessibilityLiveRegion="polite" style={[styles.loadingBar, styles.moduleLoading]}>
             <Text style={styles.muted}>{syncMessage || "Connecting to live data..."}</Text>
           </View>
         )}
-        {screen === "dashboard" && (
+        {screen === "dashboard" && !patientDataLoading && (
           <Dashboard
             activeQueue={activeQueue}
             pauseHomeMotion={tawkBubbleOpen || humanSupportBubbleOpen || keyboardVisible}
@@ -4617,6 +4683,7 @@ export default function App() {
             onOpen={openScreen}
             onOpenAssistant={openTawkAssistant}
             patientName={patientName}
+            patientId={data?.profile?.patientNumber || ""}
             profilePhotoUrl={currentProfilePhotoUrl}
             totals={{
               appointments: data?.appointments.length || 0,
@@ -4655,7 +4722,7 @@ export default function App() {
             onSubmit={(date, time) => submitReschedule(rescheduleTarget, date, time)}
           />
         )}
-        {screen === "schedule" && (
+        {screen === "schedule" && !patientDataLoading && (
           <ScheduleHistory
             session={session}
             appointments={data?.appointments || []}
@@ -4666,11 +4733,14 @@ export default function App() {
           />
         )}
         {screen === "queue" && <LiveQueue session={session} />}
-        {screen === "payments" && <Payments payments={data?.payments || []} />}
+        {screen === "payments" && !patientDataLoading && <Payments payments={data?.payments || []} />}
         {screen === "notifications" && (
           <Notifications
-            isBusy={loading || refreshing}
+            isBusy={loading || refreshing || Boolean(notificationsAction)}
+            isLoading={patientDataLoading}
+            isMarkingRead={notificationsAction === "read"}
             notifications={(data?.notifications || []).filter(isCurrentPatientNotification)}
+            readingNotificationIds={readingNotificationIds}
             onBack={closeNotificationScreen}
             onOpenNotification={openNotification}
             onReadAll={readAllNotifications}
@@ -4686,7 +4756,7 @@ export default function App() {
             onLogout={requestPatientLogout}
             onOpen={openScreen}
             onOpenMedicalHistory={openMedicalHistory}
-            onOpenAgentSupport={() => openHumanSupport()}
+            onOpenAgentSupport={() => openHumanSupport("profile")}
             patientName={patientName}
             profile={profileForm}
             profilePhotoUrl={currentProfilePhotoUrl}
@@ -4710,7 +4780,7 @@ export default function App() {
             onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
             hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
             onOpenHumanSupport={openHumanSupport}
-            mainMenuRequest={staffChatMenuFor === session.uid}
+            mainMenuRequest={staffChatMenuFor === session.uid ? staffChatReturnTo === "staff" ? "staff" : true : false}
             onMainMenuShown={() => setStaffChatMenuFor("")}
             onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
             onRefreshAppointments={() => refreshData(session)}
@@ -4724,7 +4794,7 @@ export default function App() {
           <HumanSupport
             key={session.uid}
             chatHeight={fullChatAvailableHeight}
-            onBack={dismissHumanSupport}
+            onBack={() => returnToAssistantMenu("staff")}
             onEnded={returnToAssistantMenu}
             requestBackRef={humanSupportBackRequestRef}
             patientId={data?.profile?.patientNumber || session.uid}
@@ -4759,7 +4829,7 @@ export default function App() {
             <Pressable
               accessibilityLabel="Close chat"
               accessibilityRole="button"
-              onPress={humanSupportBubbleOpen ? dismissHumanSupport : closeTawkAssistant}
+              onPress={humanSupportBubbleOpen ? closeHumanSupport : closeTawkAssistant}
               style={StyleSheet.absoluteFill}
             />
             {humanSupportBubbleOpen ? (
@@ -4767,7 +4837,7 @@ export default function App() {
                 <HumanSupport
                   key={session.uid}
                   chatHeight={humanSupportPanelLayout.height}
-                  onBack={dismissHumanSupport}
+                  onBack={() => returnToAssistantMenu("staff")}
                   onEnded={returnToAssistantMenu}
                   requestBackRef={humanSupportBackRequestRef}
                   patientId={data?.profile?.patientNumber || session.uid}
@@ -4804,7 +4874,7 @@ export default function App() {
                   onOpenMedicalRecordEditor={openAssistantMedicalRecordEditor}
                   hasSubmittedSmpe={Boolean((data?.records || []).some(isPatientSubmittedSmpeRecord))}
                   onOpenHumanSupport={openHumanSupport}
-                  mainMenuRequest={staffChatMenuFor === session.uid}
+                  mainMenuRequest={staffChatMenuFor === session.uid ? staffChatReturnTo === "staff" ? "staff" : true : false}
                   onMainMenuShown={() => setStaffChatMenuFor("")}
                   onOpenPrivacyPolicy={openAssistantPrivacyPolicy}
                   onRefreshAppointments={() => refreshData(session)}
@@ -4857,7 +4927,7 @@ export default function App() {
         </View>
       )}
 
-      {!keyboardVisible && !(screen === "records" && recordsFormOpen) && !(profileScreen && profileDetailsOpen) && screen !== "reschedule" && screen !== "privacyPolicy" && screen !== "termsAndConditions" && screen !== "chat" && screen !== "humanSupport" && (
+      {!keyboardVisible && !clinicalRecordDetailOpen && !(screen === "records" && recordsFormOpen) && !(profileScreen && profileDetailsOpen) && screen !== "reschedule" && screen !== "privacyPolicy" && screen !== "termsAndConditions" && screen !== "chat" && screen !== "humanSupport" && (
       <View style={[styles.nav, { height: bottomNavHeight, paddingBottom: bottomNavInset }]}>
         {patientNavItems.map((item) => {
           const selected = mainScreen === item;
@@ -4908,7 +4978,7 @@ export default function App() {
       <Animated.View style={[styles.flex, { opacity: tabContentOpacity }]}>
         <SecuritySettings key={session.uid} session={session} onBack={() => { Keyboard.dismiss(); openScreen("profile"); }}
           authenticatorNoticeUnread={authenticatorNoticeUnread} onOpenAuthenticator={acknowledgeAuthenticatorNotice}
-          onChangePassword={changeSignedInPassword} onAuthenticatorChange={changeAuthenticatorSettings} />
+          onChangePassword={changeSignedInPassword} onAuthenticatorChange={changeAuthenticatorSettings} onSignInAgain={requestPatientLogout} />
       </Animated.View>
     </View>}
     </View>
@@ -4925,6 +4995,7 @@ function PatientLogoutConfirmation({ visible, onCancel, onConfirm }: {
     <View style={styles.resetSuccessBackdrop}>
       <View style={styles.resetSuccessCard}>
         <Text accessibilityRole="header" allowFontScaling={false} style={styles.resetSuccessTitle}>Log out?</Text>
+        <Text style={styles.resetSuccessText}>Are you sure you want to log out of your Alphastar account?</Text>
         <View style={styles.logoutConfirmActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="No, stay logged in" onPress={onCancel}
             style={({ pressed }) => [styles.logoutConfirmNoButton, pressed && styles.logoutConfirmButtonPressed]}>
@@ -4948,6 +5019,7 @@ function Dashboard({
   onOpen,
   onOpenAssistant,
   patientName,
+  patientId,
   profilePhotoUrl,
   totals,
 }: {
@@ -4958,6 +5030,7 @@ function Dashboard({
   onOpen: (screen: Screen) => void;
   onOpenAssistant: () => void;
   patientName: string;
+  patientId?: string;
   profilePhotoUrl?: string;
   totals: { appointments: number; notifications: number; records: number };
 }) {
@@ -5063,6 +5136,7 @@ function Dashboard({
           >
             {greetingName}
           </Text>
+          <Text selectable style={styles.greetingPatientId}>Patient ID: {patientId || "Not assigned"}</Text>
         </View>
       </View>
 
@@ -5412,7 +5486,7 @@ function Appointments({
           <View style={{ flex: 2 }}>
             {step < 4
               ? <PrimaryButton label="Next" buttonStyle={styles.bookingNextButton} disabled={busy || !canContinue} onPress={() => requestStep(step + 1)} />
-              : <PrimaryButton label={busy ? "Please wait..." : "Submit appointment"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !hasSelectedService || !slotValid || !form.time || !dateValid} onPress={onSubmit} />}
+              : <PrimaryButton busy={busy} label={busy ? "Submitting appointment…" : "Submit appointment"} buttonStyle={styles.bookingSubmitButton} disabled={busy || !hasSelectedService || !slotValid || !form.time || !dateValid} onPress={onSubmit} />}
           </View>
         </View>
       </View>
@@ -5520,7 +5594,8 @@ const medicalHistoryQuestions = [
 ] as const;
 
 function isPatientSubmittedSmpeRecord(record: MedicalRecord) {
-  return record.patientSubmitted === true && record.recordType === "patient_medical_record";
+  return record.patientSubmitted === true && record.recordType === "patient_medical_record" &&
+    record.deleted !== true && !record.deletedAt;
 }
 
 const personalBackgroundFields = [
@@ -5591,7 +5666,7 @@ function getSmpeRemarks(
   return [...historyRemarks, legacyRemarks, String(physicalAssessment.remarks || "").trim()].filter(Boolean).join("; ");
 }
 
-async function launchSmpePrintPreview(data: {
+async function exportSmpePdf(data: {
   patientPhoto?: string;
   examinationType?: ExaminationType;
   personalBackground: Partial<NonNullable<MedicalRecord["personalBackground"]>>;
@@ -5599,39 +5674,10 @@ async function launchSmpePrintPreview(data: {
   medicalHistoryDetails: Record<string, string | undefined>;
   physicalAssessment: Partial<NonNullable<MedicalRecord["physicalAssessment"]>>;
 }) {
-  let printWindow: Window | null = null;
-  if (Platform.OS === "web") {
-    printWindow = window.open("", "_blank");
-    if (!printWindow) throw new Error("Allow pop-ups for this app, then try again.");
-  }
-  try {
-    const templateBase64 = await loadSmpeTemplateBase64(data.examinationType);
-    const { fillExaminationPdf } = require("../schemas/examination-pdf");
-    const base64 = await fillExaminationPdf(templateBase64, examinationPrintData(data), medicalHistoryQuestions);
-    if (printWindow) {
-      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], {type:"application/pdf"}));
-      printWindow.location.replace(url);
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } else {
-      if (!FileSystem.cacheDirectory) throw new Error("PDF storage is unavailable. Please restart the app and try again.");
-      const uri = FileSystem.cacheDirectory + "alphastar-" + (data.examinationType || "smape") + "-" + Date.now() + ".pdf";
-      await FileSystem.writeAsStringAsync(uri, base64, {encoding:FileSystem.EncodingType.Base64});
-      const file = await FileSystem.getInfoAsync(uri);
-      if (!file.exists || file.isDirectory || !file.size) throw new Error("The PDF could not be prepared. Please try again.");
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: "Save or open your medical form" });
-      } else {
-        await Print.printAsync({ uri });
-      }
-      // Android printAsync resolves when its window opens, not when reading
-      // finishes. Keep the private cache file for the PDF/print application.
-      // The operating system may reclaim cache files later; never delete here.
-    }
-  } catch (error) {
-    printWindow?.close();
-    throw error;
-  }
+  const templateBase64 = await loadSmpeTemplateBase64(data.examinationType);
+  const { fillExaminationPdf } = require("../schemas/examination-pdf");
+  const base64 = await fillExaminationPdf(templateBase64, examinationPrintData(data), medicalHistoryQuestions);
+  return downloadMedicalPdf(base64, data.examinationType || "smape");
 }
 
 function SmpeFormPreview(props: ExaminationPrintData & { showForm?: boolean }) {
@@ -5810,6 +5856,7 @@ function Records({
   initialStep = 0,
   onStepChange,
   historyBackRequestRef,
+  leaveRequestRef,
   onHistoryRecordChange,
   openLatestRecordForEdit,
   onFormOpenChange,
@@ -5817,9 +5864,11 @@ function Records({
   onOpenNotifications,
   onOpenPrivacyPolicy,
   onOpenMedicalRecords,
+  onOpenFormHistory,
   onSubmit,
   profile,
   records,
+  recordsReady = true,
   statusOnly,
   statusRecordId,
 }: {
@@ -5831,6 +5880,7 @@ function Records({
   initialStep?: number;
   onStepChange?: (step: number) => void;
   historyBackRequestRef?: { current: (() => void) | null };
+  leaveRequestRef?: { current: ((leave: () => void) => void) | null };
   onHistoryRecordChange?: (recordId: string | null) => void;
   openLatestRecordForEdit: boolean;
   onFormOpenChange: (open: boolean) => void;
@@ -5838,13 +5888,16 @@ function Records({
   onOpenNotifications: () => void;
   onOpenPrivacyPolicy: () => void;
   onOpenMedicalRecords: () => void;
+  onOpenFormHistory?: () => void;
   onSubmit: (input: PatientMedicalRecordInput) => Promise<MedicalRecord | void>;
   profile: PatientProfile | null;
   records: MedicalRecord[];
+  recordsReady?: boolean;
   statusOnly: boolean;
   statusRecordId: string | null;
 }) {
   const draftName = examinationDraftName(formType);
+  const { fontScale: formFontScale } = useWindowDimensions();
   const personalBackgroundFields = examinationPersonalFields(formType);
   const guardianPersonalFieldKeys = examinationContactFields;
   const keyboardPersonalFieldKeys = personalBackgroundFields.map(([key]) => key).filter(key => key !== "dateOfBirth" && !personalChoiceOptions[key]);
@@ -5872,6 +5925,7 @@ function Records({
   const formWasOpenRef = useRef(formOpen);
   const [smpeDraft, setSmpeDraft, clearSmpeDraft, smpeDraftReady] = usePatientDraft(patientUid, draftName, () => ({
     patientPhoto: "",
+    schoolIdPhoto: "",
     recordId: null as string | null,
     personal: initialPersonal,
     history: emptyHistory,
@@ -5882,23 +5936,32 @@ function Records({
     setSmpeDraft(current => ({ ...current, [field]: typeof value === "function" ? (value as (previous: (typeof smpeDraft)[K]) => (typeof smpeDraft)[K])(current[field]) : value }));
   }
   const activeRecordId = smpeDraft.recordId;
-  const setActiveRecordId = (value: React.SetStateAction<string | null>) => setSmpeField("recordId", value);
   useEffect(() => {
     if (!statusOnly && formOpen && smpeDraftReady) onSavedRecordOpenChange(Boolean(activeRecordId));
   }, [activeRecordId, formOpen, smpeDraftReady, statusOnly, onSavedRecordOpenChange]);
   const [medicalRecordSuccessVisible, setMedicalRecordSuccessVisible] = useState(false);
   const [lastSubmitWasEdit, setLastSubmitWasEdit] = useState(false);
+  const [acceptedSubmission, setAcceptedSubmission] = useState<MedicalRecord | null>(null);
+  const submitPendingRef = useRef(false);
+  const acceptedSubmissionDeleted = Boolean(acceptedSubmission && records.some(record => record.id === acceptedSubmission.id &&
+    (record.deleted === true || Boolean(record.deletedAt))));
+  const submittedForm = (!acceptedSubmissionDeleted ? acceptedSubmission : null) || records.find(record => isPatientSubmittedSmpeRecord(record)
+    && (!record.userId || record.userId === patientUid));
+  const submissionLockedRef = useRef(Boolean(submittedForm));
+  submissionLockedRef.current = Boolean(submittedForm);
   const [selectedKind, setSelectedKind] = useState<ExaminationType | null>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState<"portrait" | "school-id" | null>(null);
   const photoBusyRef = useRef(false);
   const [medicalHistorySearch, setMedicalHistorySearch] = useState("");
   const [selectedStatusRecordId, setSelectedStatusRecordId] = useState<string | null>(null);
-  const [selectedPreviousForm, setSelectedPreviousForm] = useState<Pick<PreviousExaminationForm, "key" | "ref"> | null>(null);
   const [printingRecordId, setPrintingRecordId] = useState<string | null>(null);
   const printPendingRef = useRef(false);
   const savedRecordsRef = useRef(records);
   savedRecordsRef.current = records;
   const printContextRef = useRef({ uid: patientUid, active: true });
+  const leavePending = useRef(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
     const context = { uid: patientUid, active: true };
     printContextRef.current = context;
@@ -5907,10 +5970,11 @@ function Records({
   const [personalFieldErrors, setPersonalFieldErrors] = useState<Record<string, string>>({});
   const personalInputRefs = useRef<Record<string, TextInput | null>>({});
   const personalBackground = smpeDraft.personal;
+  const schoolProof = useMemo(() => schoolIdImage(smpeDraft.schoolIdPhoto), [smpeDraft.schoolIdPhoto]);
   async function attachPatientPhoto() {
     if (photoBusyRef.current) return;
     const context = printContextRef.current;
-    photoBusyRef.current = true; setPhotoBusy(true);
+    photoBusyRef.current = true; setPhotoBusy("portrait");
     try {
       const result = await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],allowsEditing:true,aspect:[1,1],quality:1});
       if (result.canceled || !context.active) return;
@@ -5925,7 +5989,31 @@ function Records({
         setSmpeField("patientPhoto", "data:image/jpeg;base64," + saved.base64);
       } finally { await FileSystem.deleteAsync(saved.uri,{idempotent:true}).catch(()=>{}); }
     } catch (error) { if (context.active) Alert.alert("Photo could not be attached", friendlyErrorMessage(error)); }
-    finally { photoBusyRef.current = false; if (context.active) setPhotoBusy(false); }
+    finally { photoBusyRef.current = false; if (context.active) setPhotoBusy(null); }
+  }
+  async function attachSchoolId() {
+    if (photoBusyRef.current || formType !== "smape" || submissionLockedRef.current) return;
+    const context = printContextRef.current;
+    photoBusyRef.current = true; setPhotoBusy("school-id");
+    try {
+      // Keep the entire ID legible: unlike the portrait, never crop it square.
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: false, quality: 1 });
+      if (result.canceled || !context.active) return;
+      const image = result.assets[0];
+      if (!image?.uri || image.width < 100 || image.height < 60 || image.width * image.height > 40_000_000) throw new Error("Choose a clear school ID image of at least 100 × 60 pixels, up to 40 megapixels.");
+      const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+      const editor = ImageManipulator.manipulate(image.uri);
+      editor.resize({ width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) });
+      const rendered = await editor.renderAsync();
+      const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: .65, base64: true });
+      try {
+        if (!context.active || printContextRef.current !== context || submissionLockedRef.current) return;
+        if (!saved.base64 || saved.base64.length > 579000) throw new Error("Choose a smaller, clear school ID image.");
+        setSmpeField("schoolIdPhoto", "data:image/jpeg;base64," + saved.base64);
+        setPersonalFieldErrors(current => { const next = { ...current }; delete next.schoolIdPhoto; return next; });
+      } finally { await FileSystem.deleteAsync(saved.uri, { idempotent: true }).catch(() => {}); }
+    } catch (error) { if (context.active) Alert.alert("School ID could not be attached", friendlyErrorMessage(error)); }
+    finally { photoBusyRef.current = false; if (context.active) setPhotoBusy(null); }
   }
   const setPersonalBackground = (value: React.SetStateAction<typeof initialPersonal>) => setSmpeField("personal", value);
   const medicalHistory = smpeDraft.history;
@@ -5933,16 +6021,42 @@ function Records({
   const [medicalHistoryErrors, setMedicalHistoryErrors] = useState<Record<string, string>>({});
   const medicalHistoryDetails = smpeDraft.details;
   const setMedicalHistoryDetails = (value: React.SetStateAction<Record<string, string>>) => setSmpeField("details", value);
+  const draftLeave = useRef<(leave: () => void) => void>(() => {});
+  draftLeave.current = leave => {
+    if (submitPendingRef.current || photoBusyRef.current || leavePending.current) return;
+    if (!smpeDraftReady) { leave(); return; }
+    Keyboard.dismiss(); leavePending.current = true;
+    const context = printContextRef.current;
+    Alert.alert("Save draft before leaving?", undefined, [
+      { text: "Keep editing", style: "cancel", onPress: () => { leavePending.current = false; } },
+      { text: "Save draft and leave", onPress: () => {
+        setSavingDraft(true);
+        void patientDrafts.persist(patientUid, draftName, smpeDraft).then(() => {
+          if (context.active && printContextRef.current === context) { if (leaveRequestRef) leaveRequestRef.current = null; leave(); }
+        }).catch(error => {
+          if (context.active && printContextRef.current === context) Alert.alert("Draft could not be saved", "Your answers are still open. " + friendlyErrorMessage(error));
+        }).finally(() => { leavePending.current = false; if (context.active) setSavingDraft(false); });
+      } },
+    ]);
+  };
+  useEffect(() => {
+    if (statusOnly || !formOpen || step < 1 || step > 4) return;
+    const request = (leave: () => void) => draftLeave.current(leave);
+    if (leaveRequestRef) leaveRequestRef.current = request;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      request(() => { onFormOpenChange(false); onSavedRecordOpenChange(false); setStep(0); }); return true;
+    });
+    return () => { listener.remove(); if (leaveRequestRef?.current === request) leaveRequestRef.current = null; };
+  }, [formOpen, statusOnly, step, leaveRequestRef]);
   const latestRecord = useMemo(() => records.filter(record => isPatientSubmittedSmpeRecord(record) && examinationType(record) === formType).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || ""))[0], [records, formType]);
-  const initialRecordOpened = useRef(false);
   useEffect(() => {
-    if (statusOnly || !formOpen || step !== 1 || !smpeDraftReady || initialRecordOpened.current) return;
-    initialRecordOpened.current = true;
-    if (!patientDrafts.peek(patientUid, draftName) && latestRecord) openSavedRecord(latestRecord, true);
-  }, [statusOnly, formOpen, smpeDraftReady, latestRecord?.id, step]);
-  useEffect(() => {
-    if (smpeDraftReady && openLatestRecordForEdit && latestRecord) openSavedRecord(latestRecord, true);
-  }, [smpeDraftReady, openLatestRecordForEdit, latestRecord?.id, formType]);
+    // Cover restored editor navigation, chatbot links and submissions arriving
+    // from another device. Never overwrite or clear an unfinished draft here.
+    if (statusOnly || !submittedForm) return;
+    onFormOpenChange(false);
+    onSavedRecordOpenChange(false);
+    setStep(0);
+  }, [statusOnly, submittedForm?.id, formOpen, openLatestRecordForEdit]);
   const medicalHistorySearchQuery = examinationReference(medicalHistorySearch.trim()).toLowerCase();
   const submittedMedicalRecords = useMemo(
     () => records.filter(isPatientSubmittedSmpeRecord).sort((left, right) => Date.parse(right.submittedAt || right.recordedAt || "") - Date.parse(left.submittedAt || left.recordedAt || "")),
@@ -5967,13 +6081,9 @@ function Records({
       })
     : [];
   const effectiveStatusRecordId = selectedStatusRecordId || statusRecordId;
-  const currentStatusRecord = effectiveStatusRecordId
+  const statusRecord = effectiveStatusRecordId
     ? records.find((record) => isPatientSubmittedSmpeRecord(record) && (record.id === effectiveStatusRecordId || examinationReference(record.medicalRecordId) === examinationReference(effectiveStatusRecordId))) || null
     : latestRecord;
-  const previousForms = useMemo(() => previousExaminationForms(records, patientUid, examinationType(currentStatusRecord)), [records, patientUid, currentStatusRecord?.examinationType]);
-  const statusRecord = selectedPreviousForm
-    ? previousForms.find(form => form.key === selectedPreviousForm.key && form.ref === selectedPreviousForm.ref)?.record || null
-    : currentStatusRecord;
   const statusSummaryRecords = submittedMedicalRecords;
   const activeRecord = records.find((record) => record.id === activeRecordId) || latestRecord;
   const viewSubmittedRecord = (record: MedicalRecord) => {
@@ -5982,7 +6092,6 @@ function Records({
     // and from the patient's unfinished SMAPE draft.
     Keyboard.dismiss();
     setMedicalHistorySearch("");
-    setSelectedPreviousForm(null);
     setSelectedStatusRecordId(record.id);
     onHistoryRecordChange?.(record.id);
     setStep(6);
@@ -5999,13 +6108,14 @@ function Records({
     setPrintingRecordId(saved.id);
     try {
       // Snapshot this exact saved record; live updates and unfinished drafts
-      // must not replace its measurements while the print service opens.
+      // must not replace its measurements or photo while the PDF is saved.
       const input = JSON.parse(JSON.stringify({ patientPhoto: saved.patientPhoto || "", examinationType: examinationType(saved), personalBackground: saved.personalBackground || {},
         medicalHistory: saved.medicalHistory || {}, medicalHistoryDetails: saved.medicalHistoryDetails || {},
         physicalAssessment: saved.physicalAssessment || {} }));
-      await launchSmpePrintPreview(input);
+      const message = await exportSmpePdf(input);
+      if (message && context.active && printContextRef.current === context) Alert.alert("PDF downloaded", message);
     } catch (error) {
-      if (context.active && printContextRef.current === context) Alert.alert("Unable to open print preview", friendlyErrorMessage(error));
+      if (context.active && printContextRef.current === context) Alert.alert("Unable to export PDF", friendlyErrorMessage(error));
     } finally {
       printPendingRef.current = false;
       if (context.active && printContextRef.current === context) setPrintingRecordId(null);
@@ -6017,7 +6127,6 @@ function Records({
     const backToHistory = () => {
       Keyboard.dismiss();
       setMedicalHistorySearch("");
-      setSelectedPreviousForm(null);
       setSelectedStatusRecordId(null);
       onHistoryRecordChange?.(null);
       setStep(0);
@@ -6028,25 +6137,6 @@ function Records({
       if (historyBackRequestRef.current === backToHistory) historyBackRequestRef.current = null;
     };
   }, [historyBackRequestRef, statusOnly, step, onHistoryRecordChange]);
-
-  function openSavedRecord(record: MedicalRecord, startAtForm = true) {
-    onSavedRecordOpenChange(true);
-    // Returning from PIN lock must not replace edits with the saved record.
-    if (startAtForm && activeRecordId === record.id && patientDrafts.peek(patientUid, draftName)) {
-      onFormOpenChange(true);
-      setStep(1);
-      return;
-    }
-    setPersonalFieldErrors({});
-    setMedicalHistoryErrors({});
-    // Viewing a submitted record is not an unfinished edit. Start the draft
-    // only when the patient changes a field, retaining the record ID in state.
-    clearSmpeDraft({ patientPhoto: record.patientPhoto || "", recordId: record.id, personal: { ...initialPersonal, ...(record.personalBackground || {}) },
-      history: { ...emptyHistory, ...(record.medicalHistory || {}) }, details: record.medicalHistoryDetails || {},
-      physical: { bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "", ...(record.physicalAssessment || {}) } });
-    onFormOpenChange(true);
-    setStep(startAtForm ? 1 : 6);
-  }
 
   useEffect(() => {
     if (!smpeDraftReady) return;
@@ -6067,7 +6157,7 @@ function Records({
   }, [formOpen, step]);
 
   const canContinue = step === 1
-    ? personalBackgroundFields.every(([key]) => key === "requestedBy" || String(personalBackground[key] || "").trim())
+    ? personalBackgroundFields.every(([key]) => key === "requestedBy" || String(personalBackground[key] || "").trim()) && (formType !== "smape" || Boolean(schoolProof))
     : step === 2
       ? medicalHistoryQuestions.every(([key]) => medicalHistory[key] === "yes" || medicalHistory[key] === "no")
       : true;
@@ -6097,6 +6187,7 @@ function Records({
     if (formType === "smape" && emailAddress && !/^[^\s@]+@gmail\.com$/i.test(emailAddress)) errors.emailAddress = "Use a valid @gmail.com address.";
     if (contactNumber && !mobileNumber.test(contactNumber)) errors.contactNumber = "Enter a valid mobile number.";
     if (formType === "smape" && guardianContactNumber && !mobileNumber.test(guardianContactNumber)) errors[contactKey] = "Enter a valid mobile number.";
+    if (formType === "smape" && !schoolProof) errors.schoolIdPhoto = "Attach your school ID to verify that you are a student.";
     setPersonalFieldErrors(errors);
     const firstInvalidField = personalBackgroundFields.map(([key]) => key).find((key) => errors[key]);
     if (firstInvalidField) personalInputRefs.current[firstInvalidField]?.focus();
@@ -6123,15 +6214,22 @@ function Records({
     setStep(0);
     setPersonalFieldErrors({});
     setMedicalHistoryErrors({});
-    clearSmpeDraft({ patientPhoto: "", recordId: null, personal: initialPersonal, history: emptyHistory, details: {},
+    clearSmpeDraft({ patientPhoto: "", schoolIdPhoto: "", recordId: null, personal: initialPersonal, history: emptyHistory, details: {},
       physical: { bloodPressure: "", height: "", pulseRate: "", remarks: "", respiratoryRate: "", temperature: "", weight: "" } });
   };
 
   const submit = async () => {
+    if (submissionLockedRef.current || submitPendingRef.current || busy || !recordsReady) return;
+    if (photoBusyRef.current) return;
+    if (formType === "smape" && !schoolProof) { validatePersonalBackground(); setStep(1); return; }
+    submitPendingRef.current = true;
+    setSubmitting(true);
+    const context = printContextRef.current;
     try {
       const wasEditing = Boolean(activeRecordId);
       const record = await onSubmit({
         patientPhoto: smpeDraft.patientPhoto || "",
+        ...(formType === "smape" ? { schoolIdPhoto: schoolProof } : {}),
         examinationType: formType,
         medicalHistory: medicalHistory as Record<string, "yes" | "no">,
         medicalHistoryDetails,
@@ -6140,11 +6238,17 @@ function Records({
         recordId: activeRecordId || undefined,
       });
       if (!record?.id) throw new Error("Medical record was not saved.");
+      if (!context.active || printContextRef.current !== context) return;
+      submissionLockedRef.current = true;
+      setAcceptedSubmission(record);
       setLastSubmitWasEdit(wasEditing);
       resetForm();
       setMedicalRecordSuccessVisible(true);
     } catch (error) {
-      Alert.alert("Unable to submit", friendlyErrorMessage(error));
+      if (context.active && printContextRef.current === context) Alert.alert("Unable to submit", friendlyErrorMessage(error));
+    } finally {
+      submitPendingRef.current = false;
+      if (context.active && printContextRef.current === context) setSubmitting(false);
     }
   };
 
@@ -6155,6 +6259,7 @@ function Records({
     const correction = status.toLowerCase() === "needs correction";
     const label = examinationApplicationStatus(record);
     return <View key={record.id} style={[styles.recordStatusCard, styles.recordSubmittedCard]}>
+      <Image accessibilityLabel="Alphastar Clinic logo" source={profileLogoImage} resizeMode="contain" style={styles.recordSubmittedDetailLogo} />
       <View style={styles.recordSubmittedHeader}>
         <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>{examinationForms[examinationType(record)].title}</Text>
         <View style={[styles.recordSubmittedBadge,
@@ -6187,12 +6292,12 @@ function Records({
           <Text style={styles.medicalHistoryRecordsButtonText}>View record</Text>
         </Pressable>
         {approved && <Pressable accessibilityRole="button"
-          accessibilityLabel={`Print your ${examinationForms[examinationType(record)].label} record${record.medicalRecordId ? ` ${examinationReference(record.medicalRecordId)}` : ""}`}
-          accessibilityHint="Opens the phone's print screen. You can also save the form as a PDF."
+          accessibilityLabel={`Export ${examinationForms[examinationType(record)].label} PDF${record.medicalRecordId ? ` ${examinationReference(record.medicalRecordId)}` : ""}`}
+          accessibilityHint="Downloads this saved form as a PDF, including its attached patient photo."
           accessibilityState={{ busy: printingRecordId === record.id, disabled: printingRecordId !== null }}
           disabled={printingRecordId !== null} onPress={() => printSubmittedRecord(record)}
           style={({ pressed }) => [styles.recordSubmittedButton, pressed && styles.medicalHistoryRecordsButtonPressed, printingRecordId !== null && styles.disabled]}>
-          <Text style={styles.medicalHistoryRecordsButtonText}>{printingRecordId === record.id ? "Opening..." : "Print / PDF"}</Text>
+          <Text style={styles.medicalHistoryRecordsButtonText}>{printingRecordId === record.id ? "Exporting..." : "Export PDF"}</Text>
           {printingRecordId === record.id && <ActivityIndicator size="small" color="#0f766e" />}
         </Pressable>}
       </View>
@@ -6227,19 +6332,6 @@ function Records({
           <AppIcon name="x" size={18} color="#71827e" />
         </Pressable>}
       </View>}
-      {showingSubmittedDetails && currentStatusRecord && <PreviousMedicalForms
-        key={`${patientUid}:${examinationType(currentStatusRecord)}`}
-        forms={previousForms}
-        historical={Boolean(selectedPreviousForm)}
-        onSelect={form => {
-          setSelectedPreviousForm({ key: form.key, ref: form.ref });
-          historyScrollRef.current?.scrollTo({ y: 0, animated: false });
-        }}
-        onCurrent={() => {
-          setSelectedPreviousForm(null);
-          historyScrollRef.current?.scrollTo({ y: 0, animated: false });
-        }}
-      />}
       {showingSubmittedDetails && !statusRecord ? <View style={styles.recordStatusCard}>
         <Text style={styles.recordStatusCardTitle}>Record unavailable</Text>
         <Text style={styles.recordSubmittedDetailValue}>This medical record is not available right now. Use the back arrow to return to Medical History.</Text>
@@ -6249,6 +6341,8 @@ function Records({
       </> : statusRecord || submittedMedicalRecords.length ? <>
         {showingSubmittedDetails && statusRecord ? <View style={[styles.recordStatusCard, styles.recordSubmittedDetailsCard]}>
           <Image accessibilityLabel="Alphastar Clinic logo" source={profileLogoImage} resizeMode="contain" style={styles.recordSubmittedDetailLogo} />
+          <Text accessibilityRole="header" style={styles.recordSubmittedCardTitle}>{examinationForms[examinationType(statusRecord)].title}</Text>
+          {examinationType(statusRecord) === "smape" && !!schoolIdImage(statusRecord.schoolIdPhoto) && <View style={styles.schoolIdCard}><Text style={styles.recordSectionSubtitle}>School ID</Text><Image accessibilityLabel="Submitted school ID" source={{ uri: schoolIdImage(statusRecord.schoolIdPhoto) }} resizeMode="contain" style={styles.schoolIdPreview} /></View>}
           <View>
             <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
             {examinationPersonalFields(examinationType(statusRecord)).filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordSubmittedDetailRow}><Text style={styles.recordSubmittedDetailLabel}>{label}</Text><Text style={styles.recordSubmittedDetailValue}>{submittedPersonal[key] || "Not provided"}</Text></View>)}
@@ -6296,21 +6390,10 @@ function Records({
     </>;
   }
 
-  if (step === 0) {
+  if (step === 0 || submittedForm) {
     const openForm = () => {
-      if (!smpeDraftReady) return;
-      if (patientDrafts.peek(patientUid, draftName)) {
-        onSavedRecordOpenChange(Boolean(activeRecordId));
-        onFormOpenChange(true);
-        setStep(1);
-        return;
-      }
-      if (latestRecord) {
-        openSavedRecord(latestRecord, true);
-        return;
-      }
-      onSavedRecordOpenChange(false);
-      setActiveRecordId(null);
+      if (!selectedKind || submittedForm) return;
+      if (selectedKind !== formType && onChooseForm) { onChooseForm(selectedKind); return; }
       setPersonalFieldErrors({});
       setMedicalHistoryErrors({});
       onFormOpenChange(true);
@@ -6319,13 +6402,20 @@ function Records({
     return <>
     <ScrollView contentContainerStyle={styles.recordStartContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.recordScrollView}>
       <View style={{gap:16}}>
-        <View style={{paddingVertical:8,gap:8}}><Text style={styles.recordSectionTitle}>Patient Information</Text><Text style={styles.recordSectionSubtitle}>Complete your medical information form. Select your patient type to get started.</Text></View>
+        {submittedForm ? <View style={styles.recordSubmittedLanding} testID="submitted-medical-form">
+          <View style={styles.recordSubmittedIllustrationFrame}>
+            <Image accessible={false} source={approvedFormImage} resizeMode="contain" style={styles.recordSubmittedIllustration} />
+          </View>
+          <Text accessibilityRole="header" adjustsFontSizeToFit={formFontScale <= 1.15} minimumFontScale={0.8} numberOfLines={formFontScale <= 1.15 ? 1 : undefined} style={[styles.medicalHistoryEmptyTitle, styles.recordSubmittedLandingTitle]}>Medical form already submitted</Text>
+          <Text style={styles.medicalHistoryEmptyText}>Your medical form has been submitted to the clinic. Open Medical Form History to <Text accessibilityRole="link" accessibilityLabel="View form history" onPress={onOpenFormHistory} style={styles.recordSubmittedHistoryLink}>view form history.</Text></Text>
+        </View> : <>
+        <View style={{paddingVertical:8,gap:8}}><Text style={styles.recordSectionTitle}>Medical &amp; Physical Examination</Text><Text style={styles.recordSectionSubtitle}>Complete your medical information form. Select your patient type to get started.</Text></View>
         <ExaminationKindSelector value={selectedKind} onChange={setSelectedKind}/>
-        <Pressable accessibilityRole="button" disabled={!selectedKind || !smpeDraftReady} onPress={()=>{
-          if (!selectedKind) return;
-          if (selectedKind !== formType) { onChooseForm?.(selectedKind); return; }
-          initialRecordOpened.current = true; openForm();
-        }} style={[styles.recordLandingNext,{opacity:selectedKind && smpeDraftReady?1:.5}]}><Text style={styles.recordLandingNextText}>Next</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: !selectedKind }} disabled={!selectedKind} onPress={openForm}
+          style={[styles.recordLandingNext, !selectedKind && styles.disabled]}>
+          <Text style={styles.recordLandingNextText}>Continue</Text>
+        </Pressable>
+        </>}
         <Pressable accessibilityRole="button" accessibilityLabel="Keep your records safe. Learn more about privacy" onPress={onOpenPrivacyPolicy} style={styles.recordSafetyImageCard}>
           <Image accessible={false} resizeMode="stretch" source={recordSafetyImage} style={styles.recordSafetyBannerImage} />
         </Pressable>
@@ -6350,6 +6440,8 @@ function Records({
     </>;
   }
 
+  if (!smpeDraftReady) return <LoadingLine label="Opening saved draft" />;
+
   return <KeyboardAvoidingView
     behavior={Platform.OS === "ios" ? "padding" : undefined}
     keyboardVerticalOffset={recordInsets.top}
@@ -6370,16 +6462,20 @@ function Records({
       style={styles.recordScrollView}
     >
       <View style={styles.recordFlowBody}>
+    {savingDraft && <View accessibilityLiveRegion="polite" style={styles.loadingBar}>
+      <ActivityIndicator size="small" color="#0f766e" />
+      <Text style={styles.muted}>Saving draft…</Text>
+    </View>}
     {step === 1 && <View style={[styles.recordFormCard, styles.recordPersonalForm]}>
       <View style={[styles.recordSectionHeader, styles.recordPersonalSectionHeader]}>
         <View style={styles.recordSectionCopy}>
-          <Text style={styles.recordSectionSubtitle}>Your personal details</Text>
+          <Text style={[styles.medicalHistoryPrompt, styles.recordPersonalPrompt]}>YOUR PERSONAL DETAILS</Text>
         </View>
       </View>
       <View style={styles.recordPersonalGrid}>
-  {personalBackgroundFields.map(([key, label]) => <Fragment key={key}>
+  {personalBackgroundFields.map(([key, label]) => <View key={key} style={styles.recordPersonalFieldGroup}>
     {key === "guardianName" && <View style={styles.recordGuardianSectionHeader}>
-      <Text style={styles.recordSectionSubtitle}>{formType === "mape" ? "Emergency Contact" : "Guardian Information"}</Text>
+      <Text style={[styles.medicalHistoryPrompt, styles.recordPersonalPrompt]}>{formType === "mape" ? "EMERGENCY CONTACT" : "GUARDIAN INFORMATION"}</Text>
     </View>}
     {key === "dateOfBirth"
     ? <DateOfBirthPicker
@@ -6436,14 +6532,28 @@ function Records({
       returnKeyType={key === keyboardPersonalFieldKeys[keyboardPersonalFieldKeys.length - 1] ? "done" : "next"}
       value={personalBackground[key]}
     />}
-  </Fragment>)}
+  </View>)}
       </View>
+      {formType === "smape" && <View style={[styles.recordPhotoCard, styles.schoolIdCard, personalFieldErrors.schoolIdPhoto && styles.schoolIdCardError]} testID="student-school-id">
+        <Text style={styles.recordSectionSubtitle}>School ID (required)</Text>
+        <Text style={styles.muted}>Attach a clear photo of your school ID as proof of student status. Clinic personnel will review it with your form. This is separate from your 1×1 patient photo.</Text>
+        {!!schoolProof && <Image accessibilityLabel="Attached school ID" source={{ uri: schoolProof }} resizeMode="contain" style={styles.schoolIdPreview} />}
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: photoBusy === "school-id", disabled: Boolean(photoBusy) }} disabled={Boolean(photoBusy)} onPress={() => void attachSchoolId()} style={[styles.recordListEditCue, photoBusy === "school-id" && styles.pendingAction]}>
+          {photoBusy === "school-id" && <ActivityIndicator size="small" color="#0f766e" />}
+          <Text style={styles.recordListEditCueText}>{photoBusy === "school-id" ? "Preparing image…" : smpeDraft.schoolIdPhoto ? "Replace school ID" : "Attach school ID"}</Text>
+        </Pressable>
+        {!!smpeDraft.schoolIdPhoto && <Pressable accessibilityRole="button" disabled={Boolean(photoBusy)} onPress={() => setSmpeField("schoolIdPhoto", "")} style={styles.schoolIdRemove}><Text style={styles.recordListEditCueText}>Remove school ID</Text></Pressable>}
+        {!!personalFieldErrors.schoolIdPhoto && <Text accessibilityRole="alert" style={styles.schoolIdError}>{personalFieldErrors.schoolIdPhoto}</Text>}
+      </View>}
       <View style={[styles.recordPhotoCard,{marginTop:14,gap:12}]}>
         <Text style={styles.recordSectionSubtitle}>1×1 patient photo (optional)</Text>
         <Text style={styles.muted}>Attach a clear, square photo. It will appear in the photo box on your medical form.</Text>
         {!!smpeDraft.patientPhoto && <Image accessibilityLabel="Attached patient photo" source={{uri:smpeDraft.patientPhoto}} style={{width:96,height:96,borderRadius:8,alignSelf:"center"}}/>}
-        <Pressable accessibilityRole="button" disabled={photoBusy} onPress={()=>void attachPatientPhoto()} style={styles.recordListEditCue}><Text style={styles.recordListEditCueText}>{photoBusy?"Preparing photo…":smpeDraft.patientPhoto?"Replace photo":"Attach photo"}</Text></Pressable>
-        {!!smpeDraft.patientPhoto && <Pressable accessibilityRole="button" disabled={photoBusy} onPress={()=>setSmpeField("patientPhoto","")} style={{padding:12,alignItems:"center"}}><Text style={styles.recordListEditCueText}>Remove photo</Text></Pressable>}
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: photoBusy === "portrait", disabled: Boolean(photoBusy) }} disabled={Boolean(photoBusy)} onPress={()=>void attachPatientPhoto()} style={[styles.recordListEditCue, photoBusy === "portrait" && styles.pendingAction]}>
+          {photoBusy === "portrait" && <ActivityIndicator size="small" color="#0f766e" />}
+          <Text style={styles.recordListEditCueText}>{photoBusy === "portrait" ? "Preparing photo…" : smpeDraft.patientPhoto ? "Replace photo" : "Attach photo"}</Text>
+        </Pressable>
+        {!!smpeDraft.patientPhoto && <Pressable accessibilityRole="button" disabled={Boolean(photoBusy)} onPress={()=>setSmpeField("patientPhoto","")} style={{padding:12,alignItems:"center"}}><Text style={styles.recordListEditCueText}>Remove photo</Text></Pressable>}
       </View>
     </View>}
 
@@ -6501,10 +6611,10 @@ function Records({
     </View>}
 
     {(step === 4 || step === 6) && <View>
-      <View style={styles.recordSectionHeader}>
+      <View style={[styles.recordSectionHeader, step === 4 && styles.recordReviewSectionHeader]}>
         <View style={styles.recordSectionCopy}>
-          {step === 6 && <Text style={styles.recordSectionTitle}>Your medical record</Text>}
-          <Text style={styles.recordSectionSubtitle}>{step === 6 ? "View the information you submitted to the clinic." : "Review your medical record before submitting."}</Text>
+          {step === 6 && <Text style={styles.recordSectionTitle}>Your Medical Form</Text>}
+          <Text style={[styles.medicalHistoryPrompt, step === 4 && styles.recordReviewPrompt]}>{step === 6 ? "View the information you submitted to the clinic." : "Review your medical record before submitting."}</Text>
         </View>
       </View>
       {step === 6 && <SmpeFormPreview
@@ -6535,6 +6645,7 @@ function Records({
           style={styles.recordReviewLogo}
         />}
         <Text style={[styles.recordReviewHeading, styles.recordReviewHeadingFirst]}>Patient Information</Text>
+        {formType === "smape" && !!(step === 6 ? schoolIdImage(activeRecord?.schoolIdPhoto) : schoolProof) && <View style={[styles.schoolIdCard, styles.schoolIdReviewCard]} testID="review-school-id"><Text style={[styles.recordReviewHeading, styles.schoolIdReviewTitle]}>School ID</Text><SchoolIdPreview uri={step === 6 ? schoolIdImage(activeRecord?.schoolIdPhoto) : schoolProof} /></View>}
         {personalBackgroundFields.filter(([key]) => !guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
         {formType === "smape" && <Text style={styles.recordReviewHeading}>Guardian Information</Text>}
         {personalBackgroundFields.filter(([key]) => guardianPersonalFieldKeys.has(key)).map(([key, label]) => <View key={key} style={styles.recordReviewRow}><Text style={styles.recordReviewLabel}>{label}</Text><Text style={styles.recordReviewValue}>{(step === 6 ? { ...initialPersonal, ...(activeRecord?.personalBackground || {}) }[key] : personalBackground[key]) || "—"}</Text></View>)}
@@ -6554,27 +6665,15 @@ function Records({
     {step >= 1 && step <= 4 && <View style={[styles.recordFlowActions, step === 1 && styles.recordFlowActionsSingle]}>
       {step > 1 && <Pressable
         accessibilityRole="button"
-        disabled={busy}
-        onPress={() => {
-          if (step === 1) {
-            onFormOpenChange(false);
-            setStep(0);
-            return;
-          }
-          setStep((current) => current === 4 ? 2 : current - 1);
-        }}
-        style={[styles.recordFlowBackButton, busy && styles.disabled]}
+        disabled={submitting || savingDraft}
+        onPress={() => setStep((current) => current === 4 ? 2 : current - 1)}
+        style={styles.recordFlowBackButton}
       >
         <Text style={styles.recordFlowBackText}>Back</Text>
       </Pressable>}
       {step < 4
-        ? <View style={[styles.recordFlowPrimaryWrap, step === 1 && styles.recordFlowPrimaryWrapSingle]}><PrimaryButton buttonStyle={step === 1 ? styles.recordFlowPrimaryButtonSingle : styles.recordFlowPrimaryButton} disabled={busy || (step > 2 && !canContinue)} label="Next" onPress={step === 1 ? advanceFromPersonalBackground : step === 2 ? advanceFromMedicalHistory : () => setStep((current) => current + 1)} /></View>
-        : <View style={[styles.recordFlowPrimaryWrapSubmit, activeRecordId && styles.recordFlowPrimaryWrapResubmit]}><PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label={busy ? activeRecordId ? "Saving..." : "Submitting..." : activeRecordId ? "Save changes" : "Submit form"} onPress={submit} /></View>}
-    </View>}
-    {step === 6 && <View style={styles.recordFlowActions}>
-      <View style={styles.recordFlowPrimaryWrapSubmit}>
-        <PrimaryButton buttonStyle={styles.recordFlowPrimaryButton} disabled={busy} label="Edit record" onPress={() => setStep(1)} />
-      </View>
+        ? <View style={[styles.recordFlowPrimaryWrap, step === 1 && styles.recordFlowPrimaryWrapSingle]}><PrimaryButton buttonStyle={step === 1 ? styles.recordFlowPrimaryButtonSingle : styles.recordFlowPrimaryButton} disabled={Boolean(photoBusy) || savingDraft || (step > 2 && !canContinue)} label="Continue" onPress={step === 1 ? advanceFromPersonalBackground : step === 2 ? advanceFromMedicalHistory : () => setStep((current) => current + 1)} /></View>
+        : <View style={styles.recordFlowPrimaryWrapSubmit}><PrimaryButton busy={submitting} buttonStyle={styles.recordFlowPrimaryButton} disabled={busy || submitting || !recordsReady || Boolean(photoBusy) || savingDraft} label={submitting ? "Submitting…" : "Submit"} onPress={submit} /></View>}
     </View>}
     </ScrollView>
   </KeyboardAvoidingView>;
@@ -6734,13 +6833,19 @@ function notificationOpensAppointmentHistory(notification: NotificationItem, app
 
 function Notifications({
   isBusy,
+  isLoading = false,
+  isMarkingRead = false,
   notifications,
+  readingNotificationIds = [],
   onBack,
   onOpenNotification,
   onReadAll,
 }: {
   isBusy: boolean;
+  isLoading?: boolean;
+  isMarkingRead?: boolean;
   notifications: NotificationItem[];
+  readingNotificationIds?: string[];
   onBack: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onReadAll: () => void;
@@ -6775,18 +6880,21 @@ function Notifications({
 
       <View style={styles.notificationSectionRow}>
         <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationSectionTitle}>
-          Recent Updates
+          Recent Activities
         </Text>
         <Pressable
           accessibilityRole="button"
+          accessibilityState={{ busy: isMarkingRead, disabled: !hasUnread || isBusy }}
           disabled={!hasUnread || isBusy}
           onPress={onReadAll}
           style={({ pressed }) => [
             styles.notificationMarkButton,
+            isMarkingRead && styles.pendingAction,
             (!hasUnread || isBusy) && styles.notificationActionDisabled,
             pressed && hasUnread && !isBusy && styles.notificationActionPressed,
           ]}
         >
+          {isMarkingRead && <ActivityIndicator size="small" color="#0f766e" />}
           <Text
             allowFontScaling={false}
             numberOfLines={1}
@@ -6795,22 +6903,26 @@ function Notifications({
               (!hasUnread || isBusy) && styles.notificationSectionMetaDisabled,
             ]}
           >
-            Mark as Read
+            {isMarkingRead ? "Marking as read…" : "Mark as Read"}
           </Text>
         </Pressable>
       </View>
       <View style={styles.notificationSectionDivider} />
 
-      {visibleNotifications.length === 0 && (
+      {isLoading && <View style={[styles.loadingBar, styles.moduleLoading]} accessibilityLiveRegion="polite">
+        <Text style={styles.muted}>Loading notifications…</Text>
+      </View>}
+
+      {!isLoading && visibleNotifications.length === 0 && (
         <View style={styles.notificationEmptyState}>
           <View style={styles.notificationEmptyIcon}>
             <AppIcon name="bell" size={28} color="#8c949b" />
           </View>
           <Text allowFontScaling={false} style={styles.notificationEmptyTitle}>
-            No recent updates
+            No recent activity
           </Text>
           <Text allowFontScaling={false} style={styles.notificationEmptyCopy}>
-            Appointment updates and clinic messages will appear here.
+            Clinic updates and messages will appear here.
           </Text>
         </View>
       )}
@@ -6822,12 +6934,14 @@ function Notifications({
             const category =
               notificationCategories.find((item) => item.id === categoryId) || notificationCategories[0];
             const isUnread = !isNotificationRead(notice);
+            const isReading = readingNotificationIds.includes(notice.id);
 
             return (
               <Pressable
                 key={notice.id}
                 accessibilityLabel={notice.title || "Clinic update"}
                 accessibilityRole="button"
+                accessibilityState={{ busy: isReading }}
                 onPress={() => onOpenNotification(notice)}
                 style={({ pressed }) => [
                   styles.notificationUpdateRow,
@@ -6835,8 +6949,9 @@ function Notifications({
                   pressed && styles.notificationUpdateRowPressed,
                 ]}
               >
-                <View style={styles.notificationUpdateIcon}>
-                  <AppIcon name={notificationIconName(notice)} size={20} color={category.color} />
+                <View style={[styles.notificationUpdateIcon, { backgroundColor: category.color + "12" }]}>
+                  {isReading ? <ActivityIndicator accessibilityLabel="Saving read status" size="small" color="#0f766e" />
+                    : <AppIcon name={notificationIconName(notice)} size={20} color={category.color} />}
                   {isUnread && <View style={styles.notificationUpdateUnreadDot} />}
                 </View>
                 <View style={styles.notificationUpdateCopy}>
@@ -6855,7 +6970,7 @@ function Notifications({
                       {formatNotificationTime(notice.createdAt || notice.updatedAt)}
                     </Text>
                   </View>
-                  <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationUpdateMessage}>
+                  <Text allowFontScaling={false} numberOfLines={2} style={styles.notificationUpdateMessage}>
                     {notice.message || "You have a clinic update."}
                   </Text>
                 </View>
@@ -6934,7 +7049,7 @@ function Profile({
       <Text allowFontScaling={false} style={styles.profileSection}>Account</Text>
       <View style={styles.profileMenuGroup}>
         <MenuRow attention={profileNeedsAttention} divider onPress={() => onDetailsVisibleChange(true)} text="Profile details" />
-        <MenuRow divider onPress={onOpenMedicalHistory} text="Medical Forms History" />
+        <MenuRow divider onPress={onOpenMedicalHistory} text="Medical Form History" />
         <MenuRow attention={authenticatorNoticeUnread} attentionLabel="New authenticator option" onPress={() => onOpen("securitySettings")} text="Security Settings" />
       </View>
 
@@ -7043,7 +7158,7 @@ function ProfileDetailsForm({
   const leaveInFlight = useRef(false);
   const formMounted = useRef(false);
   const [leaveConfirmVisible, setLeaveConfirmVisible] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<"save" | "discard" | null>(null);
   const hasProfileChanges = profileDetailsSnapshot(draft) !== savedProfileSnapshot;
   const postalMatch = resolvePhilippinePostalCode(draft);
   const previousAutomaticZip = useRef("");
@@ -7068,15 +7183,24 @@ function ProfileDetailsForm({
   async function leaveProfile(keepDraft: boolean) {
     if (!profileDraftReady || saveInFlight.current || leaveInFlight.current) return;
     leaveInFlight.current = true;
-    setLeaving(true);
+    setLeaving(keepDraft ? "save" : "discard");
     const epoch = patientDrafts.generation(profile.userId);
     // Every edit already queues an encrypted, account-scoped draft. Discard
     // removes only this form, never the saved profile or the booking/SMAPE draft.
-    if (!keepDraft) clearProfileDraft(savedProfileRef.current);
-    await patientDrafts.flush();
-    if (!formMounted.current || epoch !== patientDrafts.generation(profile.userId)) return;
-    setLeaveConfirmVisible(false);
-    onBack?.();
+    try {
+      if (!keepDraft) clearProfileDraft(savedProfileRef.current);
+      await patientDrafts.flush();
+      if (!formMounted.current || epoch !== patientDrafts.generation(profile.userId)) return;
+      setLeaveConfirmVisible(false);
+      onBack?.();
+    } catch (error) {
+      if (formMounted.current && epoch === patientDrafts.generation(profile.userId)) {
+        Alert.alert("Draft changes could not be saved", friendlyErrorMessage(error));
+      }
+    } finally {
+      leaveInFlight.current = false;
+      if (formMounted.current && epoch === patientDrafts.generation(profile.userId)) setLeaving(null);
+    }
   }
 
   useEffect(() => {
@@ -7316,7 +7440,7 @@ function ProfileDetailsForm({
   }
 
   async function handleSave() {
-    if (!hasProfileChanges || saveInFlight.current || leaveInFlight.current || saving || loadingProvinces || loadingCities || loadingBarangays) return;
+    if (!profileDraftReady || !hasProfileChanges || saveInFlight.current || leaveInFlight.current || saving || loadingProvinces || loadingCities || loadingBarangays) return;
     const contact = (draft.contactNumber || draft.phone || draft.mobileNumber || "").trim();
     const errors: Record<string, string> = {};
     if (!draft.fullName?.trim()) errors.fullName = "This field is required.";
@@ -7363,12 +7487,20 @@ function ProfileDetailsForm({
       draft.zipCode?.trim(),
     ].filter(Boolean);
     const updated: Partial<PatientProfile> = {
-      ...draft,
       address: addressParts.join(", "),
+      barangay: draft.barangay,
+      barangayCode: draft.barangayCode || "",
+      city: draft.city,
+      cityCode: draft.cityCode || "",
       contactNumber: contact,
       contactPhone: contact,
       email,
       fullName: String(draft.fullName || "").trim(),
+      houseNumber: draft.houseNumber,
+      landmark: draft.landmark || "",
+      province: draft.province,
+      provinceCode: draft.provinceCode || "",
+      street: draft.street || (!draft.city && !draft.province ? draft.address || "" : ""),
       village: String(draft.village || "").trim(),
       zipCode: String(draft.zipCode || "").trim(),
       mobileNumber: contact,
@@ -7376,19 +7508,22 @@ function ProfileDetailsForm({
     };
 
     saveInFlight.current = true;
+    const epoch = patientDrafts.generation(profile.userId);
+    const isCurrent = () => formMounted.current && patientDrafts.generation(profile.userId) === epoch;
     setSaving(true);
     setFormError("");
     try {
       await onSave(updated);
+      if (!isCurrent()) return;
       savedProfileRef.current = { ...draft, ...updated };
       clearProfileDraft({ ...draft, ...updated }, draft);
       setSavedProfileSnapshot(profileDetailsSnapshot(updated));
       setSavedMessage("Your profile details have been saved successfully.");
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Unable to save your profile right now. Please try again.");
+      if (isCurrent()) setFormError(friendlyErrorMessage(error));
     } finally {
       saveInFlight.current = false;
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   }
 
@@ -7400,7 +7535,7 @@ function ProfileDetailsForm({
           <Pressable accessibilityLabel="Back from Profile details" accessibilityRole="button" onPress={requestBack} style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}>
             <AppIcon name="chevron-left" size={24} color="#111827" />
           </Pressable>
-          <Text allowFontScaling={false} numberOfLines={1} style={styles.notificationTitle}>Profile details</Text>
+          <Text allowFontScaling={false} numberOfLines={1} style={[styles.notificationTitle, styles.profileDetailsFixedTitle]}>Profile details</Text>
         </View>
       )}
       <View onLayout={(event) => setDetailsCardLayoutY(event.nativeEvent.layout.y)} style={styles.profileDetailsCard}>
@@ -7427,7 +7562,7 @@ function ProfileDetailsForm({
         </Text>}
         {locationError ? <Text allowFontScaling={false} style={styles.profileDetailsLocationError}>{locationError} You can still choose “Enter manually” in a location field.</Text> : null}
         {formError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsError}>{formError}</Text> : null}
-        <PrimaryButton disabled={!hasProfileChanges || saving || leaving || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
+        <PrimaryButton busy={saving} disabled={!profileDraftReady || !hasProfileChanges || saving || Boolean(leaving) || loadingProvinces || loadingCities || loadingBarangays} label={saving ? "Saving…" : "Save profile details"} onPress={() => { void handleSave(); }} buttonStyle={styles.profileDetailsSaveButton} />
       </View>
     </View>
     <Modal
@@ -7450,15 +7585,17 @@ function ProfileDetailsForm({
         <View style={styles.resetSuccessCard}>
           <Text accessibilityRole="header" allowFontScaling={false} style={styles.resetSuccessTitle}>Save draft before leaving?</Text>
           <View style={styles.logoutConfirmActions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Discard profile changes" accessibilityState={{ disabled: leaving }} disabled={leaving}
+            <Pressable accessibilityRole="button" accessibilityLabel="Discard profile changes" accessibilityState={{ busy: leaving === "discard", disabled: Boolean(leaving) }} disabled={Boolean(leaving)}
               onPress={() => { void leaveProfile(false); }}
-              style={({ pressed }) => [styles.logoutConfirmNoButton, styles.profileDraftConfirmButton, pressed && styles.logoutConfirmButtonPressed]}>
+              style={({ pressed }) => [styles.logoutConfirmNoButton, styles.profileDraftConfirmButton, leaving === "discard" && styles.pendingAction, pressed && styles.logoutConfirmButtonPressed]}>
+              {leaving === "discard" && <ActivityIndicator size="small" color="#0f766e" />}
               <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={[styles.logoutConfirmNoText, styles.profileDraftConfirmText]}>Discard</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Save profile draft" accessibilityState={{ disabled: leaving }} disabled={leaving}
+            <Pressable accessibilityRole="button" accessibilityLabel="Save profile draft" accessibilityState={{ busy: leaving === "save", disabled: Boolean(leaving) }} disabled={Boolean(leaving)}
               onPress={() => { void leaveProfile(true); }}
-              style={({ pressed }) => [styles.logoutConfirmYesButton, styles.profileDraftConfirmButton, pressed && styles.logoutConfirmButtonPressed]}>
-              <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={[styles.logoutConfirmYesText, styles.profileDraftConfirmText]}>{leaving ? "Leaving…" : "Save draft"}</Text>
+              style={({ pressed }) => [styles.logoutConfirmYesButton, styles.profileDraftConfirmButton, leaving === "save" && styles.pendingAction, pressed && styles.logoutConfirmButtonPressed]}>
+              {leaving === "save" && <ActivityIndicator size="small" color="#ffffff" />}
+              <Text allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={[styles.logoutConfirmYesText, styles.profileDraftConfirmText, leaving === "save" && styles.pendingActionText]}>{leaving === "save" ? "Saving…" : "Save draft"}</Text>
             </Pressable>
           </View>
         </View>
@@ -7550,16 +7687,17 @@ function ProfileLocationField({
         ]}
       >{label}</Animated.Text>
       <Pressable
-        accessibilityLabel={`${label}: ${value || (disabled ? "Choose a previous location first" : "Choose location")}`}
+        accessibilityLabel={`${label}: ${loading ? "Loading options" : value || (disabled ? "Choose a previous location first" : "Choose location")}`}
         accessibilityRole="button"
-        disabled={disabled}
+        accessibilityState={{ busy: loading, disabled: disabled || loading }}
+        disabled={disabled || loading}
         onPress={() => setOpen(true)}
         style={[styles.profileDetailsSelect, styles.profileDetailsSelectWhite, styles.profileDetailsFloatingSelect, disabled && styles.profileDetailsSelectDisabled, fieldError && styles.profileDetailsInputError]}
       >
         <Text allowFontScaling={false} numberOfLines={1} style={styles.profileDetailsSelectText}>
           {loading ? "Loading options…" : value}
         </Text>
-        <AppIcon name="chevron-down" size={19} color={disabled ? "#a3b8b2" : "#0f8f82"} />
+        {loading ? <ActivityIndicator size="small" color="#0f766e" /> : <AppIcon name="chevron-down" size={19} color={disabled ? "#a3b8b2" : "#0f8f82"} />}
       </Pressable>
       {fieldError ? <Text accessibilityRole="alert" allowFontScaling={false} style={styles.profileDetailsFieldError}>{fieldError}</Text> : null}
       <Modal animationType="fade" onRequestClose={close} transparent visible={open}>
@@ -7614,10 +7752,82 @@ function TermsAndConditions() {
   return <PatientLegalNoticeContent notice={termsAndConditionsNotice} />;
 }
 
+function AuthNoticeAgreement({ accepted, disabled, onChange }: {
+  accepted: boolean;
+  disabled: boolean;
+  onChange: (accepted: boolean) => void;
+}) {
+  const [notice, setNotice] = useState<PatientLegalNotice | null>(null);
+  const closeNotice = () => setNotice(null);
+  const openNotice = (item: PatientLegalNotice) => {
+    Keyboard.dismiss();
+    setNotice(item);
+  };
+
+  return (
+    <>
+      <View style={[styles.authNoticeAgreement, disabled && styles.disabled]}>
+        <Pressable
+          accessibilityLabel="I agree to the Terms and Conditions and acknowledge the Privacy Policy."
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: accepted, disabled }}
+          disabled={disabled}
+          onPress={() => onChange(!accepted)}
+          style={styles.authNoticeCheckbox}
+        >
+          <View style={[styles.authNoticeBox, accepted && styles.rememberBoxActive]}>
+            {accepted && <AppIcon name="check" size={14} color="#ffffff" />}
+          </View>
+        </Pressable>
+        <Text style={styles.authNoticeAgreementText}>
+          {"I agree to the "}
+          <Text
+            accessibilityRole="link"
+            accessibilityState={{ disabled }}
+            onPress={disabled ? undefined : () => openNotice(termsAndConditionsNotice)}
+            style={styles.authNoticeLinkText}
+          >
+            {termsAndConditionsNotice.title}
+          </Text>
+          {" and acknowledge the "}
+          <Text
+            accessibilityRole="link"
+            accessibilityState={{ disabled }}
+            onPress={disabled ? undefined : () => openNotice(privacyPolicyNotice)}
+            style={styles.authNoticeLinkText}
+          >
+            {privacyPolicyNotice.title}
+          </Text>
+          {"."}
+        </Text>
+      </View>
+      {notice && (
+        <Modal animationType="slide" onRequestClose={closeNotice} visible>
+          <SafeAreaView style={[styles.flex, styles.privacyPolicyAppPage]} accessibilityViewIsModal>
+            <View style={[styles.notificationHeader, styles.patientSectionHeader, styles.privacyPolicyFixedHeader]}>
+              <Pressable
+                accessibilityLabel="Back to authentication"
+                accessibilityRole="button"
+                onPress={closeNotice}
+                style={({ pressed }) => [styles.notificationBackButton, pressed && styles.notificationBackButtonPressed]}
+              >
+                <AppIcon name="chevron-left" size={24} color="#111827" />
+              </Pressable>
+              <Text accessibilityRole="header" style={[styles.notificationTitle, styles.privacyPolicyHeaderTitle]}>
+                {notice.title}
+              </Text>
+            </View>
+            <ScrollView contentContainerStyle={styles.privacyPolicyContent}>
+              <PatientLegalNoticeContent notice={notice} />
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
-  const { width } = useWindowDimensions();
-  // Keep the first title line beside the logo, including on narrow mobile web screens.
-  const titleFontSize = Math.min(24, Math.max(16, (width - 140) / 9.2));
 
   return (
     <View style={styles.privacyPolicyPage}>
@@ -7633,8 +7843,7 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
           allowFontScaling={false}
           adjustsFontSizeToFit
           minimumFontScale={0.8}
-          numberOfLines={2}
-          style={[styles.privacyPolicyTitle, { fontSize: titleFontSize, lineHeight: Math.ceil(titleFontSize * 4 / 3) }]}
+          style={styles.privacyPolicyTitle}
         >
           {notice.brandTitle}
         </Text>
@@ -7662,7 +7871,7 @@ function PatientLegalNoticeContent({ notice }: { notice: PatientLegalNotice }) {
           {section.links?.map((link) => (
             <Pressable key={link.url} accessibilityRole="link" accessibilityLabel={link.label}
               accessibilityHint={link.url.startsWith("mailto:") ? "Opens your email app; no message is sent automatically" : "Opens this reference in your browser"}
-              onPress={() => { void Linking.openURL(link.url).catch(() => Alert.alert("Unable to open link", "Please try again, or contact Alphastar through Profile > Staff Support or info@alphastarlabclinic.com.")); }}
+              onPress={() => { void Linking.openURL(link.url).catch(() => Alert.alert("Unable to open link", "Please try again, or contact Alphastar through Chat With Us > Talk to Staff Support or info@alphastarlabclinic.com.")); }}
               style={({ pressed }) => [styles.legalNoticeLink, pressed && styles.notificationBackButtonPressed]}>
               <Text allowFontScaling={false} style={styles.legalNoticeLinkText}>{link.label}</Text>
             </Pressable>
@@ -7690,8 +7899,8 @@ function SavedChat({ patientId, ...props }: React.ComponentProps<typeof Chat> & 
     </View>}
     {history.ready && introFor === patientId ? <Chat {...props} key={`${patientId}:${history.revision}`} openingComplete chatHeight={Math.max(0, props.chatHeight - (history.error ? errorHeight : 0))}
       initialConversation={history.value} onConversationChange={history.save} />
-      : <View style={styles.assistantIntro}>
-        {!history.error && <ActivityIndicator accessibilityLabel="Opening saved chat" color="#0d847b" />}
+      : <View style={styles.assistantOpening}>
+        {!history.error && <LoadingLine label="Opening saved chat" />}
         {!!history.error && <Pressable accessibilityRole="button" onPress={props.onBack} style={styles.chatHistoryControl}><Text style={styles.chatHistoryControlText}>Close</Text></Pressable>}
       </View>}
   </View>;
@@ -7733,7 +7942,7 @@ function Chat({
   onRefreshAppointments: () => Promise<void>;
   onSubmitAppointment: (request: AssistantAppointmentRequest) => Promise<void>;
   onConversationChange?: (conversation: AssistantConversationState) => void;
-  mainMenuRequest?: boolean;
+  mainMenuRequest?: boolean | "staff";
   onMainMenuShown?: () => void;
   openingComplete?: boolean;
   patientEmail: string;
@@ -7772,10 +7981,16 @@ function Chat({
   const [messages, setMessages] = useState<AssistantMessage[]>(() => {
     if (initialConversation?.messages) return initialConversation.messages
       .filter(message => !(message.role === "assistant" && /\b(home[- ]service|home visits?|appointments?|queue|pila|queueing|queuing|my turn|numero sa pila)\b/i.test(message.text)))
-      .map(message => message.role !== "assistant" ? message : {
-        ...message,
-        actions: message.actions?.filter(action => !["book", "how-to-book", "prepare-schedule", "confirm-booking", "edit-booking", "home-service", "schedule-message", "about-home-service", "open-schedule", "status", "open-queue", "about-queue", "queue-status"].includes(action.id)
-          && !["service", "time", "confirm", "edit"].includes(action.kind)),
+      .map(message => {
+        if (message.role !== "assistant" || !message.actions) return message;
+        const ids = message.actions.map(action => action.id);
+        if (ids.includes("about") && ids.includes("app")) return { ...message, actions: assistantQuickActions };
+        if (ids.includes("hours") && ids.includes("services") && ids.includes("parking")) return { ...message, actions: assistantAboutActions };
+        return {
+          ...message,
+          actions: message.actions.filter(action => !["book", "how-to-book", "prepare-schedule", "confirm-booking", "edit-booking", "home-service", "schedule-message", "about-home-service", "open-schedule", "status", "open-queue", "about-queue", "queue-status"].includes(action.id)
+            && !["service", "time", "confirm", "edit"].includes(action.kind)),
+        };
       });
     return [{
       ...makeAssistantMessage(
@@ -7881,7 +8096,8 @@ function Chat({
   useEffect(() => {
     if (!mainMenuRequest || !welcomeTopicsReady) return;
     setBookingStep("idle"); supportFormActiveRef.current = false; setSupportFormOpen(false);
-    showMainMenu(); onMainMenuShown?.();
+    if (mainMenuRequest === "staff") startStaffHandoff(); else showMainMenu();
+    onMainMenuShown?.();
   }, [mainMenuRequest, welcomeTopicsReady]);
   function cancelSupportForm() {
     if (!supportFormActiveRef.current || isSubmittingBooking || pendingAssistantMessagesRef.current.length) return;
@@ -8058,16 +8274,18 @@ function Chat({
   }
 
   function showServices(language = assistantLanguage) {
+    const list = publishedClinicServices.map(service => `• ${service}`).join("\n");
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "AlphaStar Laboratory & Multi-Specialty Clinic provides medical consultations, laboratory tests, X-ray, ultrasound, ECG, and drug testing. Confirm service availability, prices, and preparation requirements directly with clinic staff.",
-        "Nagbibigay ang AlphaStar Laboratory & Multi-Specialty Clinic ng medical consultation, laboratory tests, X-ray, ultrasound, ECG, at drug testing. Kumpirmahin sa clinic staff ang availability, presyo, at paghahanda para sa serbisyo.",
+        `Here are the services listed by AlphaStar Kasiglahan.\n\n${list}\n\nAsk clinic staff about availability, prices, and what to bring.`,
+        `Narito ang mga serbisyo ng AlphaStar Kasiglahan.\n\n${list}\n\nMagtanong sa staff kung available ang serbisyo, magkano, at ano ang kailangang dalhin.`,
       ),
       [
+        { id: "clinic-services", kind: "quick", label: "View All Clinic Services" },
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
         { id: "staff", kind: "staff", label: "Talk to Staff Support" },
-        { id: "about", kind: "quick", label: "Back to About Alphastar" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
     );
   }
@@ -8077,7 +8295,7 @@ function Chat({
       replyForLanguage(
         language,
         "Requirements depend on the clinic service or test. Contact clinic staff to confirm what to bring and any preparation instructions.",
-        "Nag-iiba ang requirements depende sa serbisyo o test. Makipag-ugnayan sa clinic staff para kumpirmahin ang dadalhin at paghahanda. Makikita pa rin sa Schedule sa app ang mga dati nang appointment record.",
+        "Depende sa serbisyo o test ang requirements. Itanong sa clinic staff kung ano ang dadalhin at kung paano maghanda.",
       ),
       [
         { id: "staff", kind: "staff", label: "Talk to Staff Support" },
@@ -8146,9 +8364,9 @@ function Chat({
     queueAssistantMessage(
       replyForLanguage(
         language,
-        "Open Medical Form and choose Student (SMAPE) or Non-student (MAPE). SMAPE asks for school and guardian information; MAPE asks for your present address and who requested the examination. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Profile > Account > Medical Forms History. A form is not a diagnosis or signed medical clearance.",
-        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). May school at guardian information ang SMAPE; may present address at Requested By ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Profile > Account > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
-        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). SMAPE has school and guardian details; MAPE has present address and Requested By details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Profile > Account > Medical Forms History. Hindi diagnosis o signed medical clearance ang form.",
+        "Open Medical Form and choose Student (SMAPE) or Non-student (MAPE). SMAPE asks for school and guardian information; MAPE asks for your present address and who requested the examination. Complete your patient information and medical history, review your answers, and submit. Clinic staff will enter your vital signs. Check the clinic review status in Profile > Account > Medical Form History. A form is not a diagnosis or signed medical clearance.",
+        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). May school at guardian information ang SMAPE; may present address at Requested By ang MAPE. Sagutan ang patient information at medical history, suriin, at i-submit. Ang clinic staff ang maglalagay ng vital signs. Tingnan ang clinic review status sa Profile > Account > Medical Form History. Hindi diagnosis o signed medical clearance ang form.",
+        "Sa Medical Form, piliin ang Student (SMAPE) o Non-student (MAPE). SMAPE has school and guardian details; MAPE has present address and Requested By details. Complete your patient information and medical history, review, then submit. Clinic staff will enter your vital signs. Check the clinic review status sa Profile > Account > Medical Form History. Hindi diagnosis o signed medical clearance ang form.",
       ),
       [
         { id: "open-records", kind: "quick", label: "Go to Medical Form" },
@@ -8166,7 +8384,7 @@ function Chat({
         language,
         "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–5:00 PM\nSunday: 7:00 AM–5:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nHoliday hours may differ; please confirm with clinic staff before visiting.",
         "Alphastar Kasiglahan — regular na oras ng clinic:\nLunes–Sabado: 7:00 AM–5:00 PM\nLinggo: 7:00 AM–5:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nMaaaring mag-iba ang oras kapag holiday; kumpirmahin sa clinic staff bago pumunta.",
-        "Alphastar Kasiglahan — regular clinic schedule:\nMonday–Saturday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\nSunday: 7:00 AM–12:00 NN and 1:00 PM–4:00 PM\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (near McDonald's Kasiglahan).\n\nLunch break: 12:00 NN–1:00 PM. Holiday hours may differ; please confirm with clinic staff before visiting.",
+        "Open po ang Alphastar Kasiglahan araw-araw mula 7:00 AM hanggang 5:00 PM.\n\nLot 3-A, Block 9, Phase 1B, Kasiglahan Village, San Jose, Rodriguez, Rizal (malapit sa McDonald's Kasiglahan).\n\nMaaaring mag-iba ang oras kapag holiday. Magtanong muna sa clinic staff bago pumunta.",
       ),
       [
         { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
@@ -8273,8 +8491,8 @@ function Chat({
 
   function showMedicalRecordStatus(language = assistantLanguage) {
     queueAssistantMessage(replyForLanguage(language,
-      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Profile > Account > Medical Forms History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Account > Medical Forms History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
-      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Account > Medical Forms History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Account > Medical Forms History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
+      hasSubmittedSmpe ? "A submitted SMAPE or MAPE form is present in your currently loaded account. Open Profile > Account > Medical Form History and choose View record to read its review status and print options. I do not interpret medical findings, and a review label is not a diagnosis or clearance." : "No submitted SMAPE or MAPE form is currently loaded for your account. A saved draft is not a submission. Check Profile > Account > Medical Form History or open Medical Records to complete the appropriate form. If you already submitted it, refresh your account or ask clinic staff before submitting again.",
+      hasSubmittedSmpe ? "May submitted SMAPE o MAPE form sa kasalukuyang loaded account mo. Buksan ang Profile > Account > Medical Form History at piliin ang View record para sa review status at print options. Hindi ko sinusuri ang medical findings. Hindi diagnosis o clearance ang review label." : "Walang submitted SMAPE o MAPE form na kasalukuyang loaded sa account mo. Hindi pa submission ang draft. Tingnan ang Profile > Account > Medical Form History o buksan ang Medical Records. Kung na-submit mo na, i-refresh ang account o magtanong muna sa staff bago mag-submit ulit."), [
       { id: "open-medical-history", kind: "quick", label: "Open Medical History" },
       { id: "open-records", kind: "quick", label: "Go to Medical Form" },
       { id: "staff", kind: "staff", label: "Talk to Staff Support" },
@@ -8320,8 +8538,8 @@ function Chat({
         "Wala akong verified na price quote. Makipag-ugnayan sa clinic staff para kumpirmahin ang kasalukuyang presyo at requirements. Hindi ako mag-iimbento ng presyo, discount, o payment requirement.",
       ],
       results: [
-        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Account > Medical Forms History.",
-        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Account > Medical Forms History.",
+        "Result release times depend on the test and the clinic. I cannot confirm that a laboratory result is ready or interpret it here. Contact clinic staff with the service and visit date, without posting sensitive results in this chat. For your SMAPE form and its review status, use Medical Records and Profile > Account > Medical Form History.",
+        "Depende sa test at clinic ang oras ng paglabas ng resulta. Hindi ko makukumpirma dito kung ready na ang laboratory result at hindi ko ito i-interpret. Itanong sa staff ang serbisyo at petsa ng visit; huwag ilagay ang sensitibong resulta sa chat. Para sa SMAPE form at review status, gamitin ang Medical Records at Profile > Account > Medical Form History.",
       ],
       preparation: [
         "Preparation depends on the exact service or test. Ask clinic staff for instructions. I cannot safely choose a fasting duration, tell you to stop medicines, or give vaccine or treatment instructions.",
@@ -8346,6 +8564,7 @@ function Chat({
         { id: "connect-human", kind: "quick", label: "Chat with staff" },
         { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
       ],
+      undefined, { feedback: false },
     );
   }
 
@@ -8477,6 +8696,13 @@ function Chat({
     }
     if (topic === "services") {
       showServices(language);
+      return;
+    }
+    if (topic === "website") {
+      queueAssistantMessage(replyForLanguage(language, "Open the official clinic website below.", "Buksan ang official website ng clinic sa ibaba."), [
+        { id: "clinic-website", kind: "quick", label: "Visit Clinic Website" },
+        { id: "main-menu", kind: "quick", label: "Back to Main Menu" },
+      ]);
       return;
     }
     if (topic === "book") {
@@ -8671,7 +8897,7 @@ function Chat({
       queueAssistantMessage(replyForLanguage(language,
         "Please keep security codes, passwords, QR codes and setup keys out of chat. I removed that value from this conversation. Enter it only in the app's matching verification field. If it was a real credential shared elsewhere, use Security Settings or identity-checked clinic support to secure your account.",
         "Huwag ipadala sa chat ang security codes, password, QR o setup key. Inalis ko ang value sa usapang ito. Sa tamang verification field lang ito ilagay. Kung totoong credential ang naibahagi sa ibang lugar, gamitin ang Security Settings o identity-checked clinic support para protektahan ang account."), [
-        { id: "security-help", kind: "quick", label: "PIN and Authenticator Help" },
+        { id: "security-help", kind: "quick", label: "Security Settings" },
       ], undefined, { feedback: false });
       return;
     }
@@ -8785,6 +9011,16 @@ function Chat({
       return;
     }
 
+    if (action.id === "clinic-website" || action.id === "clinic-services" || action.id === "license-source") {
+      const url = action.id === "license-source"
+        ? "https://alphastarlabclinic.com/2025/07/23/alphastar-doh-fda-licensed-yearly-inspected-xray-rizal/"
+        : action.id === "clinic-services" ? `${clinicWebsiteUrl}#services` : clinicWebsiteUrl;
+      void Linking.openURL(url).catch(() => {
+        Alert.alert("Could not open the link", "Try again or contact clinic staff for help.");
+      });
+      return;
+    }
+
     const language = assistantLanguage;
     const patientMessage = appendPatientMessage(assistantActionLabel(action.label, language));
     if (action.id === "prepare-schedule") { showAppointmentStatus(language, true); return; }
@@ -8853,20 +9089,6 @@ function Chat({
       showClinicLicense(language);
       return;
     }
-    if (action.id === "clinic-website" || action.id === "license-source") {
-      const url = action.id === "license-source"
-        ? "https://alphastarlabclinic.com/2025/07/23/alphastar-doh-fda-licensed-yearly-inspected-xray-rizal/"
-        : "https://alphastarlabclinic.com/";
-      void Linking.openURL(url).catch(() => {
-        queueAssistantMessage("The clinic website could not be opened. Please try again or contact clinic staff.", [
-          { id: action.id, kind: "quick", label: "Try Again" },
-          { id: "staff", kind: "staff", label: "Talk to Staff Support" },
-          { id: "about", kind: "quick", label: "Back to About Alphastar" },
-        ]);
-      });
-      return;
-    }
-
     if (action.id === "privacy-policy") {
       showPrivacyPolicyOverview(language);
       return;
@@ -8882,6 +9104,7 @@ function Chat({
         "Opening staff chat with your account name, email and patient ID. Type and send your concern there. Your Help Bot conversation is not shared. Staff may be offline.",
         undefined,
         180,
+        { feedback: false },
       );
       const timer = setTimeout(() => onOpenHumanSupport(), 260);
       assistantTimersRef.current.push(timer);
@@ -9002,9 +9225,8 @@ function Chat({
             onLayout={offset => { supportFormOffsetRef.current = offset; }}
             onCancel={cancelSupportForm} />}
           {isTyping && <TypingIndicator language={assistantLanguage} />}
-        </ScrollView> : <View style={styles.assistantIntro} accessibilityRole="progressbar" accessibilityLabel={assistantLanguage === "english" ? "Opening Alphastar Help Bot" : "Binubuksan ang Alphastar Help Bot"}>
-          <ActivityIndicator size="large" color="#0d847b" />
-          <Text style={styles.assistantIntroText}>{assistantLanguage === "english" ? "Connecting…" : "Binubuksan ang chat…"}</Text>
+        </ScrollView> : <View style={styles.assistantOpening}>
+          <LoadingLine label={assistantLanguage === "english" ? "Opening Alphastar Help Bot" : "Binubuksan ang Alphastar Help Bot"} />
         </View>}
 
         {welcomeTopicsReady && <View style={styles.assistantComposer}>
@@ -9403,12 +9625,14 @@ function Field(props: {
 }
 
 function PrimaryButton({
+  busy = false,
   buttonStyle,
   disabled,
   label,
   onPress,
   variant,
 }: {
+  busy?: boolean;
   buttonStyle?: ViewStyle;
   disabled?: boolean;
   label: string;
@@ -9417,20 +9641,25 @@ function PrimaryButton({
 }) {
   return (
     <Pressable
-      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ busy, disabled: Boolean(disabled || busy) }}
+      disabled={disabled || busy}
       onPress={onPress}
       style={[
         styles.primaryButton,
         variant === "login" && styles.loginButton,
         buttonStyle,
-        disabled && styles.disabled,
+        (disabled || busy) && styles.disabled,
+        busy && styles.pendingAction,
       ]}
     >
+      {busy && <ActivityIndicator size="small" color="#ffffff" />}
       <Text
         allowFontScaling={false}
         style={[
           styles.primaryText,
           variant === "login" && styles.loginButtonText,
+          busy && styles.pendingActionText,
         ]}
       >
         {label}
@@ -9572,6 +9801,19 @@ function isCurrentPatientNotification(notification: NotificationItem) {
 
 function isNotificationRead(notification: NotificationItem) {
   return Boolean(notification.isRead || notification.read || notification.readAt);
+}
+
+function patientSignupLoginMessage(error: unknown) {
+  if (!(error instanceof Error)) return "";
+  const code = (error as Error & { code?: string }).code;
+  if (code === "PATIENT_SIGNUP_USE_GOOGLE") {
+    return "This email uses Google sign-in. Open Login and tap Continue with Google to access or finish setting up your account.";
+  }
+  if (code === "PATIENT_EMAIL_ALREADY_REGISTERED" ||
+      /^(?:email is already registered\b|an account already exists for this email\b|email[_ ]exists\b)/i.test(error.message)) {
+    return "This email already has an account. Use your original sign-in method, or tap Forgot password if you signed up with email and password.";
+  }
+  return "";
 }
 
 function friendlyErrorMessage(error: unknown) {
@@ -9833,8 +10075,11 @@ const styles = StyleSheet.create({
     paddingTop: sy(152),
   },
   authContentLogin: {
-    // Preserve the original position; don't re-center when the keyboard opens.
-    paddingTop: sy(423),
+    justifyContent: "center",
+    paddingTop: 24,
+  },
+  authContentSignup: {
+    paddingTop: 12,
   },
   authContentOtp: {
     paddingTop: sy(340),
@@ -9953,6 +10198,42 @@ const styles = StyleSheet.create({
     fontSize: sf(29),
     lineHeight: sy(36),
     marginTop: sy(40),
+  },
+  authNoticeAgreement: {
+    alignItems: "flex-start",
+    alignSelf: "center",
+    flexDirection: "row",
+    marginBottom: 10,
+    marginTop: 10,
+    maxWidth: "100%",
+    width: sx(780),
+  },
+  authNoticeCheckbox: {
+    alignItems: "center",
+    minHeight: 44,
+    paddingTop: 2,
+    width: 44,
+  },
+  authNoticeBox: {
+    alignItems: "center",
+    borderColor: "#547670",
+    borderRadius: 4,
+    borderWidth: 1,
+    height: 20,
+    justifyContent: "center",
+    width: 20,
+  },
+  authNoticeAgreementText: {
+    ...typography.bodySmall,
+    color: "#214c44",
+    flex: 1,
+    includeFontPadding: false,
+    minWidth: 0,
+    paddingTop: 2,
+  },
+  authNoticeLinkText: {
+    color: "#115e59",
+    textDecorationLine: "underline",
   },
   badge: {
     alignSelf: "center",
@@ -10081,7 +10362,11 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   createAccountTitle: {
-    marginBottom: sy(56),
+    marginBottom: sy(40),
+  },
+  signupFooterText: {
+    ...typography.bodySmall,
+    marginTop: 10,
   },
   dangerButton: {
     alignItems: "center",
@@ -10213,6 +10498,10 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 12,
   },
+  moduleLoading: { justifyContent: "center", paddingHorizontal: 16, paddingVertical: 20 },
+  topLoadingLine: { position: "absolute", left: 0, right: 0, zIndex: 20 },
+  pendingAction: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "center" },
+  pendingActionText: { flexShrink: 1 },
   logoCircle: {
     alignItems: "center",
     alignSelf: "center",
@@ -10901,8 +11190,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     width: "100%",
   },
-  assistantIntro: { alignItems: "center", justifyContent: "center", gap: 12, flex: 1, padding: 24 },
-  assistantIntroText: { ...typography.semibold, color: "#0d847b", fontSize: 14, lineHeight: 21, textAlign: "center" },
+  assistantOpening: { flex: 1 },
   humanSupportBody: {
     backgroundColor: "#ffffff",
     flexGrow: 1,
@@ -11301,6 +11589,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 31,
   },
+  greetingPatientId: { ...typography.bodySmall, color: "#52756f", fontSize: 12, lineHeight: 18, marginTop: 2, flexShrink: 1 },
   greetingRow: {
     alignItems: "center",
     flexDirection: "row",
@@ -11743,10 +12032,11 @@ const styles = StyleSheet.create({
   bookAppointmentHeader: { ...headerDividerShadow, alignItems: "center", flexShrink: 0, minHeight: 70, backgroundColor: "#c9f7e9", paddingHorizontal: 18, paddingLeft: 26, paddingTop: 24, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: "#abdace" },
   bookAppointmentHeaderCopy: { flex: 1, minWidth: 0, maxWidth: 560 },
   medicalHistoryHeader: { ...headerDividerShadow, alignItems: "center", borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0, minHeight: 64, paddingHorizontal: 18, paddingBottom: 10, paddingTop: 10 },
-  medicalHistoryHeaderCopy: { flex: 1, minWidth: 0 },
-  medicalHistoryHeaderTitle: { fontSize: 24, lineHeight: 32, textAlign: "left" },
+  medicalHistoryHeaderBack: { alignSelf: "center", flexShrink: 0, height: 44, width: 44 },
+  medicalHistoryHeaderCopy: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: "center" },
+  medicalHistoryHeaderTitle: { ...typography.medicalPageTitle, minWidth: 0, flexShrink: 1, includeFontPadding: false, textAlign: "left", textAlignVertical: "center" },
   recordLandingHeader: { ...headerDividerShadow, alignItems: "center", borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0, minHeight: 70, paddingHorizontal: 18, paddingLeft: 26, paddingTop: 24, paddingBottom: 14 },
-  recordLandingHeaderTitle: { flex: 1, fontSize: 24, lineHeight: 32, minWidth: 0, textAlign: "left" },
+  recordLandingHeaderTitle: { ...typography.medicalPageTitle, flex: 1, minWidth: 0, textAlign: "left" },
   notificationMailboxCard: {
     backgroundColor: "#ffffff",
     borderColor: "#f1f2f4",
@@ -11855,16 +12145,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 6,
   },
-  notificationRecentList: {
-    backgroundColor: "#ffffff",
-    borderRadius: 0,
-    borderWidth: 0,
-    overflow: "hidden",
-    shadowColor: "transparent",
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
-  },
+  notificationRecentList: { gap: 10, paddingHorizontal: 16, paddingTop: 12 },
   notificationRowTop: {
     alignItems: "center",
     flexDirection: "row",
@@ -11872,7 +12153,7 @@ const styles = StyleSheet.create({
   },
   notificationScreen: {
     alignSelf: "center",
-    backgroundColor: "#ffffff",
+    backgroundColor: "#f2fbf8",
     maxWidth: 560,
     minHeight: SCREEN.height * 0.8,
     paddingBottom: 18,
@@ -11880,7 +12161,7 @@ const styles = StyleSheet.create({
   },
   notificationSectionMeta: {
     ...typography.body,
-    color: "#2563eb",
+    color: "#0f766e",
   },
   notificationSectionMetaDisabled: {
     color: "#a8b0b7",
@@ -11920,10 +12201,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   privacyPolicyHeaderTitle: {
-    color: "#111827",
+    ...typography.medicalPageTitle, flex: 1, minWidth: 0,
   },
   smpeFormHeader: { ...headerDividerShadow, borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0 },
-  smpeHeaderTitle: { flex: 1, color: "#0f766e", fontSize: 20, lineHeight: 28, minWidth: 0, textTransform: "uppercase" },
+  smpeHeaderTitle: { ...typography.medicalPageTitle, flex: 1, minWidth: 0 },
   appointmentScheduleHeader: { ...headerDividerShadow, borderBottomColor: "#abdace", borderBottomWidth: 1, flexShrink: 0 },
   appointmentScheduleHeaderTitle: { fontSize: 22, lineHeight: 30, minWidth: 0 },
   bookAppointmentHeaderTitle: { fontSize: 24, lineHeight: 32, minWidth: 0, textAlign: "left" },
@@ -11949,7 +12230,7 @@ const styles = StyleSheet.create({
   },
   notificationUpdateIcon: {
     alignItems: "center",
-    backgroundColor: "transparent",
+    borderRadius: 13,
     height: Math.round(clamp(SCREEN.width * 0.102, 38, 42)),
     justifyContent: "center",
     marginRight: Math.round(clamp(SCREEN.width * 0.033, 12, 14)),
@@ -11964,22 +12245,24 @@ const styles = StyleSheet.create({
   notificationUpdateRow: {
     alignItems: "center",
     backgroundColor: "#ffffff",
-    borderBottomColor: "#eef0f2",
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: "#d6eae4",
+    borderWidth: 1,
+    borderRadius: 16,
     flexDirection: "row",
     minHeight: Math.round(clamp(SCREEN.height * 0.055, 80, 90)),
     paddingHorizontal: Math.round(clamp(SCREEN.width * 0.043, 16, 20)),
     paddingVertical: 14,
   },
   notificationUpdateRowPressed: {
-    backgroundColor: "#f7fbff",
+    backgroundColor: "#e6f6ef",
   },
   notificationUpdateRowUnread: {
-    backgroundColor: "#ffffff",
+    backgroundColor: "#e8f9f2",
+    borderColor: "#afdcca",
   },
   notificationUpdateTime: {
-    ...typography.body,
-    color: "#a3a9af",
+    ...typography.bodySmall,
+    color: "#55726b",
     marginLeft: 8,
     minWidth: 58,
     textAlign: "right",
@@ -12227,7 +12510,8 @@ const styles = StyleSheet.create({
   },
   privacyPolicyFixedHeader: {
     flexShrink: 0,
-    height: 54,
+    minHeight: 70,
+    paddingVertical: 7,
   },
   privacyBrandRow: {
     alignItems: "center",
@@ -12242,11 +12526,8 @@ const styles = StyleSheet.create({
     width: 88,
   },
   privacyPolicyTitle: {
-    color: "#0f766e",
+    ...typography.medicalPageTitle,
     flex: 1,
-    fontFamily: "Poppins_600SemiBold",
-    fontSize: 24,
-    lineHeight: 32,
     minWidth: 0,
     textAlign: "left",
   },
@@ -12489,7 +12770,7 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   profileDetailsFixedHeader: { ...headerDividerShadow, flexShrink: 0, minHeight: 54, borderBottomWidth: 1, borderBottomColor: "#abdace" },
-  profileDetailsFixedTitle: { flex: 1, fontSize: 20, lineHeight: 28, minWidth: 0 },
+  profileDetailsFixedTitle: { ...typography.medicalPageTitle, flex: 1, minWidth: 0 },
   profileDetailsHeader: { marginBottom: 14, paddingHorizontal: 0 },
   profileDetailsCard: {
     backgroundColor: "transparent",
@@ -12963,8 +13244,8 @@ const styles = StyleSheet.create({
   recordFlowBody: { backgroundColor: "#c9f7e9", paddingBottom: 0, paddingHorizontal: 16, paddingTop: 14 },
   recordFlowPrimaryButton: { borderRadius: 8, marginTop: 0, minHeight: 40, paddingHorizontal: 14, paddingVertical: 7, shadowOpacity: 0.1, shadowRadius: 6 },
   recordFlowPrimaryButtonSingle: { borderRadius: 8, marginTop: 0, minHeight: 40, paddingHorizontal: 14, paddingVertical: 7, shadowOpacity: 0.1, shadowRadius: 6 },
-  recordFlowPrimaryWrap: { flex: 0, width: 92 },
-  recordFlowPrimaryWrapSingle: { flex: 0, width: 92 },
+  recordFlowPrimaryWrap: { flex: 0, width: 108 },
+  recordFlowPrimaryWrapSingle: { flex: 0, width: 108 },
   recordFlowPrimaryWrapSubmit: { width: 124 },
   recordFlowPrimaryWrapResubmit: { width: 160 },
   recordFlowScrollContent: { flexGrow: 1, paddingBottom: 32 },
@@ -13020,7 +13301,9 @@ const styles = StyleSheet.create({
   recordFloatingErrorText: { ...typography.bodySmall, color: "#b42318", fontSize: 10, lineHeight: 14, marginTop: 3 },
   recordFloatingLabelRaised: { color: "#0f766e" },
   recordPersonalForm: { backgroundColor: "transparent", borderRadius: 0, paddingBottom: 0, paddingHorizontal: 0, paddingTop: 0 },
-  recordPersonalSectionHeader: { marginBottom: 6 },
+  recordPersonalSectionHeader: { marginBottom: 8 },
+  recordPersonalPrompt: { marginBottom: 0 },
+  recordPersonalFieldGroup: { width: "100%", gap: 8 },
   recordPersonalGrid: { width: "100%", gap: 14 },
   recordPersonalGridItem: { width: "100%", minHeight: 76, padding: 0 },
   recordPhotoCard: { width: "100%", backgroundColor: "#fff", borderRadius: 12, padding: 16, borderWidth: 1, borderColor: "#badfd6" },
@@ -13028,7 +13311,7 @@ const styles = StyleSheet.create({
   recordSafetyImage: { width: "100%", aspectRatio: 1999 / 786 },
   recordLandingNext: { alignSelf: "flex-end", alignItems: "center", justifyContent: "center", minHeight: 48, minWidth: 104, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10, backgroundColor: "#0f8f82" },
   recordLandingNextText: { ...typography.button, color: "#fff", fontSize: 14 },
-  recordGuardianSectionHeader: { marginBottom: 6, width: "100%" },
+  recordGuardianSectionHeader: { marginBottom: 0, width: "100%" },
   recordPhysicalGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   recordPhysicalGridItem: { marginBottom: 12, width: "47.5%" },
   recordPhysicalInput: { borderRadius: 10, height: 46, minHeight: 46, paddingHorizontal: 11 },
@@ -13047,7 +13330,12 @@ const styles = StyleSheet.create({
   recordSectionIcon: { alignItems: "center", backgroundColor: "#e6f8f3", borderRadius: 16, height: 32, justifyContent: "center", marginRight: 10, width: 32 },
   recordSectionKicker: { ...typography.bodySmall, color: "#5c7771", fontSize: 11, lineHeight: 15 },
   recordSectionSubtitle: { ...typography.bodySmall, color: "#5c7771", fontSize: 12, lineHeight: 17, marginTop: 2 },
-  recordSectionTitle: { ...typography.section, color: "#0f766e", fontSize: 17, letterSpacing: 0.35, lineHeight: 22, marginTop: 1, textTransform: "uppercase" },
+  recordSectionTitle: { ...typography.section, color: "#111827", fontSize: 17, letterSpacing: 0.35, lineHeight: 22, marginTop: 1, textTransform: "uppercase" },
+  schoolIdCard: { marginTop: 14, gap: 12, padding: 14, borderWidth: 1, borderColor: "#c8e6dd", borderRadius: 14, backgroundColor: "#ffffff" },
+  schoolIdCardError: { borderColor: "#b42318" },
+  schoolIdPreview: { width: "100%", height: 190, maxWidth: 420, alignSelf: "center", borderRadius: 8 },
+  schoolIdRemove: { minHeight: 44, padding: 12, alignItems: "center" },
+  schoolIdError: { ...typography.bodySmall, color: "#b42318", flexShrink: 1 },
   medicalHistoryPrompt: { ...typography.buttonSmall, color: "#175d53", fontSize: 12, lineHeight: 19, marginBottom: 14 },
   recordStartContent: { backgroundColor: "#c9f7e9", flexGrow: 1, padding: 16, paddingBottom: 32 },
   recordStatusContent: { backgroundColor: "#c9f7e9", flexGrow: 1, padding: 20, paddingBottom: 32 },
@@ -13064,7 +13352,7 @@ const styles = StyleSheet.create({
   smpePreviewMark: { color: "#111111", fontWeight: "700", includeFontPadding: false, textAlign: "center", textAlignVertical: "center" },
   recordStatusCard: { backgroundColor: "#ffffff", borderColor: "#bde4da", borderRadius: 22, borderWidth: 1, gap: 18, padding: 18 },
   medicalHistoryEmptySectionTitle: { ...typography.section, color: colors.text, flexShrink: 1, marginBottom: 12 },
-  medicalHistoryEmptyCard: { ...cardSurface, alignItems: "center", borderRadius: 24, minHeight: 350, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 30 },
+  medicalHistoryEmptyCard: { alignItems: "center", minHeight: 350, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 30 },
   medicalHistoryEmptyIllustration: { alignSelf: "center", backgroundColor: "transparent", height: 190, marginBottom: 18, maxWidth: "100%", width: 210 },
   medicalHistoryEmptyTitle: { ...typography.sectionLarge, color: colors.text, textAlign: "center" },
   medicalHistoryEmptyText: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: 10, maxWidth: 500 },
@@ -13078,6 +13366,12 @@ const styles = StyleSheet.create({
   recordStatusCardTitle: { ...typography.section, color: "#173f3c", flexShrink: 1, fontSize: 16, lineHeight: 22 },
   recordSubmittedTitle: { ...typography.section, color: "#173f3c", marginBottom: 16 },
   recordSubmittedContent: { paddingHorizontal: 18 },
+  recordSubmittedLanding: { alignItems: "center", alignSelf: "center", justifyContent: "center", maxWidth: 720, minHeight: 350, paddingHorizontal: 16, paddingVertical: 30, width: "100%" },
+  recordSubmittedLandingTitle: { alignSelf: "stretch", flexShrink: 1, fontSize: 17, lineHeight: 24, minWidth: 0, textAlign: "center" },
+  // Latest square PNGs share the same uncropped frame as Medical Records.
+  recordSubmittedIllustrationFrame: { alignItems: "center", justifyContent: "center", height: 210, marginBottom: 18, maxWidth: "100%", width: 210 },
+  recordSubmittedIllustration: { flexShrink: 1, height: 210, width: 210, maxWidth: "100%" },
+  recordSubmittedHistoryLink: { ...typography.medium, color: colors.accent, textDecorationLine: "underline" },
   recordSubmittedCard: { borderColor: "#0f8f82", borderRadius: 14, borderWidth: 2, gap: 14, marginBottom: 16, padding: 18 },
   recordSubmittedOverview: { gap: 20 },
   recordSubmittedOverviewPressed: { opacity: 0.85 },
@@ -13089,7 +13383,7 @@ const styles = StyleSheet.create({
   recordSubmittedHeader: { alignItems: "flex-start", gap: 8 },
   recordSubmittedHeading: { alignItems: "center", flex: 1, flexDirection: "row", minWidth: 0 },
   recordSubmittedLogo: { backgroundColor: "transparent", flexShrink: 0 },
-  recordSubmittedCardTitle: { ...typography.section, color: "#214c44", flexShrink: 1, minWidth: 0, width: "100%" },
+  recordSubmittedCardTitle: { ...typography.section, color: "#111827", flexShrink: 1, minWidth: 0, width: "100%", textAlign: "center" },
   recordSubmittedBadge: { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: "#e7f8f2", borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5 },
   recordSubmittedBadgeText: { includeFontPadding: false, minWidth: 0 },
   recordSubmittedBadgePending: { backgroundColor: "#fff3cf", borderColor: "#f4dc9e" },
@@ -13115,6 +13409,10 @@ const styles = StyleSheet.create({
   recordReviewHeading: { ...typography.section, color: "#174f47", marginTop: 18, marginBottom: 7 },
   recordReviewHeadingFirst: { marginTop: 0 },
   recordReviewCard: { paddingTop: 18 },
+  recordReviewSectionHeader: { marginBottom: 8 },
+  recordReviewPrompt: { marginBottom: 0 },
+  schoolIdReviewCard: { alignSelf: "stretch", marginTop: 8, marginBottom: 12, padding: 12, gap: 8 },
+  schoolIdReviewTitle: { marginTop: 0, marginBottom: 0 },
   recordReviewLogo: { alignSelf: "center", height: 88, marginBottom: 16, width: 88 },
   recordReviewLabel: { ...typography.bodySmall, color: "#66807a", flex: 1, paddingRight: 12 },
   recordReviewRow: { borderBottomColor: "#e4eeeb", borderBottomWidth: 1, flexDirection: "row", paddingVertical: 8 },
@@ -13292,6 +13590,21 @@ const styles = StyleSheet.create({
     marginBottom: sy(44),
     marginTop: sy(2),
     width: sx(822),
+  },
+  signupPasswordRuleList: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: sx(30),
+    marginBottom: sy(24),
+    maxWidth: "100%",
+  },
+  signupPasswordRuleColumn: {
+    flex: 1,
+    gap: sy(12),
+    minWidth: 0,
+  },
+  signupPasswordRuleText: {
+    flexShrink: 1,
   },
   passwordRuleRow: {
     alignItems: "center",

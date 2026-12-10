@@ -77,13 +77,17 @@ test('PIN login and Profile both mount the same privacy-covered logout confirmat
   assert.match(logout.getText(ast), /setLogoutConfirmVisible\(false\)/, 'Completed logout cannot leave a popup open for the next account');
 });
 
-test('the shared popup uses a short logout question, clear actions and fitting card at phone and tablet sizes', async () => {
+test('the shared popup shows the requested logout message, clear actions and fitting card at phone and tablet sizes', async () => {
   for (const [width, height] of [[320, 568], [360, 800], [768, 1024]]) {
     const f = await fixture(width, height);
     assert.equal(f.tree.toJSON(), null); assert.deepEqual(f.calls, []);
     await f.show();
     const text = JSON.stringify(f.tree.toJSON());
-    assert.match(text, /Log out\?/); assert.doesNotMatch(text, /Are you sure|your Alphastar account/);
+    assert.match(text, /Log out\?/);
+    const message = f.tree.root.findByProps({ children: 'Are you sure you want to log out of your Alphastar account?' });
+    assert.equal(message.props.style, f.styles.resetSuccessText);
+    assert.equal(message.props.style.textAlign, 'center');
+    assert.equal(message.props.style.fontSize, 14);
     const popup = f.tree.root.findByType('Popup');
     assert.equal(popup.props.animationType, 'fade'); assert.equal(popup.props.transparent, true);
     const no = f.tree.root.findByProps({ accessibilityLabel: 'No, stay logged in' });

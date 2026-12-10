@@ -68,6 +68,17 @@ test('clearing patient drafts never clears a UID containing that same prefix', a
   assert.equal((await createPatientDraftStore(disk).read('patient.one', 'smpe')).text, 'two');
 });
 
+test('explicit Save draft is durable across a cold start and reports disk/encryption failures without clearing memory', async () => {
+ const disk=storage(),store=createPatientDraftStore(disk),value={personal:{firstName:'Synthetic draft'}};
+ await store.persist('patient','smpe',value);
+ assert.equal((await createPatientDraftStore(disk).read('patient','smpe')).personal.firstName,'Synthetic draft');
+ const failed=createPatientDraftStore({...storage(),write:async()=>{throw Error('Encrypted storage unavailable');}});
+ await assert.rejects(failed.persist('patient','mape',value),/Encrypted storage unavailable/);
+ assert.equal(failed.peek('patient','mape'),value);
+ const epoch=store.generation('patient');await store.clearAccount('patient');
+ await assert.rejects(store.persist('patient','smpe',value,epoch),/account changed/);
+});
+
 test('a disk read begun before successful submission cannot resurrect the cleared draft', async () => {
   const disk = storage(); let finish;
   const store = createPatientDraftStore({ ...disk, read: () => new Promise(resolve => { finish = resolve; }) });
@@ -175,16 +186,16 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
     useKeyboardFormScroll: () => ({ bottomInset: 0, resetToTop: () => {} }), useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
     useWindowDimensions: () => ({ width: 360, fontScale: 1 }),
     submittedSmpeHeaderLayout: load('src/lib/smpeSubmittedHeader.ts').submittedSmpeHeaderLayout,
-    Keyboard: { addListener: () => ({ remove() {} }), dismiss() {} }, Platform: { OS: 'android' },
+    Keyboard: { addListener: () => ({ remove() {} }), dismiss() {} }, BackHandler: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'android' },
     styles: {}, personalBackgroundFields: [['firstName', 'First name'], ['lastName', 'Last name']],
     medicalHistoryQuestions: [['allergy', 'Allergies']], physicalAssessmentFields: [['remarks', 'Remarks']],
     keyboardPersonalFieldKeys: ['firstName', 'lastName'], personalChoiceOptions: {}, guardianPersonalFieldKeys: new Set(),
     isPatientSubmittedSmpeRecord: () => true, formatDate: () => '', friendlyErrorMessage: error => error.message,
-    recordHeaderImage: '', recordSafetyImage: '', recordPaperPreviewImage: '', profileLogoImage: '',
+    recordHeaderImage: '', recordSafetyImage: '', recordPaperPreviewImage: '', profileLogoImage: '', approvedFormImage: '',
     Alert: { alert() {} },
   };
-  for (const name of ['ScrollView', 'View', 'Text', 'Image', 'Pressable', 'TextInput', 'AppIcon', 'Modal',
-    'KeyboardAvoidingView', 'FloatingPatientInput', 'PrimaryButton', 'ChoiceField', 'DateOfBirthPicker', 'SmpePrintPreview', 'ExaminationKindSelector']) context[name] = name;
+  for (const name of ['ScrollView', 'View', 'Text', 'Image', 'Pressable', 'TextInput', 'AppIcon', 'Modal', 'ActivityIndicator',
+    'KeyboardAvoidingView', 'FloatingPatientInput', 'PrimaryButton', 'ChoiceField', 'DateOfBirthPicker', 'SmpePrintPreview', 'ExaminationKindSelector', 'SchoolIdPreview']) context[name] = name;
   vm.runInNewContext(ts.transpileModule(`${recordFunction.getText(ast)}; exports.Records = Records;`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText, context);
@@ -202,22 +213,25 @@ test('the actual SMPE form resumes its field groups after remount and clears onl
     const node = tree.root.findAllByType(type).find(predicate); assert.ok(node, `Missing ${type}`); await node.props.onPress(); await store.flush();
   }); };
   const input = name => tree.root.findAllByType('FloatingPatientInput').find(node => node.props.label === name);
-  const openForm = async () => { await act(()=>tree.root.findByType('ExaminationKindSelector').props.onChange('smape')); await press('Pressable', node=>node.findAllByType('Text').some(text=>text.props.children==='Next')); };
+  const openForm = async () => { await act(()=>tree.root.findByType('ExaminationKindSelector').props.onChange('smape')); await press('Pressable', node=>node.findAllByType('Text').some(text=>text.props.children==='Continue')); };
   await mount(); await openForm();
   await act(async () => { input('First name').props.onChangeText('Draft first name'); input('Last name').props.onChangeText('Draft last name'); await store.flush(); });
   const saved = store.peek('one', 'smpe');
-  store.save('one', 'smpe', { ...saved, history: { allergy: 'yes' }, details: { allergy: 'Draft allergy detail' }, physical: { ...saved.physical, remarks: 'Draft remarks' } });
+  const schoolIdPhoto = require('../backend/test/helpers/school-id');
+  store.save('one', 'smpe', { ...saved, schoolIdPhoto, history: { allergy: 'yes' }, details: { allergy: 'Draft allergy detail' }, physical: { ...saved.physical, remarks: 'Draft remarks' } });
   await store.flush(); await act(() => tree.unmount());
   await mount(); await openForm();
   assert.equal(input('First name').props.value, 'Draft first name');
   assert.equal(input('Last name').props.value, 'Draft last name');
   assert.equal(store.peek('one', 'smpe').details.allergy, 'Draft allergy detail');
   assert.equal(store.peek('one', 'smpe').physical.remarks, 'Draft remarks');
-  for (let i = 0; i < 2; i++) await press('PrimaryButton', node => node.props.label === 'Next');
-  await press('PrimaryButton', node => node.props.label === 'Submit form');
+  assert.equal(store.peek('one', 'smpe').schoolIdPhoto, schoolIdPhoto);
+  for (let i = 0; i < 2; i++) await press('PrimaryButton', node => node.props.label === 'Continue');
+  await press('PrimaryButton', node => node.props.label === 'Submit');
   assert.ok(store.peek('one', 'smpe'), 'Failed submit keeps all draft groups');
+  assert.equal(store.peek('one', 'smpe').schoolIdPhoto, schoolIdPhoto, 'Failed submit preserves student proof');
   shouldFail = false;
-  await press('PrimaryButton', node => node.props.label === 'Submit form');
+  await press('PrimaryButton', node => node.props.label === 'Submit');
   assert.equal(store.peek('one', 'smpe'), undefined); await act(() => tree.unmount());
 });
 

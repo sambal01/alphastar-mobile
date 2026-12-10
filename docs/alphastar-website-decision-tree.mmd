@@ -1,0 +1,61 @@
+---
+title: AlphaStar Website Decision Tree
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    primaryColor: '#ffffff'
+    primaryTextColor: '#171717'
+    primaryBorderColor: '#404040'
+    lineColor: '#404040'
+    edgeLabelBackground: '#ffffff'
+    fontSize: '15px'
+  flowchart:
+    curve: linear
+    nodeSpacing: 26
+    rankSpacing: 32
+    padding: 10
+---
+flowchart TD
+    accTitle: AlphaStar website decision tree
+    accDescr: Public visitor paths for clinic information, contact, Android download, and Chat with Us.
+
+    start(["Start"]) --> home["Open the AlphaStar website"]
+    home --> navigate{"What would the visitor<br/>like to do?"}
+    navigate -->|Browse| information[/"Show clinic details, services,<br/>hours, FAQs, or policies"/]
+    navigate -->|Contact| contact[/"Show contact details and location"/]
+    navigate -->|Chat with Us| chat{"Choose a help<br/>option"}
+    navigate -->|Download app| download["Select Download for Android"]
+    navigate -->|Leave website| finish(["End"])
+
+    %% Direct contact
+    contact --> contactChoice{"Open a contact<br/>link?"}
+    contactChoice -->|Yes| channel["Open Messenger,<br/>email, or directions"]
+    contactChoice -->|No| keepBrowsing["Keep browsing"]
+
+    %% Android app download
+    download --> linkReady{"Valid APK link<br/>configured?"}
+    linkReady -->|Yes| apk["Open the Android APK download link"]
+    linkReady -->|No| downloadHelp[/"Show a notice to ask staff for the link"/]
+
+    %% Help Bot and guest staff support
+    chat -->|Help Bot| question[/"Choose a topic or type a question"/]
+    question --> answerKnown{"Can the Help Bot<br/>answer?"}
+    answerKnown -->|Yes| answer[/"Show a rule-based reply"/]
+    answerKnown -->|No| clarify[/"Ask for clarification or offer staff support"/]
+    answer --> nextQuestion["Ask another question or close chat"]
+    clarify --> nextQuestion
+
+    chat -->|Talk to Staff Support| staff["Show staff support options"]
+    staff -->|Chat with staff| hasChat{"Active guest<br/>chat?"}
+    hasChat -->|Yes| resume["Reopen the same chat"]
+    hasChat -->|No| guestForm[/"Enter name and email,<br/>give consent, and open chat"/]
+    resume --> supportOpen{"Is staff support<br/>open?"}
+    guestForm --> supportOpen
+    supportOpen -->|No| afterHours[/"Show daily staff support hours<br/>7 AM to 5 PM Philippine time"/]
+    supportOpen -->|Yes| staffChat["Request a connection or resume messaging"]
+    staffChat --> endChoice{"End the staff<br/>conversation?"}
+    endChoice -->|Yes| endChat["End with optional feedback<br/>and return to the chat menu"]
+    endChoice -->|No| stay["Keep chatting or use Back<br/>to return to the menu"]
+
+    chat -->|Close chat| returnToSite["Return to website browsing"]

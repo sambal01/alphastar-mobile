@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { typography } from "../theme/typography";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import AppIcon from "./AppIcon";
 import { cardSurface, colors, layout } from "../theme/layout";
@@ -49,19 +49,21 @@ export default function BookingDatePicker({ value, onChange, initiallyExpanded =
   const selectedDayState = bookingDayState(current?.days.find(day => day.date === value));
   const selectedAvailable = !invalid && (!checksAvailability || !error && selectedDayState === "available");
   const selectedUnavailable = !invalid && checksAvailability && Boolean(current) && selectedDayState !== "available";
+  const availabilityLoading = checksAvailability && !current && !error;
   useEffect(() => { onValidity?.(selectedAvailable); }, [value, selectedAvailable, onValidity]);
   const toggle = () => {
     if (!open) setMonth(!invalid ? value.slice(0, 7) : today.slice(0, 7));
     setOpen(!open);
   };
   return <View style={[styles.section, style]}>
-    <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={`Preferred date, ${bookingDateLabel(value)}${selectedUnavailable ? ", unavailable" : ""}`} accessibilityState={{ expanded: open }} style={[styles.field, open && styles.focused, selectedUnavailable && styles.unavailable]}>
+    <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={`Preferred date, ${bookingDateLabel(value)}${selectedUnavailable ? ", unavailable" : ""}`} accessibilityState={{ expanded: open, busy: availabilityLoading }} style={[styles.field, open && styles.focused, selectedUnavailable && styles.unavailable]}>
       <AppIcon name="calendar" size={21} color="#0f8f82" />
       <Text style={styles.value}>{bookingDateLabel(value)}</Text>
       <AppIcon name={open ? "chevron-up" : "chevron-down"} size={20} color="#52706a" />
     </Pressable>
     {invalid && <Text style={[styles.hint, styles.error]}>Choose today or a future date for your visit.</Text>}
-    {checksAvailability && (Boolean(error) || !current) && <Text style={styles.hint}>{error || "Checking availability..."}</Text>}
+    {availabilityLoading && <View accessibilityLiveRegion="polite" style={styles.progress}><ActivityIndicator size="small" color="#0f766e" /><Text style={styles.progressText}>Checking availability…</Text></View>}
+    {checksAvailability && Boolean(error) && <Text accessibilityRole="alert" style={styles.hint}>{error}</Text>}
     {!!error && <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)} style={styles.retry}><Text style={styles.retryText}>Retry availability</Text></Pressable>}
     {open && <View style={styles.calendar}>
       <View style={styles.heading}>
@@ -110,6 +112,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   error: { color: "#ae3d37" },
+  progress: { marginTop: 8, flexDirection: "row", alignItems: "center", gap: 8 },
+  progressText: { ...typography.bodySmall, color: "#637b74" },
   calendar: { ...cardSurface, padding: 8, marginTop: 16 },
   heading: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
   arrow: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },

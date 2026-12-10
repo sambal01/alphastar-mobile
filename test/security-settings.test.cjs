@@ -12,6 +12,10 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/theme/typography.ts',
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText, { exports: typographyExports });
 const typography = typographyExports.typography;
+const passwordRuleExports = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/passwordRules.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS },
+}).outputText, { exports: passwordRuleExports });
 const appSource = fs.readFileSync('src/App.tsx', 'utf8');
 const appAst = ts.createSourceFile('App.tsx', appSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function findAppNode(predicate, node = appAst) {
@@ -59,6 +63,7 @@ async function fixture(overrides = {}) {
     if (name === './PatientPrivacyBoundary') return { PatientModal: ({ visible, children }) => visible ? children : null };
     if (name === '../lib/api') return api;
     if (name === '../lib/patientPin') return { patientPin: local };
+    if (name === '../lib/passwordRules') return passwordRuleExports;
     if (name === '../lib/useKeyboardFormScroll') return { useKeyboardFormScroll: () => ({ scrollRef: { current: null }, bottomInset: overrides.keyboardInset || 0 }) };
     if (name === '../theme/layout') return { cardSurface: {}, colors, headerDividerShadow };
     if (name === '../theme/typography') return { typography };
@@ -78,6 +83,11 @@ async function fixture(overrides = {}) {
     async tap(label) { await act(async () => { await this.button(label).props.onPress(); }); },
     async enter(digits) { for (const key of digits) await this.tap(key); },
     async type(label, value) { await act(() => tree.root.findAllByType('Input').find(node => node.props.accessibilityLabel === label).props.onChangeText(value)); },
+    async fillPasswords(current = 'OldPassword1!') {
+      await this.type('Current password', current);
+      await this.type('New password', 'NewPassword1!');
+      await this.type('Confirm new password', 'NewPassword1!');
+    },
     async back() { await act(() => { assert.equal([...handlers][0](), true); }); },
     async advance(ms) { time += ms; await act(() => { for (const tick of timers) tick(); }); },
     async resume() { await act(() => { for (const handler of appHandlers) handler('active'); }); },
@@ -128,7 +138,8 @@ test('Security Settings uses the other pages left-aligned app heading and back a
       assert.equal(header.parent.type, 'SafeArea', 'The header stays above the scrolling form');
       assert.equal(titleStyle.fontFamily, references.notificationTitle.fontFamily);
       assert.equal(titleStyle.fontWeight, references.notificationTitle.fontWeight);
-      assert.equal(titleStyle.color, references.notificationTitle.color);
+      assert.equal(titleStyle.color, references.medicalHistoryHeaderTitle.color);
+      assert.equal(titleStyle.textTransform, 'uppercase');
       assert.equal(titleStyle.textAlign, 'left'); assert.equal(titleStyle.flex, 1); assert.equal(titleStyle.minWidth, 0);
       assert.equal(titleStyle.fontSize, references.medicalHistoryHeaderTitle.fontSize);
       assert.equal(titleStyle.lineHeight, references.medicalHistoryHeaderTitle.lineHeight);
@@ -394,7 +405,9 @@ test('Change password omits the instruction and brings the three labeled fields 
       assert.equal(field.findByType('Input').props.accessibilityLabel, label);
       assert.equal(field.findByType('Input').props.secureTextEntry, true);
     });
-    assert.match(f.text(), /Use at least 8 characters/); assert.ok(f.button('Send OTP'));
+    assert.match(f.text(), /8 characters minimum/);
+    assert.match(f.text(), /Passwords match, not met/);
+    assert.equal(f.button('Send OTP').props.disabled, true);
     assert.equal(f.tree.root.findByType('Scroll').props.contentContainerStyle[1].paddingBottom, 244);
     await f.close();
   }
@@ -428,7 +441,7 @@ test('security password keyboard Next advances fields and Done keeps the existin
 
 test('wrong current password cannot send a code or show success', async () => {
   const f = await fixture({ api: { async beginPatientPasswordChange() { throw new Error('Current password is incorrect.'); } } });
-  await f.tap('Change password'); await f.tap('Send OTP');
+  await f.tap('Change password'); await f.fillPasswords('IncorrectCurrent1!'); await f.tap('Send OTP');
   assert.match(f.text(), /Current password is incorrect/); assert.doesNotMatch(f.text(), /Congratulations/); await f.close();
 });
 
@@ -463,7 +476,7 @@ test('wrong OTP never shows success, clears the entered code and retains resend/
 });
 
 test('minimizing retains the OTP form, while wall-clock expiry and resend limits keep working on resume', async () => {
-  const f = await fixture(); await f.tap('Change password'); await f.tap('Send OTP');
+  const f = await fixture(); await f.tap('Change password'); await f.fillPasswords(); await f.tap('Send OTP');
   await f.type('6-digit password verification code', '123456');
   await f.tap('Resend password verification code'); assert.equal(f.calls.length, 1);
   await f.advance(31000); await f.resume(); assert.equal(f.tree.root.findByType('Input').props.value, '123456');
@@ -477,7 +490,7 @@ test('repeated send/verify taps cannot start parallel security operations', asyn
   let finishSend, finishChange;
   const f = await fixture({ api: { beginPatientPasswordChange() { f.calls.push(['send']); return new Promise(resolve => { finishSend = resolve; }); } },
     props: { onChangePassword() { f.calls.push(['password']); return new Promise(resolve => { finishChange = resolve; }); } } });
-  await f.tap('Change password'); const send = f.button('Send OTP').props.onPress;
+  await f.tap('Change password'); await f.fillPasswords(); const send = f.button('Send OTP').props.onPress;
   await act(async () => { send(); send(); }); await f.back(); assert.deepEqual(f.calls, [['send']]);
   await act(async () => finishSend({ challengeToken: 'challenge', maskedEmail: 'p***@example.test', expiresIn: 300, resendAfterSeconds: 30 }));
   await f.type('6-digit password verification code', '123456'); await f.tap('Verify OTP and change password'); await f.tap('Verify OTP and change password'); await f.back();
@@ -487,7 +500,7 @@ test('repeated send/verify taps cannot start parallel security operations', asyn
 test('leaving while email is sending cannot revive an unmounted security screen', async () => {
   let finish;
   const f = await fixture({ api: { beginPatientPasswordChange() { return new Promise(resolve => { finish = resolve; }); } } });
-  await f.tap('Change password'); await f.tap('Send OTP'); await f.close();
+  await f.tap('Change password'); await f.fillPasswords(); await f.tap('Send OTP'); await f.close();
   await act(async () => finish({ challengeToken: 'challenge', maskedEmail: 'p***@example.test', expiresIn: 300, resendAfterSeconds: 30 }));
   assert.equal(f.tree.toJSON(), null); assert.equal(f.calls.length, 0);
 });

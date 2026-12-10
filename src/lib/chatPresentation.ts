@@ -28,13 +28,14 @@ const TAGALOG_LABELS: Record<string, string> = {
   "Prepare a Support Message": "Gumawa ng Message para sa Staff",
   "Copy message": "Kopyahin ang message",
   "Terms and Conditions": "Mga Tuntunin at Kundisyon", "View Terms and Conditions": "Basahin ang Terms and Conditions",
-  "PIN and Authenticator Help": "Tulong sa PIN at Authenticator", "Forgot PIN": "Nakalimutang PIN",
+  "PIN and Authenticator Help": "Tulong sa PIN at Authenticator", "Security Settings": "Security Settings", "Forgot PIN": "Nakalimutang PIN",
   "Authenticator Setup and Sign-in": "Pag-setup at Sign-in sa Authenticator", "Lost Authenticator or Recovery Codes": "Nawalang Authenticator o Recovery Codes",
   "Open Security Settings": "Buksan ang Security Settings", "Open Medical History": "Buksan ang Medical History", "Open Appointment Schedule": "Buksan ang Appointment Schedule",
   "About Home Services": "Tungkol sa Home Service", "About Medical Records": "Tungkol sa Medical Records",
   "Back to Main Menu": "Balik sa Menu", "Clinic Schedule": "Oras ng Clinic", "All Services Offered": "Mga Serbisyo",
   "Vehicle Parking": "Paradahan", "Home Service": "Home Service", "Is Alphastar Licensed?": "Lisensyado ba ang Alphastar?",
   "Book an Appointment": "Tingnan ang Appointment Records", "Visit Clinic Website": "Buksan ang Website ng Clinic",
+  "View All Clinic Services": "Tingnan ang Lahat ng Serbisyo",
   "Back to About Alphastar": "Balik sa Tungkol sa Alphastar", "Go to Book Appointment": "Tingnan ang Appointment Records",
   "Ask Staff Support": "Magtanong sa Support", "Back to About the App": "Balik sa Tungkol sa App",
   "Go to Medical Records": "Buksan ang Medical Records", "Edit your latest form": "I-edit ang pinakabagong form",
@@ -49,6 +50,7 @@ const TAGALOG_LABELS: Record<string, string> = {
 };
 export function assistantActionLabel(label: string, language: ChatLanguage) {
   const currentLabel = ["Continue with AlphaStar Assistant"].includes(label) ? "Back to Main Menu"
+    : label === "PIN and Authenticator Help" ? "Security Settings"
     : ["Book an Appointment", "Go to Book Appointment", "Confirm appointment request", "Edit details"].includes(label) ? "View Appointment Records"
     : label.replace(/Agent Support/g, "Staff Support");
   return language === "english" ? currentLabel : TAGALOG_LABELS[currentLabel] || currentLabel;
@@ -145,5 +147,5 @@ export function assistantRequestedLanguage(input: string): ChatLanguage | undefi
 }
 
 export function assistantNavigates(actionId: string) {
-  return ["book", "open-records", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "license-source", "connect-human"].includes(actionId);
+  return ["book", "open-records", "open-privacy-policy", "open-terms-and-conditions", "open-schedule", "open-medical-history", "open-security-settings", "edit-smpe", "clinic-website", "clinic-services", "license-source", "connect-human"].includes(actionId);
 }

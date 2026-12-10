@@ -43,7 +43,7 @@ export function isBookingBackendUnavailable(error: unknown): error is BookingBac
 // Mutations carry a stable appointment id so a transport retry is idempotent.
 export async function bookingRequest<T>(session: Session, path: string, body?: unknown): Promise<T> {
   if (!alphastarApiBaseUrlCandidates.length) {
-    const error = new Error("Clinic booking is not configured for this app. Please contact the clinic.") as BookingBackendUnavailableError;
+    const error = new Error("The clinic server is not configured for this app. Please contact the clinic.") as BookingBackendUnavailableError;
     error.code = "BOOKING_BACKEND_UNAVAILABLE";
     throw error;
   }
@@ -63,7 +63,7 @@ export async function bookingRequest<T>(session: Session, path: string, body?: u
           ? result.error
           : typeof result?.message === "string"
             ? result.message
-            : "Unable to update the booking.";
+            : "The clinic server could not complete your request.";
         const error = new Error(message) as Error & { code?: string; status: number };
         if (typeof result?.code === "string") error.code = result.code;
         error.status = response.status;
@@ -76,7 +76,7 @@ export async function bookingRequest<T>(session: Session, path: string, body?: u
       clearTimeout(timeout);
     }
   }
-  const error = new Error("Appointment booking is reconnecting. Please keep this screen open.") as BookingBackendUnavailableError;
+  const error = new Error("The clinic server is temporarily unavailable. Check your connection and try again.") as BookingBackendUnavailableError;
   error.code = "BOOKING_BACKEND_UNAVAILABLE";
   throw error;
 }

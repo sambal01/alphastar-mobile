@@ -35,7 +35,9 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
   const [maskedEmail, setMaskedEmail] = useState("");
   const [challengeToken, setChallengeToken] = useState("");
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<"send" | "resend" | "verify" | null>(null);
+  const pending = useRef(false);
+  const busy = Boolean(action);
   const [error, setError] = useState("");
   const [expiresIn, setExpiresIn] = useState(0);
   const [resendIn, setResendIn] = useState(0);
@@ -60,13 +62,15 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
   }, [step]);
 
   async function sendCode(resend = false) {
+    if (pending.current) return;
     const normalizedEmail = email.trim().toLowerCase();
     if (!emailPattern.test(normalizedEmail)) {
       setError("Enter the email address registered to your patient account.");
       return;
     }
     if (resend && resendIn > 0) return;
-    setBusy(true);
+    pending.current = true;
+    setAction(resend ? "resend" : "send");
     setError("");
     Keyboard.dismiss();
     try {
@@ -85,11 +89,13 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "We couldn't send the code. Please try again.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      setAction(null);
     }
   }
 
   async function verifyCode() {
+    if (pending.current) return;
     if (!/^\d{6}$/.test(code)) {
       setError("Enter the complete 6-digit code sent to your email.");
       return;
@@ -98,7 +104,8 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
       setError("This code has expired. Request a new code to continue.");
       return;
     }
-    setBusy(true);
+    pending.current = true;
+    setAction("verify");
     setError("");
     Keyboard.dismiss();
     let verifiedSession: Session | null = null;
@@ -109,7 +116,8 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
       inputRef.current?.focus();
       setError(cause instanceof Error ? cause.message : "We couldn't verify the code. Please try again.");
     } finally {
-      setBusy(false);
+      pending.current = false;
+      setAction(null);
     }
     if (verifiedSession) onVerified(verifiedSession);
   }
@@ -148,8 +156,9 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
               />
             </View>
             {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void sendCode()} style={[s.primary, compact && s.compactPrimary, busy && s.disabled]}>
-              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={s.primaryText}>Proceed</Text>}
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: action === "send", disabled: busy }} disabled={busy} onPress={() => void sendCode()} style={[s.primary, compact && s.compactPrimary, busy && s.disabled, action === "send" && s.progress]}>
+              {action === "send" && <ActivityIndicator size="small" color="#ffffff" />}
+              <Text style={s.primaryText}>{action === "send" ? "Sending code…" : "Proceed"}</Text>
             </Pressable>
             <Text style={s.footnote}>We’ll email a one-time verification code. Your PIN stays private and is linked to this patient account.</Text>
           </View>
@@ -186,11 +195,13 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
             </View>
             <Text style={s.timer}>{expiresIn > 0 ? `Code expires in ${countdown(expiresIn)}` : "Code expired"}</Text>
             {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-            <Pressable accessibilityRole="button" disabled={busy || code.length !== 6} onPress={() => void verifyCode()} style={[s.primary, (busy || code.length !== 6) && s.disabled]}>
-              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={s.primaryText}>Verify OTP</Text>}
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: action === "verify", disabled: busy || code.length !== 6 }} disabled={busy || code.length !== 6} onPress={() => void verifyCode()} style={[s.primary, (busy || code.length !== 6) && s.disabled, action === "verify" && s.progress]}>
+              {action === "verify" && <ActivityIndicator size="small" color="#ffffff" />}
+              <Text style={s.primaryText}>{action === "verify" ? "Verifying OTP…" : "Verify OTP"}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={busy || resendIn > 0} onPress={() => void sendCode(true)} style={s.secondary}>
-              <Text style={[s.secondaryText, (busy || resendIn > 0) && s.secondaryDisabled]}>{resendIn > 0 ? `Resend code in ${countdown(resendIn)}` : "Resend code"}</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: action === "resend", disabled: busy || resendIn > 0 }} disabled={busy || resendIn > 0} onPress={() => void sendCode(true)} style={[s.secondary, action === "resend" && s.progress]}>
+              {action === "resend" && <ActivityIndicator size="small" color="#0f766e" />}
+              <Text style={[s.secondaryText, (busy || resendIn > 0) && s.secondaryDisabled]}>{action === "resend" ? "Resending code…" : resendIn > 0 ? `Resend code in ${countdown(resendIn)}` : "Resend code"}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setStep("email"); setCode(""); setError(""); }} style={s.changeEmail}>
               <Text style={s.secondaryText}>Change email address</Text>
@@ -203,6 +214,7 @@ export default function PatientPinRecoveryScreen({ initialEmail, patientUid, aut
 }
 
 const s = StyleSheet.create({
+  progress: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   page: { flex: 1, backgroundColor: "#c2ece3" },
   content: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 8, paddingBottom: 24 },
   compactContent: { paddingBottom: 16 },

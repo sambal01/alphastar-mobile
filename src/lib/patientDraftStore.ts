@@ -66,6 +66,17 @@ export function createPatientDraftStore(storage: Storage, now = Date.now) {
         await storage.write(entryKey, JSON.stringify({ version: 1, uid, form, savedAt: now(), value }));
       }).catch(() => undefined);
     },
+    persist<T>(uid: string, form: PatientDraftName, value: T, epoch = generation(uid)) {
+      if (!uid || epoch !== generation(uid)) return Promise.reject(Error("Your account changed. Please reopen the form."));
+      const entryKey = key(uid, form);
+      memory.set(entryKey, value);
+      // Unlike background autosave, an explicit Save draft reports disk/encryption errors.
+      return ordered(async () => {
+        if (epoch !== generation(uid) || memory.get(entryKey) !== value) throw Error("The draft changed. Please try saving again.");
+        await storage.write(entryKey, JSON.stringify({ version: 1, uid, form, savedAt: now(), value }));
+        if (epoch !== generation(uid)) throw Error("Your account changed. Please reopen the form.");
+      });
+    },
     remove(uid: string, form: PatientDraftName) {
       const entryKey = key(uid, form);
       // Block a disk read already in flight from resurrecting a submitted draft.

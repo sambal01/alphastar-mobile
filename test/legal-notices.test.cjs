@@ -35,7 +35,7 @@ function renderNotice(notice, width = 320, rejectLink = false) {
 }
 
 test('privacy and terms have one content revision, unique readable sections, and safe reference/contact links', () => {
-  assert.equal(LEGAL_NOTICES_UPDATED, 'November 5, 2026');
+  assert.equal(LEGAL_NOTICES_UPDATED, 'November 17, 2026');
   for (const notice of [privacyPolicyNotice, termsAndConditionsNotice]) {
     assert.equal(notice.updatedAt, LEGAL_NOTICES_UPDATED);
     assert.ok(notice.introduction.length > 60);
@@ -65,22 +65,34 @@ test('privacy covers current app features without claiming blanket consent, all-
   assert.doesNotMatch(sections.chat, /Clear Chat/);
   assert.match(sections.chat, /rule-based English\/Tagalog guides, not a generative AI service/);
   assert.match(sections['staff-chat'], /your account name, email and patient identifier are shared/);
-  assert.match(sections['staff-chat'], /Your booking reference and Help Bot transcript are not automatically shared/);
+  assert.match(sections['staff-chat'], /Your Help Bot transcript is not automatically shared/);
   assert.match(sections['staff-chat'], /authorized clinic staff/);
   assert.match(sections['staff-chat'], /ratings and comments are optional/);
   assert.match(sections['staff-chat'], /does not delete the saved staff transcript/);
-  assert.match(sections['staff-chat'], /feedback form is visible to authorized clinic staff/);
+  assert.match(sections['staff-chat'], /feedback controls is visible to authorized clinic staff/);
   assert.match(sections.chat, /not backed up or synchronized to another device/);
   assert.match(sections.records, /outside the app's access controls/);
+  assert.match(sections.records, /Medical Form History/);
+  assert.match(sections.records, /Patient access is view-only/);
+  assert.match(sections.records, /attached 1x1 patient photo/);
+  assert.match(sections.records, /saves it to Downloads rather than opening a sharing screen/);
+  assert.match(sections.notifications, /lock screen/);
+  assert.doesNotMatch(sections.chat, /Prepare a Support Message|Appointment details/);
   assert.ok(privacyPolicyNotice.sections.find(section => section.id === 'choices').links.some(link => link.url === 'https://privacy.gov.ph/data-privacy-act/'));
 });
 
-test('terms describe home-service confirmation, medical limits and respectful use, without introducing payment penalties or rights waivers', () => {
+test('terms describe current forms, read-only results, medical limits and respectful use without payment penalties or rights waivers', () => {
   const sections = Object.fromEntries(termsAndConditionsNotice.sections.map(section => [section.id, section.body]));
-  assert.match(sections.purpose, /does not book in-person/);
-  assert.match(sections.requests, /not a confirmed appointment/);
+  assert.match(sections.purpose, /does not provide appointment booking, patient queue management, or home-service requests/);
+  assert.match(sections.requests, /7:00 AM to 5:00 PM/);
   assert.match(sections.changes, /do not introduce an automatic charge, penalty, or refund promise/);
   assert.match(sections.smpe, /does not replace a clinician's examination/);
+  assert.match(sections.smpe, /one initial patient submission/);
+  assert.match(sections.smpe, /Patients do not fill in examination vital signs/);
+  assert.match(sections.smpe, /Profile > Account/);
+  assert.match(sections.results, /view-only for patients/);
+  assert.match(sections.results, /not removed by signing out/);
+  assert.doesNotMatch(JSON.stringify(termsAndConditionsNotice), /company\/occupation|Use Medical History|Profile > Staff Support/);
   assert.match(sections.support, /do not wait for this chat/);
   assert.match(sections.support, /neither is required to end a conversation/);
   assert.match(sections.privacy, /built-in staff messaging is covered by these notices/);
@@ -94,17 +106,20 @@ test('both notices use the exact privacy branding, body, section and divider sty
     assert.equal(f.tree.props.style, styles.privacyPolicyPage);
     assert.ok(f.nodes.some(node => node.type === 'View' && node.props.style === styles.privacyBrandRow));
     assert.ok(f.nodes.some(node => node.type === 'View' && node.props.style === styles.privacyPolicyRule));
-    const title = f.nodes.find(node => node.type === 'Text' && node.props.numberOfLines === 2);
+    const title = f.nodes.find(node => node.type === 'Text' && node.props.style === styles.privacyPolicyTitle);
     assert.equal(text(title), notice.brandTitle);
     assert.equal(title.props.accessibilityRole, 'header');
     assert.equal(flattened(title.props.style).flex, 1);
     assert.equal(flattened(title.props.style).minWidth, 0);
-    assert.equal(flattened(title.props.style).fontSize, Math.min(24, Math.max(16, (width - 140) / 9.2)));
+    assert.equal(flattened(title.props.style).fontSize, 20);
+    assert.equal(flattened(title.props.style).lineHeight, 28);
+    assert.equal(flattened(title.props.style).textTransform, 'uppercase');
+    assert.equal(flattened(title.props.style).fontFamily, typography.medicalPageTitle.fontFamily);
     assert.equal(f.nodes.filter(node => node.type === 'Text' && node.props.style === styles.privacySectionBody).length, notice.sections.length);
     assert.equal(f.nodes.filter(node => node.type === 'Text' && node.props.style === styles.privacySectionHeading).length, notice.sections.length);
     assert.ok(text(f.tree).includes(`Last updated: ${LEGAL_NOTICES_UPDATED}`));
     assert.doesNotMatch(text(f.tree), /September 25, 2026/);
-    assert.equal(styles.privacyPolicyFixedHeader.height, 54);
+    assert.equal(styles.privacyPolicyFixedHeader.minHeight, 70);
     assert.equal(styles.patientSectionHeader.borderBottomWidth, 1);
     assert.equal(styles.patientSectionHeader.borderTopWidth, undefined);
   }
@@ -128,7 +143,7 @@ test('contact and source links do nothing on render, open only their static URL 
   failed.nodes.find(node => node.type === 'Pressable').props.onPress();
   await Promise.resolve(); await Promise.resolve();
   assert.equal(failed.alerts.length, 1);
-  assert.match(failed.alerts[0][1], /Profile > Staff Support/);
+  assert.match(failed.alerts[0][1], /Chat With Us > Talk to Staff Support/);
 });
 
 test('Profile Privacy group includes a separated Terms and Conditions row that opens its own page', () => {
@@ -152,9 +167,9 @@ test('both legal pages use the fixed header and return to their originating chat
     const tree = vm.runInNewContext(compile(`(${header.getText(ast)})`), context), button = nodes(tree).find(node => node.type === 'Pressable');
     button.props.onPress();
     assert.deepEqual(calls, [screen === 'termsAndConditions' && !fromChat ? 'profile' : 'privacy-return']);
-    assert.equal(button.props.accessibilityLabel, fromChat ? 'Back to Chat With Us' : screen === 'termsAndConditions' ? 'Back to Profile' : 'Back to Medical Records');
+    assert.equal(button.props.accessibilityLabel, fromChat ? 'Back to Chat With Us' : screen === 'termsAndConditions' ? 'Back to Profile' : 'Back to Medical Form');
     assert.ok(text(tree).includes(screen === 'termsAndConditions' ? 'Terms and Conditions' : 'Privacy Policy'));
-    assert.ok(flattened(tree.props.style).height >= 54);
+    assert.ok(flattened(tree.props.style).minHeight >= 70);
   }
 });
 

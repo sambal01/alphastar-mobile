@@ -11,7 +11,7 @@ export type PatientNavigation = {
   bookingStep: number;
   scheduleHistoryOpen: boolean;
   rescheduleAppointmentId: string | null;
-  medicalHistoryReturn: "profile" | "notifications" | "clinicalHistory" | null;
+  medicalHistoryReturn: "profile" | "notifications" | "clinicalHistory" | "records" | null;
   medicalHistoryNotificationsReturn: PatientScreen;
   medicalHistoryRecordId: string | null;
   scheduleNotificationReturn: PatientScreen | null;
@@ -28,7 +28,7 @@ export function patientNavigation(value: unknown): PatientNavigation {
   const page: PatientScreen = ["appointments", "reschedule", "schedule", "queue"].includes(savedPage) ? "dashboard" : savedPage;
   const savedPrevious = screen(saved.previousScreen);
   const previousPage: PatientScreen = ["appointments", "reschedule", "schedule", "queue"].includes(savedPrevious) ? "dashboard" : savedPrevious;
-  const history = page === "records" && (saved.medicalHistoryReturn === "profile" || saved.medicalHistoryReturn === "notifications" || saved.medicalHistoryReturn === "clinicalHistory") ? saved.medicalHistoryReturn : null;
+  const history = page === "records" && (saved.medicalHistoryReturn === "profile" || saved.medicalHistoryReturn === "notifications" || saved.medicalHistoryReturn === "clinicalHistory" || saved.medicalHistoryReturn === "records") ? saved.medicalHistoryReturn : null;
   const formOpen = page === "records" && saved.recordsFormOpen === true;
   return {
     screen: page, previousScreen: previousPage,

@@ -6,6 +6,7 @@ const ts = require('typescript');
 const code = ts.transpileModule(fs.readFileSync('src/lib/api.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const session = { uid: 'patient', email: 'patient@example.test', authProviderId: 'password', idToken: 'signed', refreshToken: 'refresh' };
 const challenge = { mfaRequired: true, challengeToken: `cGF0aWVudA.${'a'.repeat(64)}`, expiresIn: 300, email: session.email };
+const setup = { secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', setupToken: 'a'.repeat(64), uri: 'otpauth://totp/Alphastar:test', expiresIn: 300 };
 function fixture(responses) {
   const calls = [], mod = { exports: {} };
   vm.runInNewContext(code, { module: mod, exports: mod.exports, Error, TypeError, AbortController, setTimeout, clearTimeout, URLSearchParams,
@@ -39,7 +40,6 @@ test('settings requests use a bearer token and original provider, never a select
 });
 
 test('automatic Google QR setup sends only its verified bearer session and recent-sign-in intent', async () => {
-  const setup = { secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', setupToken: 'a'.repeat(64), uri: 'otpauth://totp/Alphastar:test', expiresIn: 300 };
   const f = fixture([setup]); const owner = { ...session, authProviderId: 'google.com' };
   const result = await f.api.startPatientAuthenticatorSetup(owner, { useRecentSignIn: true });
   assert.equal(result.uri, setup.uri); assert.equal(f.calls.length, 1);
@@ -48,6 +48,33 @@ test('automatic Google QR setup sends only its verified bearer session and recen
   const older = fixture([{ status: 400, body: { error: 'Confirm your Google account to continue.' } }]);
   await assert.rejects(older.api.startPatientAuthenticatorSetup(owner, { useRecentSignIn: true }), /backend update/);
   assert.equal(older.calls.length, 1, 'An older backend must not cause a silent Google sign-in or auth bypass');
+});
+
+test('authenticator setup recovers an expired bearer token using the same account and exact password', async () => {
+  const expired = { status: 401, body: { code: 'PATIENT_AUTHENTICATOR_UNAVAILABLE', error: 'Your sign-in expired. Please sign in again.' } };
+  const renewed = { user_id: session.uid, id_token: 'renewed', refresh_token: 'renewed-refresh' };
+  const currentPassword = ' synthetic password ';
+  const f = fixture([expired, renewed, setup]);
+  assert.equal((await f.api.startPatientAuthenticatorSetup(session, { currentPassword })).uri, setup.uri);
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[0].headers.Authorization, 'Bearer signed');
+  assert.deepEqual(f.calls[1].body, { grant_type: 'refresh_token', refresh_token: session.refreshToken });
+  assert.equal(f.calls[2].headers.Authorization, 'Bearer renewed');
+  assert.deepEqual(f.calls[2].body, { authProviderId: 'password', currentPassword });
+
+  const enabled = { enabled: true, session: { ...session, idToken: 'approved' }, recoveryCodes: Array(8).fill('00000000-00000000-00000000-00000000') };
+  const verify = fixture([expired, renewed, enabled]);
+  assert.equal((await verify.api.enablePatientAuthenticator(session, setup.setupToken, '012345')).enabled, true);
+  assert.equal(verify.calls[2].headers.Authorization, 'Bearer renewed');
+  assert.deepEqual(verify.calls[2].body, { authProviderId: 'password', setupToken: setup.setupToken, code: '012345' });
+
+  const other = fixture([expired, { ...renewed, user_id: 'other-patient' }, setup]);
+  await assert.rejects(other.api.startPatientAuthenticatorSetup(session, { currentPassword }), /original patient account/);
+  assert.equal(other.calls.length, 2);
+
+  const denied = fixture([{ status: 400, body: { code: 'PATIENT_AUTHENTICATOR_UNAVAILABLE', error: 'Confirm your current account details and try again.' } }]);
+  await assert.rejects(denied.api.startPatientAuthenticatorSetup(session, { currentPassword }), /Confirm your current account details/);
+  assert.equal(denied.calls.length, 1);
 });
 test('another UID/provider cannot replace the account after enabling or disabling MFA', async () => {
   for (const replacement of [{ ...session, uid: 'other' }, { ...session, authProviderId: 'google.com' }]) {

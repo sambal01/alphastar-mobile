@@ -65,6 +65,7 @@ async function fixture({ store, disk = diskStorage(), savedProfile = original, i
   const styles = popupStyles(width, height);
   const context = { React, ...address, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect,
     usePatientDraft, patientDrafts: store, styles, setTimeout: () => 0, clearTimeout() {},
+    friendlyErrorMessage: error => error.message,
     Keyboard: { dismiss: () => keyboard.push('dismiss') },
     BackHandler: { addEventListener(name, callback) {
       assert.equal(name, 'hardwareBackPress'); const entry = { callback, live: true }; subscriptions.push(entry);
@@ -74,7 +75,7 @@ async function fixture({ store, disk = diskStorage(), savedProfile = original, i
     getBarangays: async () => [barangay],
     Modal: ({ visible, children, ...props }) => visible ? React.createElement('Popup', props, children) : null,
   };
-  for (const name of ['View', 'Text', 'Pressable', 'Field', 'ProfileLocationField', 'PrimaryButton', 'AppIcon']) context[name] = name;
+  for (const name of ['View', 'Text', 'Pressable', 'Field', 'ProfileLocationField', 'PrimaryButton', 'AppIcon', 'ActivityIndicator']) context[name] = name;
   const requirements = find(node => ts.isVariableDeclaration(node) && node.name.getText(ast) === 'homeAddressRequirements');
   const Form = evaluate(`const ${requirements.getText(ast)}; ${fn('profileDetailsSnapshot')}; ${fn('ProfileDetailsForm')}; ProfileDetailsForm;`, context);
   let tree, showForm, saveHandler;
@@ -167,6 +168,17 @@ test('a successful cloud save establishes the discard baseline; failed saves rem
   await f.back(); assert.ok(f.popup()); await f.androidBack(); assert.equal(f.field('Landmark (optional)').props.value, 'Retry later'); await f.close();
 });
 
+test('profile details save sends editable data without replacing newer account metadata', async () => {
+  const f = await fixture({ savedProfile: {
+    ...original, authenticatorNoticeSeen: false, avatarUrl: 'https://example.invalid/older-avatar', patientNumber: 'TEST-ID',
+  } });
+  await f.edit('Landmark (optional)', 'New landmark');
+  await f.save();
+  assert.equal(f.saves[0].landmark, 'New landmark');
+  for (const key of ['authenticatorNoticeSeen', 'avatarUrl', 'patientNumber']) assert.equal(Object.hasOwn(f.saves[0], key), false);
+  await f.close();
+});
+
 test('Back cannot interrupt an in-flight profile save; newer edits after it are still guarded', async () => {
   const f = await fixture(); let completeSave;
   f.saveHandler = () => new Promise(resolve => { completeSave = resolve; });
@@ -185,6 +197,9 @@ test('draft exit waits for queued storage and rapid opposite button taps cannot 
   f.store.flush = async () => { await actualFlush(); await new Promise(resolve => { finish = resolve; }); };
   await f.choose('Save profile draft'); assert.deepEqual(f.backs, []); assert.ok(f.popup());
   assert.equal(f.button('Save profile draft').props.disabled, true); assert.equal(f.button('Discard profile changes').props.disabled, true);
+  assert.equal(f.button('Save profile draft').props.accessibilityState.busy, true);
+  assert.equal(f.button('Discard profile changes').props.accessibilityState.busy, false);
+  assert.equal(f.popup().findAllByType('ActivityIndicator').length, 1);
   await act(() => discard()); assert.equal(f.store.peek(original.userId, 'profile').fullName, 'Keep draft');
   await act(async () => { finish(); await tick(); }); assert.deepEqual(f.backs, ['back']);
   await f.close();

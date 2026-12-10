@@ -19,3 +19,7 @@ export function examinationPersonalFields(type:ExaminationType): [keyof PatientM
   return [...common, ["school","School"],["guardianName","Guardian's Name"],["relationship","Guardian's Relationship to You"],["guardianContactNumber","Guardian's Contact Number"]];
 }
 export const examinationContactFields = new Set<string>(["guardianName","relationship","guardianContactNumber","emergencyContactName","emergencyContactNumber"]);
+// Render stored proof as an image only, never as a remote URL or active markup.
+export function schoolIdImage(value: unknown): string {
+  return typeof value === "string" && value.length <= 580000 && /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import LoadingLine from "./LoadingLine";
 import { PatientModal as Modal } from "./PatientPrivacyBoundary";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -125,6 +126,7 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
   return (
     <SafeAreaView style={s.page}>
       <StatusBar style="dark" />
+      {busy && <LoadingLine label={busyMessage || "Checking PIN"} />}
       <ScrollView contentContainerStyle={[s.content, compact && { paddingTop: 8, paddingBottom: 8 }, recoveryFlow && s.recoveryContent]} bounces={false}
         keyboardShouldPersistTaps="handled">
         <View style={[s.body, mode === "unlock" && s.loginBody, recoveryFlow && s.recoveryBody]}>
@@ -148,7 +150,7 @@ export default function PatientPinScreen({ mode, recoveryFlow = false, email, on
           </View>
           <Text style={s.count} accessibilityLiveRegion="polite">{busy ? busyMessage || "Finishing…" : `${digits.length} of 6 digits entered`}</Text>
           <View style={[s.feedback, compact && { minHeight: 32, paddingVertical: 4 }]} accessibilityLiveRegion="polite">
-            {busy ? <ActivityIndicator color="#0f8f82" accessibilityLabel="Please wait" /> : <Text style={s.error}>{error || " "}</Text>}
+            <Text style={s.error}>{error || " "}</Text>
           </View>
           {mode === "create" && <View style={[s.keypad, { width: keySize * 3 + 48, rowGap: compact ? 8 : 12 }]}>
             {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "delete"].map((key, i) => key ? (

@@ -1,0 +1,141 @@
+---
+title: AlphaStar Kasiglahan System — Level 1 DFD
+config:
+  theme: base
+  themeVariables:
+    fontFamily: "Georgia, serif"
+    fontSize: "15px"
+    primaryColor: "#ffffff"
+    primaryTextColor: "#282828"
+    primaryBorderColor: "#515151"
+    lineColor: "#515151"
+    edgeLabelBackground: "#ffffff"
+  flowchart:
+    curve: stepAfter
+    nodeSpacing: 15
+    rankSpacing: 28
+    diagramPadding: 10
+    useMaxWidth: true
+---
+flowchart TB
+    accTitle: AlphaStar Kasiglahan Level 1 Data Flow Diagram
+    accDescr: Six process rows connected through the shared patient, medical forms, and system logs.
+
+    subgraph Row1[" "]
+        direction LR
+        PT_1["Patient"]
+        A_1["Administrator"]
+        P1@{ shape: div-rect, label: "1.0<br/>Manage Accounts" }
+        D1_1@{ shape: win-pane, label: "D1 · Accounts and Profiles" }
+        PT_1 -->|"Registration and<br/>sign-in details"| P1
+        P1 -->|"Account status"| PT_1
+        A_1 -->|"Account changes"| P1
+        P1 -->|"Account information"| A_1
+        D1_1 -->|"Account roles<br/>and status"| P1
+        P1 -->|"Account and<br/>profile updates"| D1_1
+        class PT_1,A_1 entity
+        class P1 process
+    end
+
+    subgraph Row2[" "]
+        direction LR
+        V_2["Website Visitor"]
+        S_2["Clinic Staff"]
+        P2@{ shape: div-rect, label: "2.0<br/>Provide Clinic<br/>and Chat Support" }
+        D2_2@{ shape: win-pane, label: "D2 · Clinic Services" }
+        D3_2@{ shape: win-pane, label: "D3 · Chat History" }
+        V_2 -->|"Service inquiries"| P2
+        P2 -->|"Service information<br/>and chatbot replies"| V_2
+        S_2 -->|"Staff replies"| P2
+        P2 -->|"Patient messages"| S_2
+        D2_2 -->|"Service details"| P2
+        D3_2 -->|"Saved conversations"| P2
+        P2 -->|"New messages"| D3_2
+        class V_2,S_2 entity
+        class P2 process
+    end
+
+    subgraph Row3[" "]
+        direction LR
+        PT_3["Patient"]
+        S_3["Clinic Staff"]
+        P3@{ shape: div-rect, label: "3.0<br/>Process Medical<br/>Forms" }
+        D4_3@{ shape: win-pane, label: "D4 · Medical Forms" }
+        PT_3 -->|"MAPE or SMAPE<br/>submission"| P3
+        P3 -->|"Form review status"| PT_3
+        S_3 -->|"Form corrections<br/>and review decisions"| P3
+        P3 -->|"Submitted forms"| S_3
+        D4_3 -->|"Saved forms and<br/>review history"| P3
+        P3 -->|"Forms and<br/>review decisions"| D4_3
+        class PT_3,S_3 entity
+        class P3 process
+    end
+
+    subgraph Row4[" "]
+        direction LR
+        PT_4["Patient"]
+        S_4["Clinic Staff"]
+        DR_4["Doctor"]
+        P4@{ shape: div-rect, label: "4.0<br/>Manage Patient<br/>Records and Visits" }
+        D5_4@{ shape: win-pane, label: "D5 · Records and Visit Results" }
+        P4 -->|"Released visit records<br/>and result files"| PT_4
+        S_4 -->|"Patient and<br/>visit updates"| P4
+        P4 -->|"Patient and<br/>visit records"| S_4
+        DR_4 -->|"Clinical notes<br/>and result files"| P4
+        P4 -->|"Patient history,<br/>vitals, and visit details"| DR_4
+        D5_4 -->|"Saved patient records<br/>and visit results"| P4
+        P4 -->|"Record, visit,<br/>and result updates"| D5_4
+        class PT_4,S_4,DR_4 entity
+        class P4 process
+    end
+
+    subgraph Row5[" "]
+        direction LR
+        S_5["Clinic Staff"]
+        P5@{ shape: div-rect, label: "5.0<br/>Manage Medicine<br/>and Supply Stock" }
+        D6_5@{ shape: win-pane, label: "D6 · Medicine and Supply Inventory" }
+        S_5 -->|"Medicine and<br/>supply stock changes"| P5
+        P5 -->|"Current stock levels"| S_5
+        D6_5 -->|"Saved stock balances"| P5
+        P5 -->|"Inventory updates"| D6_5
+        class S_5 entity
+        class P5 process
+    end
+
+    subgraph Row6[" "]
+        direction LR
+        A_6["Administrator"]
+        P6@{ shape: div-rect, label: "6.0<br/>Generate Reports<br/>and View Logs" }
+        D4_6@{ shape: win-pane, label: "D4 · Medical Forms" }
+        D5_6@{ shape: win-pane, label: "D5 · Records and Visit Results" }
+        D6_6@{ shape: win-pane, label: "D6 · Medicine and Supply Inventory" }
+        D7_6@{ shape: win-pane, label: "D7 · System Logs" }
+        A_6 -->|"Report requests<br/>and log filters"| P6
+        P6 -->|"Clinic reports and<br/>filtered system logs"| A_6
+        D4_6 -->|"Medical form data"| P6
+        D5_6 -->|"Patient and visit data"| P6
+        D6_6 -->|"Inventory data"| P6
+        D7_6 -->|"Desktop, Mobile,<br/>and activity logs"| P6
+        class A_6 entity
+        class P6 process
+    end
+
+    %% Shared data flows between rows.
+    PT_1 -->|"Support messages"| P2
+    P2 -->|"Support replies"| PT_1
+    D4_3 -->|"Reviewed forms and saved vitals"| P4
+    P1 -->|"Account and sign-in events"| D7_6
+    P3 -->|"Form review events"| D7_6
+    P4 -->|"Patient and visit activity"| D7_6
+    P5 -->|"Inventory activity"| D7_6
+
+    %% Invisible links order the rows.
+    Row1 ~~~ Row2 ~~~ Row3 ~~~ Row4 ~~~ Row5 ~~~ Row6
+    classDef entity fill:#474747,stroke:#474747,color:#ffffff,font-weight:bold
+    classDef process fill:#ffffff,stroke:#129f9c,stroke-width:2px,color:#282828
+    style Row1 fill:none,stroke:none
+    style Row2 fill:none,stroke:none
+    style Row3 fill:none,stroke:none
+    style Row4 fill:none,stroke:none
+    style Row5 fill:none,stroke:none
+    style Row6 fill:none,stroke:none

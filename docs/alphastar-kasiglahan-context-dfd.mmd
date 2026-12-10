@@ -1,0 +1,46 @@
+---
+title: AlphaStar Kasiglahan System — Context DFD
+config:
+  theme: base
+  themeVariables:
+    fontFamily: "Georgia, serif"
+    fontSize: "15px"
+    primaryColor: "#ffffff"
+    primaryTextColor: "#282828"
+    lineColor: "#555555"
+    edgeLabelBackground: "#ffffff"
+  flowchart:
+    curve: stepAfter
+    nodeSpacing: 26
+    rankSpacing: 42
+    diagramPadding: 12
+    useMaxWidth: true
+---
+flowchart LR
+    V["Website Visitor"]
+    PT["Patient"]
+    S["Clinic Staff"]
+    DR["Doctor"]
+    A["Administrator"]
+
+    P0@{ shape: div-rect, label: "0<br/>AlphaStar Kasiglahan<br/>System" }
+
+    V -->|Clinic service inquiries| P0
+    P0 -->|Service information and chatbot replies| V
+
+    PT -->|Account details, medical forms, and support messages| P0
+    P0 -->|Account and form status, visit results, and support replies| PT
+
+    S -->|Patient updates, form reviews, stock changes, and chat replies| P0
+    P0 -->|Patient records, submitted forms, stock levels, and messages| S
+
+    DR -->|Clinical notes and result files| P0
+    P0 -->|Patient history, vital signs, and visit details| DR
+
+    A -->|Account changes, report requests, and log filters| P0
+    P0 -->|Account information, clinic reports, and system logs| A
+
+    classDef entity fill:#474747,stroke:#474747,color:#ffffff,font-weight:bold
+    classDef process fill:#ffffff,stroke:#129f9c,stroke-width:2px,color:#282828
+    class V,PT,S,DR,A entity
+    class P0 process

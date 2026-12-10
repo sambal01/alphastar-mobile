@@ -58,7 +58,15 @@ function runtime() {
     isNotificationRead: notification => Boolean(notification.isRead),
     notificationTargetScreen: notification => notification.targetScreen || 'schedule',
     navLabels: {}, screenTitles: { schedule: 'Appointment Schedule' },
-    async markPatientNotificationsRead(...args) { notificationReads.push(args); },
+    async markPatientNotificationsRead(...args) {
+      notificationReads.push(args);
+      return args[1].map(notice => ({ status: 'fulfilled', value: { id: notice.id, readAt: '2026-10-18T00:00:00Z' } }));
+    },
+    sessionRef: { current: { uid: 'patient-1' } }, authGenerationRef: { current: 0 },
+    notificationsActionRef: { current: false }, notificationReadsRef: { current: new Set() },
+    setNotificationsAction(value) { context.notificationsAction = value; },
+    setReadingNotificationIds(value) { context.readingNotificationIds = value; },
+    refreshCoordinator: { invalidate() {} },
     async requestReschedule(...args) {
       requests.push(args);
       if (context.requestError) throw context.requestError;
@@ -74,7 +82,7 @@ function runtime() {
     'medicalHistoryRecordIdRef', 'assistantMedicalRecordReturnRef', 'assistantConversationResumeRef', 'scheduleNotificationReturnRef', 'recordsStepRef', 'bookingStepRef']) {
     context[name] = { current: null };
   }
-  evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'notificationOpensAppointmentHistory', 'closeNotificationScreen',
+  evaluate(['openScreen', 'beginReschedule', 'closeReschedule', 'closeSchedule', 'openNotification', 'saveNotificationReads', 'notificationOpensAppointmentHistory', 'closeNotificationScreen',
     'submitReschedule', 'isPatientRescheduleAllowed', 'toIso']
     .map(functionCode).join('\n'), context);
   return { context, requests, refreshes, notificationReads, alerts, errors };
@@ -210,12 +218,53 @@ test('staff appointment comments open a simple popup, mark only that notice read
   assert.equal(r.alerts.length, 1); assert.equal(r.alerts[0][0], 'Appointment update'); assert.equal(r.alerts[0][1], notice.message);
   assert.equal(r.alerts[0][2].length, 1); assert.equal(r.alerts[0][2][0].text, 'Close');
   assert.equal(r.alerts[0][2][0].style, 'cancel'); assert.equal(r.alerts[0][2][0].onPress, undefined, 'Closing cannot navigate away');
+  assert.equal(r.context.data.notifications[0].isRead, undefined, 'Reading starts the save before changing the notification');
+  await Promise.resolve(); await Promise.resolve();
   assert.equal(r.context.data.notifications[0].isRead, true); assert.equal(r.context.data.notifications[0].read, true);
   assert.equal(r.context.data.notifications[1].isRead, false);
   assert.equal(r.notificationReads.length, 1); assert.equal(r.notificationReads[0][0].uid, 'patient-1');
   assert.equal(r.notificationReads[0][1].length, 1); assert.equal(r.notificationReads[0][1][0].id, notice.id);
   await Promise.resolve(); await Promise.resolve();
   assert.equal(r.context.screen, 'notifications'); r.context.closeNotificationScreen(); assert.equal(r.context.screen, 'profile');
+});
+
+test('bulk notification read applies only confirmed rows and leaves failed or newly arrived notices unread', async () => {
+  const r = runtime();
+  const first = { id: 'first', userId: 'patient-1' }, failed = { id: 'failed', userId: 'patient-1' };
+  const other = { id: 'private', userId: 'patient-2' }, arrived = { id: 'arrived', userId: 'patient-1' };
+  r.context.data.notifications = [first, failed, other];
+  let finish;
+  r.context.markPatientNotificationsRead = (_session, notices) => {
+    assert.deepEqual(Array.from(notices, notice => notice.id), ['first', 'failed']);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const pending = r.context.saveNotificationReads(r.context.data.notifications, true);
+  assert.equal(r.context.notificationsAction, 'read');
+  assert.deepEqual(r.context.data.notifications, [first, failed, other]);
+  r.context.data.notifications.push(arrived);
+  finish([{ status: 'fulfilled', value: { id: 'first', readAt: '2026-10-18T00:00:00Z' } },
+    { status: 'rejected', reason: 'offline' }]);
+  await pending;
+  assert.equal(r.context.notificationsAction, null);
+  assert.deepEqual(Array.from(r.context.data.notifications, notice => [notice.id, Boolean(notice.isRead)]),
+    [['first', true], ['failed', false], ['private', false], ['arrived', false]]);
+  assert.deepEqual(r.errors, ['offline']);
+});
+
+test('a pending notification receipt cannot update a new sign-in or release its in-flight status', async () => {
+  const r = runtime();
+  const notice = { id: 'first', userId: 'patient-1' };
+  let finish;
+  r.context.markPatientNotificationsRead = () => new Promise(resolve => { finish = resolve; });
+  const pending = r.context.saveNotificationReads([notice], true);
+  r.context.authGenerationRef.current = 1;
+  r.context.notificationsAction = 'new-session';
+  r.context.data.notifications = [notice];
+  finish([{ status: 'fulfilled', value: { id: 'first', readAt: '2026-10-18T00:00:00Z' } }]);
+  await pending;
+  assert.equal(r.context.notificationsAction, 'new-session');
+  assert.equal(r.context.data.notifications[0].isRead, undefined);
+  assert.equal(r.refreshes.length, 0);
 });
 
 test('each saved staff comment keeps its own text even after another update, cancellation or completion', () => {

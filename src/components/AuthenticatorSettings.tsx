@@ -12,7 +12,11 @@ import { disablePatientAuthenticator, enablePatientAuthenticator, loadPatientAut
 
 export type AuthenticatorChangeHandler = (work: (session: Session) => Promise<AuthenticatorChange>) => Promise<AuthenticatorChange>;
 type Mode = "closed" | "preparing" | "reauth" | "connect" | "disable" | "recovery";
-export default function AuthenticatorSettings({ session, onChange }: { session: Session; onChange: AuthenticatorChangeHandler }) {
+export default function AuthenticatorSettings({ session, onChange, onSignInAgain }: {
+  session: Session;
+  onChange: AuthenticatorChangeHandler;
+  onSignInAgain: () => void;
+}) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<AuthenticatorStatus | null>(null);
@@ -27,12 +31,14 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
   const [manual, setManual] = useState(false);
   const [codeFocused, setCodeFocused] = useState(false);
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [code, setCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const autoSubmittedCode = useRef("");
   const [codes, setCodes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [setupNeedsSignIn, setSetupNeedsSignIn] = useState(false);
   const [message, setMessage] = useState("");
   const [expired, setExpired] = useState(false);
   const pending = useRef(false), mounted = useRef(true), deadline = useRef(0), operation = useRef("");
@@ -53,7 +59,10 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
   }
   useEffect(() => {
     mounted.current = true; void refresh();
-    const listener = AppState.addEventListener("change", value => { if (value === "active") void refresh(); });
+    const listener = AppState.addEventListener("change", value => {
+      if (value === "active") void refresh();
+      else setPasswordVisible(false);
+    });
     return () => { mounted.current = false; statusRequest.current++; operation.current = ""; listener.remove(); };
   }, []);
   useEffect(() => {
@@ -66,6 +75,8 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
   function close(acknowledged = false) {
     if (pending.current || (mode === "recovery" && !acknowledged)) return;
     showMode("closed"); setSetup(null); setPassword(""); setCode(""); setCodes([]); setManual(false); setCodeFocused(false); setUseRecovery(false); autoSubmittedCode.current = ""; setError(""); operation.current = "";
+    setSetupNeedsSignIn(false);
+    setPasswordVisible(false);
   }
   function open() {
     if (!status || checking || pending.current || modeRef.current !== "closed" || (!status.enabled && !status.available)) return;
@@ -86,13 +97,27 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(""); showMode("preparing");
     try { await loadSetup({ useRecentSignIn: true }); }
-    catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "Unable to generate your QR code. Please try again."); }
+    catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof Error && "code" in cause && cause.code === "PATIENT_AUTHENTICATOR_RECENT_LOGIN_REQUIRED") {
+        setSetupNeedsSignIn(true);
+        setError("Sign in again with the same Google account, then return to authenticator setup within 5 minutes.");
+      } else {
+        setError(cause instanceof Error ? cause.message : "Unable to generate your QR code. Please try again.");
+      }
+    }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
   async function submit(verificationCode = code) {
     if (pending.current) return;
+    if (mode === "preparing" && setupNeedsSignIn) {
+      close();
+      onSignInAgain();
+      return;
+    }
     if (mode === "preparing") return prepareQr();
     if ((mode === "connect" || (mode === "disable" && google && !useRecovery)) && !/^\d{6}$/.test(verificationCode)) return;
+    setPasswordVisible(false);
     pending.current = true; setBusy(true); setError("");
     try {
       if (mode === "reauth") {
@@ -170,12 +195,25 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
           {mode === "reauth" && <Text style={s.step}>Step 1 of 2 · Confirm account</Text>}
           {mode === "preparing" && <Text style={s.body}>{busy ? "Preparing your personal QR code using your current Alphastar sign-in. No second Google sign-in popup is needed." : "Your QR code could not be prepared. Check the message below before trying again."}</Text>}
           {(mode === "reauth" || mode === "disable") && <>
-            <Text style={s.body}>{mode === "disable" ? google ? "Enter the current code from your authenticator app to turn protection off." : "Turning this off removes the authenticator check at sign-in. Confirm your account and enter a current authenticator code or unused recovery code." : "Confirm that this Alphastar account is yours. Your personal setup QR code will appear next."}</Text>
+            <Text style={s.body}>{mode === "disable" ? google ? "Enter the current code from your authenticator app to turn protection off." : "Enter your Alphastar password first, then enter a current authenticator code or an unused recovery code." : "Confirm that this Alphastar account is yours. Your personal setup QR code will appear next."}</Text>
             {mode === "reauth" && <View style={s.account}>
               <AppIcon name="shield" size={20} color="#087f73" />
-              <View style={s.grow}><Text style={s.accountEmail}>{session.email}</Text><Text style={s.accountHint}>{google ? "This account uses Google sign-in. Confirm the same Google account once to show your QR code." : "Enter your Alphastar password below, not your 6-digit app PIN."}</Text></View>
+              <View style={s.grow}><Text style={s.accountEmail}>{session.email}</Text><Text style={s.accountHint}>Enter your Alphastar password below.</Text></View>
             </View>}
-            {!google && <TextInput accessibilityLabel="Current password for authenticator" value={password} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" editable={!busy} onChangeText={setPassword} style={s.input} placeholder="Current password" />}
+            {!google && <>
+              <Text style={s.label}>Alphastar password</Text>
+              <View style={s.passwordRow}>
+                <TextInput accessibilityLabel="Current password for authenticator" value={password} secureTextEntry={!passwordVisible}
+                  nativeID={passwordVisible ? "alphastar-password-visible" : "alphastar-password"}
+                  keyboardType={passwordVisible && Platform.OS === "android" ? "visible-password" : "default"}
+                  autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="off" importantForAutofill="no" textContentType="none" underlineColorAndroid="transparent"
+                  editable={!busy} onChangeText={setPassword} style={s.passwordInput} placeholder="Current password" placeholderTextColor="#64837a" />
+                <Pressable accessibilityRole="button" accessibilityLabel={passwordVisible ? "Hide password" : "Show password"}
+                  disabled={busy} onPress={() => setPasswordVisible(visible => !visible)} style={s.passwordToggle}>
+                  <AppIcon name={passwordVisible ? "eye-off" : "eye"} size={22} color="#087f73" />
+                </Pressable>
+              </View>
+            </>}
           </>}
           {mode === "connect" && setup && <>
             <Text style={[s.body, s.connectBody]}>{manual ? "Add this setup key to your authenticator app, then enter its 6-digit code." : "Scan this QR code, then enter the 6-digit code from your authenticator app."}</Text>
@@ -206,8 +244,9 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
           {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
           {!!message && (mode === "recovery" || mode === "connect") && <Text style={s.notice}>{message}</Text>}
           <View style={[s.actions, connecting && s.connectActions]}>{mode !== "recovery" && <Pressable accessibilityRole="button" disabled={busy} onPress={() => close()} style={[s.button, s.secondary]}><Text style={s.link}>Cancel</Text></Pressable>}
-            <Pressable accessibilityRole="button" disabled={mode !== "recovery" && disabled} onPress={mode === "recovery" ? () => close(true) : () => void submit()} style={[s.button, s.primary, mode !== "recovery" && disabled && s.disabled]}>
-              {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{mode === "recovery" ? "I've saved my codes" : mode === "disable" ? "Turn off" : mode === "connect" ? "Verify" : mode === "preparing" ? "Try again" : "Continue to QR code"}</Text>}
+            <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: mode !== "recovery" && disabled }} disabled={mode !== "recovery" && disabled} onPress={mode === "recovery" ? () => close(true) : () => void submit()} style={[s.button, s.primary, mode !== "recovery" && disabled && s.disabled, busy && s.progress]}>
+              {busy && <ActivityIndicator size="small" color="#fff" />}
+              <Text style={s.primaryText}>{busy ? "Please wait…" : mode === "recovery" ? "I've saved my codes" : mode === "disable" ? "Turn off" : mode === "connect" ? "Verify" : mode === "preparing" ? (setupNeedsSignIn ? "Sign in again" : "Try again") : "Continue to QR code"}</Text>
             </Pressable></View>
         </View></ScrollView>
       </KeyboardAvoidingView>
@@ -215,6 +254,10 @@ export default function AuthenticatorSettings({ session, onChange }: { session: 
   </ScrollView>;
 }
 const s = StyleSheet.create({
+  passwordRow: { flexDirection: "row", alignItems: "center", minHeight: 50, marginTop: 8, borderWidth: 1, borderColor: "#91cbbd", borderRadius: 10, backgroundColor: "#fff" },
+  passwordInput: { flex: 1, minWidth: 0, minHeight: 48, padding: 12, fontFamily: "Inter_400Regular", color: "#123e36", fontSize: 16 },
+  passwordToggle: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  progress: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   connectModal: { padding: 16 }, connectHeader: { paddingTop: 24, position: "relative" },
   connectTitle: { width: "100%", textAlign: "center", fontSize: 18, lineHeight: 24 },
   connectClose: { position: "absolute", right: -8, top: -12, width: 36, height: 36 },

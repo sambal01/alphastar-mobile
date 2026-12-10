@@ -50,9 +50,16 @@ function animatedMock() {
   const animations = [];
   class Value {
     constructor(value) { this.value = value; }
-    interpolate({ outputRange }) { return { read: () => outputRange[this.value ? 1 : 0] }; }
+    setValue(value) { this.value = value; }
+    interpolate({ inputRange, outputRange, extrapolate }) { return { read: () => {
+      let ratio = (this.value - inputRange[0]) / (inputRange[1] - inputRange[0]);
+      if (extrapolate === 'clamp') ratio = Math.max(0, Math.min(1, ratio));
+      return outputRange[0] + ratio * (outputRange[1] - outputRange[0]);
+    } }; }
   }
-  const Animated = { Value, Text: 'AnimatedText', View: 'AnimatedView', timing(value, config) {
+  const Animated = { Value, Text: 'AnimatedText', View: 'AnimatedView', ScrollView: 'ScrollView',
+    event(mapping, config) { return Object.assign(event => mapping[0].nativeEvent.contentOffset.y.setValue(event.nativeEvent.contentOffset.y), { useNativeDriver: config.useNativeDriver }); },
+    timing(value, config) {
     const animation = { config, stopped: false, start(callback) { value.value = config.toValue; callback?.({ finished: true }); }, stop() { this.stopped = true; } };
     animations.push(animation); return animation;
   } };

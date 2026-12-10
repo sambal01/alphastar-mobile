@@ -31,5 +31,10 @@ for kind in ("smape", "mape"):
     document = pymupdf.open(target)
     assert len(document) == 1
     assert "Synthetic" in document[0].get_text()
+    photos = document[0].get_images(full=True)
+    assert len(photos) == 1 and photos[0][2:4] == (16, 16)
+    placement = document[0].get_image_rects(photos[0][0])[0]
+    assert abs(placement.width - 70) < .01 and abs(placement.height - 70) < .01
+    assert 495 < placement.x0 < 497 and 159 < placement.y0 < 161
     document[0].get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)).save(folder / f"{kind}.png")
     print(f"{kind}: canonical values, widget appearances, 26th field and A4 render verified")

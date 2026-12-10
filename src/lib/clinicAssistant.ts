@@ -4,9 +4,17 @@ export type ClinicAssistantTopic =
   | "prices" | "results" | "preparation" | "requirements" | "privacy" | "identity"
   | "staff" | "booking-guide" | "records-guide"
   | "appointment-status" | "schedule-message" | "status-update" | "home-service" | "license" | "parking"
-  | "services" | "hours" | "about" | "app" | "book" | "greeting" | "thanks"
+  | "services" | "website" | "hours" | "about" | "app" | "book" | "greeting" | "thanks"
   | "terms" | "security" | "pin-help" | "authenticator-help" | "authenticator-recovery" | "records-status"
   | "support-message" | "faq" | "unknown";
+
+export const clinicWebsiteUrl = "https://alphastarkasiglahan.com/";
+// Public service names from the clinic website catalog.
+export const publishedClinicServices = [
+  "Complete Laboratory", "Digital X-Ray", "Ultrasound", "ECG", "Drug Testing",
+  "Pre-Employment Medical Exam", "Executive Check-Up", "General Check-Up",
+  "Medical Certificate", "Painless Tuli", "Student Pack",
+] as const;
 
 function normalizedQuestion(input: string): string {
   return input.toLowerCase().normalize("NFKC")
@@ -93,6 +101,7 @@ export function resolveClinicAssistantTopic(
   if (/\b(home[- ]service|home service|home visit|house call|at home|walk[- ]?in|in[- ]?person|sa bahay|serbisyo sa bahay)\b/.test(text)) return "home-service";
   if (/\b(legit|legitimate|licensed|license|licence|doh|fda|lisensyado|lisensya)\b/.test(text)) return "license";
   if (/\b(parking|park|motorcycle|motorbike|motor|kotse|sasakyan|paradahan)\b/.test(text)) return "parking";
+  if (/\b(website|web site|alphastarkasiglahan\.com)\b/.test(text)) return "website";
   if (/\b(hours?|opening|closing|open|close|location|address|directions|oras|saan|nasaan|clinic schedule|anong araw)\b|\bwhere (?:is|can i find)\b.*\b(?:clinic|alpha[ -]?star)\b/.test(text)) return "hours";
   if (/\b(services?|serbisyo|laboratory|tests?|drug testing|ecg|medical consultation|packages?|offers?|cbc|urinalysis|x[- ]?ray|ultrasound|vaccin(?:e|es|ation)|bakuna|check[- ]?up|anti[- ]?rabies|tetanus)\b/.test(text) && !booking.test(text)) return "services";
   if (/\b(?:about|using|use|gamitin|tungkol sa) (?:our |the |this |your |ang |itong |ng )?(?:alpha[ -]?star )?app\b|\bapp (?:guide|help|instructions)\b/.test(text)) return "app";

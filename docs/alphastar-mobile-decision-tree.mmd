@@ -1,0 +1,89 @@
+---
+title: AlphaStar Mobile Decision Tree
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    primaryColor: '#ffffff'
+    primaryTextColor: '#171717'
+    primaryBorderColor: '#404040'
+    lineColor: '#404040'
+    edgeLabelBackground: '#ffffff'
+  flowchart:
+    curve: linear
+    nodeSpacing: 24
+    rankSpacing: 28
+    padding: 9
+---
+flowchart TD
+    accTitle: AlphaStar Mobile decision tree
+    accDescr: Patient sign-in, medical forms, released visit records, notifications, profile, and support.
+
+    %% Account access
+    start(["Start"]) --> app["Open AlphaStar Mobile"]
+    app --> savedSession{"Saved patient<br/>session?"}
+    savedSession -->|Yes| resume{"PIN required<br/>to resume?"}
+    savedSession -->|No| access{"Choose an<br/>account action"}
+    resume -->|No| savedScreen["Restore the saved screen"]
+    resume -->|Yes| pin
+    access -->|Sign in| credentials[/"Sign in with email and password or Google"/]
+    access -->|Create email account| signup[["Verify the email OTP,<br/>create a 6-digit PIN, and register"]]
+    signup -->|Success| returnToSignIn["Return to Sign In"]
+    access -->|Forgot password| passwordReset[["Verify an email code and set a new password"]]
+    passwordReset -->|Success| returnToSignIn
+
+    credentials --> authOK{"Sign-in accepted?"}
+    authOK -->|No| authError["Show the error and retry sign-in"]
+    authOK -->|Yes| needsProfile{"New Google<br/>profile needed?"}
+    needsProfile -->|Yes| googleSetup[["Complete the profile and confirm a new PIN"]]
+    googleSetup -->|Success| pin["Enter the 6-digit account PIN"]
+    needsProfile -->|No| needsMFA{"Authenticator<br/>challenge required?"}
+    needsMFA -->|Yes| verifyMFA[["Enter a valid authenticator code or retry"]]
+    needsMFA -->|No| pin
+    verifyMFA -->|Verified| pin
+    pin --> pinOK{"PIN verified?"}
+    pinOK -->|No| pinRetry["Retry the PIN or use Forgot PIN"]
+    pinOK -->|Yes| home["Open Home"]
+    home --> feature{"What does the patient<br/>want to do?"}
+    savedScreen --> feature
+
+    %% Form submission and form history
+    feature -->|Form| formCheck{"Already submitted<br/>a medical form?"}
+    formCheck -->|No| editor["Choose Student SMAPE or Non-student MAPE.<br/>Complete personal details and medical history.<br/>Attach a school ID for SMAPE."]
+    editor --> submit["Review and submit the form"]
+    submit --> saved{"Submission saved?"}
+    saved -->|Yes| pending[/"Show confirmation and Pending status"/]
+    saved -->|No| formError["Show the error and keep the draft for retry"]
+    formCheck -->|Yes| formHistory["Open Medical Form History"]
+    formHistory --> approved{"Clinic approved<br/>the form?"}
+    approved -->|Yes| exportForm["View the form or export it as PDF"]
+    approved -->|No| formStatus[/"View the submitted form and its current status"/]
+
+    %% Records released by the clinic
+    feature -->|Records| released{"Any released<br/>visit records?"}
+    released -->|Yes| viewVisit["View read-only visit details.<br/>Preview images or download attached PDFs."]
+    released -->|No| emptyRecords[/"Show the empty state after a successful load"/]
+
+    %% Profile and notifications
+    feature -->|Profile| profile{"Choose a Profile<br/>option"}
+    profile -->|Profile details| details[["Edit and save permitted details"]]
+    profile -->|Medical Form History| viewHistory["View submitted forms and clinic status"]
+    profile -->|Security Settings| security[["Manage password, PIN, or authenticator"]]
+    profile -->|Logout| logout{"Confirm logout?"}
+    logout -->|Yes| signedOut["End the session and return to Sign In"]
+    logout -->|No| staySignedIn["Keep the current session"]
+    feature -->|Notifications| notices["Open a notice and mark it as read"]
+    notices --> openLink{"Open a linked item?"}
+    openLink -->|Yes| linked["Open linked Form History, Records, or Staff Support"]
+    openLink -->|No| closeNotice["Close the notice"]
+
+    %% Chat with Us
+    feature -->|Chat with Us| chat{"Choose a help<br/>option"}
+    chat -->|Help Bot| topic{"Supported topic?"}
+    topic -->|Yes| reply[/"Show rule-based guidance"/]
+    topic -->|No| fallback[/"Ask for details or offer staff support"/]
+    chat -->|Talk to Staff Support| staffOpen{"Staff support<br/>open?"}
+    staffOpen -->|Yes| staff["Request a connection or resume messaging"]
+    staffOpen -->|No| staffHours[/"Show support hours<br/>7 AM to 5 PM Philippine time"/]
+
+    feature -->|Close app| finish(["End"])

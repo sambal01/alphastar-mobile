@@ -54,7 +54,7 @@ async function fixture(options = {}) {
   let tree;
   const challenge = { challengeToken: 'opaque', expiresIn: 300, email: session.email, authProviderId: 'password' };
   await act(async () => { tree = create(React.createElement(mod.exports.default, {
-    session: owner, async onChange(work) { calls.push(['session-change']); return work(owner); },
+    session: owner, async onChange(work) { calls.push(['session-change']); return work(owner); }, onSignInAgain() { calls.push(['sign-in-again']); },
     challenge, async onVerified(value) { calls.push(['verified', value]); }, onCancel() { calls.push(['cancel']); }, ...options.props,
   })); });
   return { tree, calls, api, keyboard, keyboardEvents, text: () => JSON.stringify(tree.toJSON()),
@@ -62,6 +62,7 @@ async function fixture(options = {}) {
     async tap(label) { await act(async () => { await this.button(label).props.onPress(); }); },
     async toggle() { await act(() => tree.root.findByProps({ accessibilityRole: 'switch' }).props.onPress()); },
     async type(label, value) { await act(async () => tree.root.findByProps({ accessibilityLabel: label }).props.onChangeText(value)); },
+    async appState(value) { await act(() => { for (const listener of listeners) listener(value); }); },
     async advance(ms) { time += ms; await act(() => { for (const listener of listeners) listener('active'); for (const tick of timers) tick(); }); },
     async close() { await act(() => tree.unmount()); assert.equal(timers.size, 0); assert.equal(listeners.size, 0); },
   };
@@ -203,6 +204,32 @@ test('cancel clears the password and never enables authenticator; setup supports
   assert.equal(f.tree.root.findAllByProps({ accessibilityLabel: 'Authenticator setup key' }).length, 0);
   await f.tap('Cancel'); assert.doesNotMatch(f.text(), new RegExp(secret)); assert.equal(f.tree.root.findByType('Switch').props.value, false); await f.close();
 });
+
+test('password setup and turn-off show the password first and mask it again when leaving', async () => {
+  for (const enabled of [false, true]) {
+    const f = await fixture({ api: { async loadPatientAuthenticatorStatus() { return { available: true, enabled, recoveryCodesRemaining: 0 }; } } });
+    await f.toggle();
+    const input = () => f.tree.root.findByProps({ accessibilityLabel: 'Current password for authenticator' });
+    assert.match(f.text(), enabled ? /Enter your Alphastar password first/ : /Enter your Alphastar password below\./);
+    assert.doesNotMatch(f.text(), /not your 6-digit app PIN/);
+    assert.equal(f.tree.root.findAllByType('Input')[0], input());
+    assert.equal(input().props.secureTextEntry, true);
+    await f.type('Current password for authenticator', 'synthetic-password');
+    await f.tap('Show password');
+    assert.equal(input().props.secureTextEntry, false);
+    assert.equal(input().props.nativeID, 'alphastar-password-visible');
+    assert.equal(input().props.value, 'synthetic-password');
+    await f.tap('Hide password');
+    assert.equal(input().props.secureTextEntry, true);
+    await f.tap('Show password');
+    await f.appState('background');
+    assert.equal(input().props.secureTextEntry, true);
+    await f.tap('Cancel'); await f.toggle();
+    assert.equal(input().props.value, '');
+    assert.equal(input().props.secureTextEntry, true);
+    await f.close();
+  }
+});
 test('only verified server success switches ON and shows one-time recovery codes; closing removes them', async () => {
   const f = await fixture(); await f.toggle(); await f.type('Current password for authenticator', 'synthetic'); await f.tap('Continue to QR code');
   await f.type('Authenticator verification code', '012345'); await f.tap('Verify');
@@ -236,12 +263,18 @@ test('Google-linked setup opens the real QR automatically without another Google
   assert.equal(f.tree.root.findByType('Switch').props.value, true); await f.close();
 });
 
-test('stale Google login shows the server requirement without opening Google or inventing a QR', async () => {
-  const f = await fixture({ session: { authProviderId: 'google.com' }, api: { async startPatientAuthenticatorSetup() { throw new Error('Sign in to Alphastar again, then open setup within 5 minutes.'); } } });
+test('stale Google login offers a fresh sign-in instead of retrying an expired confirmation', async () => {
+  const f = await fixture({ session: { authProviderId: 'google.com' }, api: { async startPatientAuthenticatorSetup() {
+    throw Object.assign(new Error('Sign in to Alphastar again, then open setup within 5 minutes.'), { code: 'PATIENT_AUTHENTICATOR_RECENT_LOGIN_REQUIRED' });
+  } } });
   await f.toggle();
-  assert.match(f.text(), /Sign in to Alphastar again/); assert.equal(f.calls.length, 0);
+  assert.match(f.text(), /Sign in again with the same Google account/); assert.equal(f.calls.length, 0);
   assert.equal(f.tree.root.findAllByType('QR').length, 0); assert.equal(f.tree.root.findByType('Switch').props.value, false);
-  assert.ok(f.button('Try again')); await f.tap('Cancel'); assert.equal(f.calls.length, 0); await f.close();
+  assert.equal(f.button('Try again'), undefined);
+  await f.tap('Sign in again');
+  assert.deepEqual(f.calls, [['sign-in-again']]);
+  assert.equal(f.tree.root.findAllByType('QR').length, 0);
+  await f.close();
 });
 
 test('automatic QR loading cannot duplicate requests and a storage failure can be retried without Google', async () => {

@@ -6,6 +6,12 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
 const presentation = require('./helpers/chat-presentation.cjs');
+
+test('current and saved security-help menu labels display Security Settings in both languages', () => {
+  for (const language of ['english', 'tagalog']) for (const label of ['Security Settings', 'PIN and Authenticator Help']) {
+    assert.equal(presentation.assistantActionLabel(label, language), 'Security Settings');
+  }
+});
 const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
 const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function find(predicate, node = ast) { if (predicate(node)) return node; return ts.forEachChild(node, child => find(predicate, child)); }

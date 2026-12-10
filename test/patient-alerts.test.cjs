@@ -3,7 +3,8 @@ const {act,create}=require('react-test-renderer');globalThis.IS_REACT_ACT_ENVIRO
 const compile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
 function load(file,mocks={}){const mod={exports:{}};vm.runInNewContext(compile(fs.readFileSync(file,'utf8')),{module:mod,exports:mod.exports,require:name=>mocks[name]||require(name)});return mod.exports;}
 const alerts=load('src/lib/patientAlerts.ts'),theme=require('./helpers/popup-theme.cjs');
-const Dialog=load('src/components/PatientAlertHost.tsx',{'react':React,'react-native':{View:'View',Text:'Text',Pressable:'Button',ScrollView:'Scroll'},'./PatientPrivacyBoundary':{PatientModal:({visible,children,...props})=>visible?React.createElement('Modal',props,children):null},'../lib/patientAlerts':alerts,'../theme/popup':theme}).default;
+let dimensions={width:390,fontScale:1};
+const Dialog=load('src/components/PatientAlertHost.tsx',{'react':React,'react-native':{View:'View',Text:'Text',Pressable:'Button',ScrollView:'Scroll',useWindowDimensions:()=>dimensions},'./PatientPrivacyBoundary':{PatientModal:({visible,children,...props})=>visible?React.createElement('Modal',props,children):null},'../lib/patientAlerts':alerts,'../theme/popup':theme}).default;
 async function fixture(){let tree;await act(()=>{tree=create(React.createElement(Dialog,{scope:'synthetic-a'}));});return{get tree(){return tree;},async show(buttons){await act(()=>alerts.Alert.alert('Synthetic notice','Synthetic message',buttons));},async close(){await act(()=>tree.unmount());}};}
 test('all app alerts use a privacy-covered logout-style card, safe Back, and exactly one callback per tap',async()=>{
  const f=await fixture(),calls=[];await f.show([{text:'No',style:'cancel',onPress:()=>calls.push('no')},{text:'Yes',onPress:()=>calls.push('yes')}]);
@@ -38,4 +39,24 @@ test('staff appointment comments keep their full text in the shared scrollable p
  assert.ok(f.tree.root.findAllByType('Text').some(node=>node.props.children===message));
  const button=f.tree.root.findByType('Button');assert.equal(button.findByType('Text').props.children,'Close');
  await act(()=>button.props.onPress());assert.equal(f.tree.toJSON(),null);await f.close();
+});
+
+test('draft buttons fit narrow phones and larger fonts without changing Keep editing or Save draft and leave',async()=>{
+ const flatten=value=>Array.isArray(value)?Object.assign({},...value.filter(Boolean)):value;
+ for(const [width,fontScale] of [[320,1],[360,1],[390,1],[768,1],[390,1.5]]){
+  dimensions={width,fontScale};const f=await fixture(),calls=[];
+  await act(()=>alerts.Alert.alert('Save draft before leaving?',undefined,[{text:'Keep editing',style:'cancel',onPress:()=>calls.push('keep')},{text:'Save draft and leave',onPress:()=>calls.push('save')}]));
+  const buttons=f.tree.root.findAllByType('Button'),stacked=width<380||fontScale>1.25;
+  assert.equal(flatten(buttons[0].parent.props.style).flexDirection,stacked?'column':'row');
+  for(const button of buttons){
+   const style=flatten(button.props.style({pressed:false})),text=button.findByType('Text');
+   assert.equal(style.minWidth,0);assert.equal(style.height,'auto');assert.equal(style.minHeight,52);
+   assert.equal(text.props.numberOfLines,stacked?undefined:2);assert.equal(flatten(text.props.style).maxWidth,'100%');
+   if(stacked){assert.equal(style.width,'100%');assert.equal(style.flex,0);}
+  }
+  assert.deepEqual(buttons.map(button=>button.findByType('Text').props.children),['Keep editing','Save draft and leave']);
+  assert.equal(f.tree.root.findAllByType('Text').length,3,'No comment text has been added');
+  await act(()=>buttons[0].props.onPress());assert.deepEqual(calls,['keep']);await f.close();
+ }
+ dimensions={width:390,fontScale:1};
 });

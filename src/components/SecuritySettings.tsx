@@ -6,6 +6,7 @@ import AppIcon from "./AppIcon";
 import { PatientModal } from "./PatientPrivacyBoundary";
 import { beginPatientAccountPinChange, beginPatientPasswordChange, changePatientAccountPin, type PatientPasswordChangeChallenge, type PatientPasswordChangeProof, type Session } from "../lib/api";
 import { patientPin } from "../lib/patientPin";
+import { passwordChecks } from "../lib/passwordRules";
 import { useKeyboardFormScroll } from "../lib/useKeyboardFormScroll";
 import { cardSurface, colors, headerDividerShadow } from "../theme/layout";
 import { typography } from "../theme/typography";
@@ -19,17 +20,19 @@ type Props = {
   authenticatorNoticeUnread?: boolean;
   onOpenAuthenticator?: () => void;
   onAuthenticatorChange?: AuthenticatorChangeHandler;
+  onSignInAgain: () => void;
   onBack: () => void;
   onChangePassword: (current: string, next: string, confirm: string, verification: PatientPasswordChangeProof) => Promise<void>;
 };
 
 const countdown = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
-export default function SecuritySettings({ session, onBack, onChangePassword, onAuthenticatorChange, authenticatorNoticeUnread = false, onOpenAuthenticator }: Props) {
+export default function SecuritySettings({ session, onBack, onChangePassword, onAuthenticatorChange, onSignInAgain, authenticatorNoticeUnread = false, onOpenAuthenticator }: Props) {
   const [page, setPage] = useState<Page>("menu");
   const [step, setStep] = useState<PinStep>("current");
   const [digits, setDigits] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [warning, setWarning] = useState("");
@@ -51,6 +54,8 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
   const keySize = Math.max(48, Math.min(76, (dimensions.width - 100) / 3, (dimensions.height - insets.top - insets.bottom - 320) / 4));
   const pinPage = page === "pin";
   const passwordAccount = session.authProviderId !== "google.com";
+  const checks = passwordChecks(passwords.next, passwords.confirm);
+  const canSendPasswordCode = Boolean(passwords.current) && checks.every(check => check.met);
   const codeCellWidth = Math.min(44, (Math.min(dimensions.width - 60, 420) - 35) / 6);
 
   function clearSecrets() {
@@ -141,7 +146,8 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
   }
 
   async function sendPasswordCode(resend = false) {
-    if (pending.current || !passwordAccount || success || (resend && deadlines.current.resendAt > Date.now())) return;
+    if (pending.current || !passwordAccount || !canSendPasswordCode || success || (resend && deadlines.current.resendAt > Date.now())) return;
+    setResending(resend);
     pending.current = true; setBusy(true); setError(""); Keyboard.dismiss();
     try {
       const result = await beginPatientPasswordChange(session, passwords.current, passwords.next, passwords.confirm);
@@ -151,7 +157,7 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
       setCode(""); setChallenge(result); setVisiblePasswords([]); setPage("passwordOtp");
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : "Unable to send your verification code. Please try again.");
-    } finally { pending.current = false; if (mounted.current) setBusy(false); }
+    } finally { pending.current = false; if (mounted.current) { setBusy(false); setResending(false); } }
   }
 
   async function savePassword() {
@@ -178,7 +184,7 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
       </Pressable>
       <Text accessibilityRole="header" allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={s.headerTitle}>Security Settings</Text>
     </View>
-    {page === "authenticator" && onAuthenticatorChange ? <AuthenticatorSettings session={session} onChange={onAuthenticatorChange} /> : pinPage ? <ScrollView contentContainerStyle={[s.pinContent, { paddingBottom: Math.max(24, insets.bottom) }]} showsVerticalScrollIndicator={false}>
+    {page === "authenticator" && onAuthenticatorChange ? <AuthenticatorSettings session={session} onChange={onAuthenticatorChange} onSignInAgain={onSignInAgain} /> : pinPage ? <ScrollView contentContainerStyle={[s.pinContent, { paddingBottom: Math.max(24, insets.bottom) }]} showsVerticalScrollIndicator={false}>
       <View style={s.progress} accessibilityLabel={`Change PIN, step ${step === "current" ? 1 : step === "new" ? 2 : 3} of 3`}>
         <View style={[s.progressFill, { width: step === "current" ? "33.33%" : step === "new" ? "66.67%" : "100%" }]} />
       </View>
@@ -224,8 +230,14 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
           </View>
           <Text style={s.otpTimer}>{expiresIn > 0 ? `Code expires in ${countdown(expiresIn)}` : "Code expired"}</Text>
           {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Verify OTP and change password" disabled={busy || code.length !== 6 || expiresIn <= 0 || Boolean(success)} onPress={() => void savePassword()} style={[s.primary, (busy || code.length !== 6 || expiresIn <= 0) && { opacity: 0.6 }]}>{busy ? <ActivityIndicator color="white" /> : <Text style={s.primaryText}>Verify OTP</Text>}</Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Resend password verification code" disabled={busy || resendIn > 0 || Boolean(success)} onPress={() => void sendPasswordCode(true)} style={s.resend}><Text style={[s.link, (busy || resendIn > 0) && { color: colors.muted }]}>{resendIn > 0 ? `Resend code in ${countdown(resendIn)}` : "Resend code"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Verify OTP and change password" accessibilityState={{ busy: busy && !resending, disabled: busy || code.length !== 6 || expiresIn <= 0 || Boolean(success) }} disabled={busy || code.length !== 6 || expiresIn <= 0 || Boolean(success)} onPress={() => void savePassword()} style={[s.primary, (busy || code.length !== 6 || expiresIn <= 0) && { opacity: 0.6 }, busy && !resending && s.pendingAction]}>
+            {busy && !resending && <ActivityIndicator size="small" color="white" />}
+            <Text style={s.primaryText}>{busy && !resending ? "Verifying OTP…" : "Verify OTP"}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Resend password verification code" accessibilityState={{ busy: resending, disabled: busy || resendIn > 0 || Boolean(success) }} disabled={busy || resendIn > 0 || Boolean(success)} onPress={() => void sendPasswordCode(true)} style={[s.resend, resending && s.pendingAction]}>
+            {resending && <ActivityIndicator size="small" color={colors.accent} />}
+            <Text style={[s.link, (busy || resendIn > 0) && { color: colors.muted }]}>{resending ? "Resending code…" : resendIn > 0 ? `Resend code in ${countdown(resendIn)}` : "Resend code"}</Text>
+          </Pressable>
         </View> : <View style={s.passwordCard}>
           <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.3} style={s.passwordHeading}>Change password</Text>
           {([ ["current", "Current password"], ["next", "New password"], ["confirm", "Confirm new password"] ] as const).map(([field, label], index) => <View key={field} style={s.field}>
@@ -249,9 +261,17 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
               </Pressable>
             </View>
           </View>)}
-          <Text style={s.passwordHelp}>Use at least 8 characters with uppercase, lowercase, a number and a special character.</Text>
+          <View style={s.passwordChecklist} accessibilityLabel="New password requirements">
+            {checks.map(({ label, met }) => <View key={label} style={s.passwordCheck} accessible accessibilityLabel={label + (met ? ", met" : ", not met")}>
+              <AppIcon name={met ? "check-circle" : "circle"} color={met ? "#087365" : "#64837a"} size={16} />
+              <Text style={[s.passwordHelp, met && s.passwordCheckMet]}>{label}</Text>
+            </View>)}
+          </View>
           {!!error && <Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
-          <Pressable accessibilityRole="button" disabled={busy || Boolean(success)} onPress={() => void sendPasswordCode()} style={[s.primary, s.passwordPrimary, busy && { opacity: 0.6 }]}>{busy ? <ActivityIndicator color="white" /> : <Text style={[s.primaryText, s.passwordPrimaryText]}>Send OTP</Text>}</Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy || !canSendPasswordCode || Boolean(success) }} disabled={busy || !canSendPasswordCode || Boolean(success)} onPress={() => void sendPasswordCode()} style={[s.primary, s.passwordPrimary, busy && s.pendingAction, (busy || !canSendPasswordCode) && { opacity: 0.6 }]}>
+            {busy && <ActivityIndicator size="small" color="white" />}
+            <Text style={[s.primaryText, s.passwordPrimaryText]}>{busy ? "Sending OTP…" : "Send OTP"}</Text>
+          </Pressable>
         </View>}
       </ScrollView>
     </KeyboardAvoidingView>}
@@ -266,10 +286,11 @@ export default function SecuritySettings({ session, onBack, onChangePassword, on
 }
 
 const s = StyleSheet.create({
+  pendingAction: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   flex: { flex: 1 }, page: { flex: 1, backgroundColor: "#c2ece3" },
   header: { ...headerDividerShadow, flexShrink: 0, minHeight: 64, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 10, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#abdace" },
   back: { width: 38, height: 38, marginRight: 8, borderRadius: 16, backgroundColor: "transparent", justifyContent: "center", alignItems: "center" }, backPressed: { opacity: 0.55 },
-  headerTitle: { ...typography.heading, ...typography.appBarFont, flex: 1, minWidth: 0, fontSize: 24, lineHeight: 32, textAlign: "left", color: "#111827" },
+  headerTitle: { ...typography.medicalPageTitle, flex: 1, minWidth: 0, textAlign: "left" },
   content: { padding: 18, alignItems: "center" }, menuCard: { ...cardSurface, width: "100%", maxWidth: 560, paddingHorizontal: 18 },
   menuRow: { minHeight: 72, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   menuText: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 17, color: colors.text }, divider: { borderBottomWidth: 1, borderBottomColor: colors.border }, rowPressed: { backgroundColor: colors.accentSoft },
@@ -289,6 +310,9 @@ const s = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 60, fontFamily: "Poppins_400Regular", fontWeight: "normal", fontSize: 16, lineHeight: 24, color: "#6f8782", includeFontPadding: false, textAlignVertical: "center", paddingHorizontal: 14, paddingVertical: 12 },
   eye: { width: 44, minHeight: 60, alignItems: "center", justifyContent: "center" },
   passwordPrimary: { backgroundColor: "#18b6a8", borderRadius: 16, minHeight: 58 }, passwordPrimaryText: { fontFamily: "Poppins_600SemiBold", fontWeight: "normal" },
-  passwordHelp: { fontFamily: "Inter_400Regular", fontSize: 12, lineHeight: 19, color: colors.muted, marginTop: 14 }, error: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 20, color: colors.danger, marginTop: 12 }, primary: { minHeight: 52, width: "100%", marginTop: 20, backgroundColor: "#15b4a8", borderRadius: 16, alignItems: "center", justifyContent: "center", padding: 14 }, primaryText: { fontFamily: "Inter_700Bold", fontSize: 16, color: "white", textAlign: "center" },
+  passwordChecklist: { gap: 8, padding: 14, marginTop: 14, borderRadius: 14, borderWidth: 1, borderColor: "#cde9de", backgroundColor: "#f0faf6" },
+  passwordCheck: { alignItems: "center", flexDirection: "row", gap: 8 },
+  passwordCheckMet: { color: "#087365" },
+  passwordHelp: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 13, lineHeight: 19, color: colors.muted }, error: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 20, color: colors.danger, marginTop: 12 }, primary: { minHeight: 52, width: "100%", marginTop: 20, backgroundColor: "#15b4a8", borderRadius: 16, alignItems: "center", justifyContent: "center", padding: 14 }, primaryText: { fontFamily: "Inter_700Bold", fontSize: 16, color: "white", textAlign: "center" },
   otpBody: { width: "100%", maxWidth: 440, alignItems: "center", paddingTop: 24 }, otpHero: { width: 80, height: 80, borderRadius: 40, backgroundColor: "#e6fff4", alignItems: "center", justifyContent: "center", marginBottom: 22 }, otpTitle: { color: "#123e36", fontFamily: "Inter_700Bold", fontSize: 26, lineHeight: 35, textAlign: "center" }, otpHint: { color: colors.muted, fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 24, textAlign: "center", marginTop: 12, marginBottom: 26 }, otpLabel: { color: colors.text, fontFamily: "Inter_600SemiBold", fontSize: 16, marginBottom: 12 }, codeRow: { flexDirection: "row", gap: 7, position: "relative", minHeight: 52 }, codeCell: { height: 52, borderRadius: 10, backgroundColor: "#ffffffb8", borderWidth: 1, borderColor: "#c7dfd7", alignItems: "center", justifyContent: "center" }, codeCellActive: { borderColor: colors.accent, borderWidth: 1.5 }, codeDigit: { color: "#164d43", fontFamily: "Inter_700Bold", fontSize: 20 }, codeInput: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, color: "transparent", backgroundColor: "transparent", padding: 0, fontSize: 1 }, otpTimer: { color: colors.muted, fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 14 }, resend: { minHeight: 48, justifyContent: "center", marginTop: 12 },
 });

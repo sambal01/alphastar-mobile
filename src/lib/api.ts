@@ -38,9 +38,18 @@ function isLegacyGoogleAuthenticatorConfirmation(cause: unknown): boolean {
     ((cause as RequestError).code === "PATIENT_AUTHENTICATOR_UNAVAILABLE" && /^Confirm your current account details and try again\.?$/i.test(cause.message));
 }
 async function authenticatorRequest<T>(session: Session, action: string, input: Record<string, unknown> = {}): Promise<T> {
-  try { return await authenticatedApiRequest<T>(`/patient-auth/authenticator/${action}`, session, { ...input, authProviderId: session.authProviderId || "password" }); }
+  const request = (active: Session) => authenticatedApiRequest<T>(`/patient-auth/authenticator/${action}`, active, { ...input, authProviderId: session.authProviderId || "password" });
+  try { return await request(session); }
   catch (cause) {
-    if ((cause as RequestError)?.status === 404) throw new Error("Authenticator setup needs the clinic's backend update. Your current sign-in is unchanged.");
+    const error = cause as RequestError;
+    if (error?.status === 404) throw new Error("Authenticator setup needs the clinic's backend update. Your current sign-in is unchanged.");
+    // The backend checks the bearer token before requesting the primary credential.
+    // Refresh can recover that check while preserving Google auth_time and the password check.
+    if (["status", "setup", "enable"].includes(action) && error?.status === 401 && error.code === "PATIENT_AUTHENTICATOR_UNAVAILABLE") {
+      const refreshed = await refreshFirebaseSession(session);
+      if (refreshed.uid !== session.uid) throw new Error("Sign in again with your original patient account.");
+      return request(refreshed);
+    }
     throw cause;
   }
 }
@@ -286,7 +295,10 @@ export type QueueEntry = {
 };
 
 export type MedicalRecord = {
+  deleted?: boolean;
+  deletedAt?: string;
   patientPhoto?: string;
+  schoolIdPhoto?: string;
   revision?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -349,6 +361,7 @@ export type PatientMedicalRecordPhysicalAssessment = {
 
 export type PatientMedicalRecordInput = {
   patientPhoto?: string;
+  schoolIdPhoto?: string;
   examinationType?: "smape" | "mape";
   medicalHistory: Record<string, "yes" | "no">;
   medicalHistoryDetails: Record<string, string>;
@@ -818,22 +831,56 @@ export async function submitPatientMedicalRecord(
   session: Session,
   input: PatientMedicalRecordInput,
 ): Promise<MedicalRecord> {
-  if (input.examinationType === "mape") {
-    const ready = await bookingRequest<{ medicalRecordTypes?: string[] }>(session, "/ready");
-    if (!Array.isArray(ready.medicalRecordTypes) || !ready.medicalRecordTypes.includes("mape")) {
+  const examinationType = input.examinationType || "smape";
+  if (examinationType === "smape" && !input.schoolIdPhoto) {
+    throw new Error("Attach your school ID as proof of student status before submitting.");
+  }
+
+  for (const baseUrl of alphastarApiBaseUrlCandidates) {
+    const timeout = clinicApiTimeout(baseUrl);
+    let ready: { medicalFormAttachments?: string[]; medicalRecordTypes?: string[] };
+    try {
+      ready = await jsonRequest(apiUrl("/ready", baseUrl), {}, timeout);
+    } catch (error) {
+      if (isNetworkRequestError(error) || ((error as RequestError)?.status ?? 0) >= 500) continue;
+      throw error;
+    }
+
+    if (examinationType === "smape" &&
+        (!Array.isArray(ready?.medicalFormAttachments) || !ready.medicalFormAttachments.includes("school-id"))) {
+      throw new Error("The clinic backend needs an update for school-ID attachments. Your draft has not been submitted.");
+    }
+    if (examinationType === "mape" &&
+        (!Array.isArray(ready?.medicalRecordTypes) || !ready.medicalRecordTypes.includes("mape"))) {
       throw new Error("The clinic backend needs an update for MAPE. Your draft has not been submitted.");
     }
+
+    let result: { record?: MedicalRecord };
+    try {
+      // Submit to the same server that confirmed support for this form.
+      result = await jsonRequest(apiUrl("/patient/medical-records", baseUrl), {
+        body: JSON.stringify(input),
+        headers: { Authorization: `Bearer ${session.idToken}` },
+        method: "POST",
+      }, timeout);
+    } catch (error) {
+      // A lost response can follow a successful write. Let the patient check before retrying.
+      if (isNetworkRequestError(error) || ((error as RequestError)?.status ?? 0) >= 500) {
+        throw new Error("The clinic server did not confirm your submission. Your draft is still here. Check Medical Form History before trying again.");
+      }
+      throw error;
+    }
+
+    if (!result?.record?.id || result.record.userId !== session.uid) {
+      throw new Error("The clinic could not confirm your medical record. Keep your draft and try again.");
+    }
+    if ((result.record.examinationType === "mape" ? "mape" : "smape") !== examinationType) {
+      throw new Error("The server returned a different examination type. Keep your draft and contact the clinic before submitting again.");
+    }
+    return result.record;
   }
-  const result = await authenticatedApiRequest<{ ok?: boolean; record?: MedicalRecord }>(
-    "/patient/medical-records",
-    session,
-    input,
-  );
-  if (!result.record) throw new Error("The medical record could not be saved. Please try again.");
-  if ((result.record.examinationType === "mape" ? "mape" : "smape") !== (input.examinationType || "smape")) {
-    throw new Error("The server returned a different examination type. Keep your draft and contact the clinic before submitting again.");
-  }
-  return result.record;
+
+  throw new Error("The clinic server is unavailable. Your medical form draft is still here. Check your internet connection and try again.");
 }
 
 export function isAuthSessionError(error: unknown) {
@@ -2005,16 +2052,16 @@ export async function markPatientNotificationsRead(
       !notification.read,
   );
 
-  await Promise.all(
-    unreadNotifications.map((notification) =>
-      patch<NotificationItem>(`notifications/${notification.id}`, session.idToken, {
+  return Promise.allSettled(
+    unreadNotifications.map(async (notification) => {
+      await patch<NotificationItem>(`notifications/${notification.id}`, session.idToken, {
         isRead: true,
         read: true,
         readAt: now,
         updatedAt: now,
-        userId: session.uid,
-      }),
-    ),
+      }, PUBLIC_API_TIMEOUT_MS);
+      return { id: notification.id, readAt: now };
+    }),
   );
 }
 
@@ -2051,7 +2098,7 @@ async function savePatientProfileFields(
     updatedAt: new Date().toISOString(),
     userId: session.uid,
   };
-  const databaseProfile = await patch<PatientProfile>(`patientProfiles/${session.uid}`, session.idToken, nextProfile);
+  const databaseProfile = await patch<PatientProfile>(`patientProfiles/${session.uid}`, session.idToken, nextProfile, PUBLIC_API_TIMEOUT_MS);
   // RTDB is the committed shared profile. Keep the legacy mirror best effort.
   await patchFirestoreDocument<PatientProfile & { id: string }>(
       `patientProfiles/${session.uid}`,

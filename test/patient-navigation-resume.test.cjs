@@ -76,12 +76,12 @@ test('navigation metadata whitelists pages and excludes answers, passwords, PINs
   }
   assert.equal(patientNavigation({ screen: 'records', recordsFormOpen: true, smpeStep: 99 }).smpeStep, 1);
   assert.equal(patientNavigation({ screen: 'records', recordsFormOpen: true, smpeStep: 5 }).smpeStep, 1);
-  assert.equal(patientNavigation({ screen: 'appointments', bookingStep: 4 }).bookingStep, 4);
+  assert.equal(patientNavigation({ screen: 'appointments', bookingStep: 4 }).bookingStep, 0);
   assert.equal(patientNavigation({ screen: 'appointments', bookingStep: 5 }).bookingStep, 0);
 });
 
 test('ten-second Home-button/app-switch round trips preserve every mounted patient form without navigating', async () => {
-  for (const screen of ['dashboard', 'appointments', 'records', 'reschedule', 'profile', 'securitySettings', 'schedule', 'notifications', 'privacyPolicy', 'termsAndConditions', 'chat', 'humanSupport']) {
+  for (const screen of ['dashboard', 'clinicalHistory', 'records', 'profile', 'securitySettings', 'notifications', 'privacyPolicy', 'termsAndConditions', 'chat', 'humanSupport']) {
     const f = fixture({ screen, recordsFormOpen: screen === 'records', smpeStep: 3, profileDetailsOpen: screen === 'profile' });
     f.ctx.sessionRef.current = patient; f.state.session = patient; f.state.screen = screen;
     const editor = { text: 'Unfinished notes', step: 3 }; f.state.editor = editor;
@@ -136,7 +136,7 @@ test('a cold restart within ten minutes restores the exact page, editor and form
     const restarted = createPatientDraftStore({ read: async key => f.disk.get(key), write: async () => {}, remove: async () => {}, keys: async () => [...f.disk.keys()] }, f.now);
     f.ctx.patientDrafts = restarted;
     await f.resumeSavedPatientSession(patient, f.now() - 10_000, () => true);
-    assert.equal(f.state.screen, saved.screen); assert.equal(f.state.session, patient); assert.equal(f.state.gate, null);
+    assert.equal(f.state.screen, patientNavigation(saved).screen); assert.equal(f.state.session, patient); assert.equal(f.state.gate, null);
     assert.equal(f.state.smpeStep, patientNavigation(saved).smpeStep);
     assert.equal(f.state.bookingStep, patientNavigation(saved).bookingStep);
     assert.equal(f.state.profileDetailsOpen, saved.profileDetailsOpen === true);
@@ -154,6 +154,18 @@ test('expired, missing, future and locked cold-start timestamps never read or re
     assert.equal(f.state.gate.kind, 'unlock'); assert.equal(f.state.session, null);
     assert.equal(f.events.some(event => event[0] === 'screen'), false);
   }
+});
+test('Medical Form history keeps its Medical Form return destination after a cold restart', async () => {
+  for (const examinationType of ['smape', 'mape']) for (const smpeStep of [0, 6]) {
+    const saved = { screen: 'records', previousScreen: 'dashboard', recordsFormOpen: true, examinationType, smpeStep, medicalHistoryReturn: 'records', medicalHistoryRecordId: smpeStep === 6 ? 'selected-form' : null };
+    const f = fixture(saved); await f.drafts.flush();
+    f.ctx.patientDrafts = createPatientDraftStore({ read: async key => f.disk.get(key), write: async () => {}, remove: async () => {}, keys: async () => [...f.disk.keys()] }, f.now);
+    await f.resumeSavedPatientSession(patient, f.now() - 10_000, () => true);
+    assert.equal(f.state.screen, 'records'); assert.equal(f.state.recordsFormOpen, true); assert.equal(f.state.smpeStep, smpeStep);
+    assert.equal(f.state.examinationType, examinationType); assert.equal(f.ctx.medicalHistoryReturnRef.current, 'records');
+    assert.equal(f.ctx.medicalHistoryRecordIdRef.current, saved.medicalHistoryRecordId);
+  }
+  assert.equal(patientNavigation({ screen: 'profile', medicalHistoryReturn: 'records' }).medicalHistoryReturn, null, 'History origins are only retained on the records screen');
 });
 
 test('opening an older SMPE saves its exact record ID and detail step; detail Back keeps the History destination', async () => {
@@ -196,8 +208,7 @@ test('the PIN is rechecked if the ten-minute deadline expires during asynchronou
 
 test('cold-start form answers are hydrated before the editor becomes visible, without submitting or changing them', async () => {
   for (const [screen, form, flags] of [
-    ['records', 'smpe', { recordsFormOpen: true, smpeStep: 2 }], ['appointments', 'booking', { bookingStep: 3 }],
-    ['profile', 'profile', { profileDetailsOpen: true }], ['reschedule', 'reschedule.a', { rescheduleAppointmentId: 'a' }],
+    ['records', 'smpe', { recordsFormOpen: true, smpeStep: 2 }], ['profile', 'profile', { profileDetailsOpen: true }],
   ]) {
     const reads = [], draft = { notes: 'Unfinished fixture text' };
     const f = fixture({ screen, ...flags });
@@ -231,10 +242,10 @@ test('last-form state stays account-scoped; logout deletes it and locked backgro
   await f.drafts.clearAccount(patient.uid); assert.equal(await f.drafts.read(patient.uid, 'navigation'), undefined);
 });
 
-test('a deleted rescheduling target restores Appointment Schedule instead of blank content or Home', async () => {
+test('an outdated rescheduling destination opens Home', async () => {
   const f = fixture({ screen: 'reschedule', rescheduleAppointmentId: 'deleted' }, { cache: { appointments: [] } });
   await f.resumeSavedPatientSession(patient, f.now() - 10_000, () => true);
-  assert.equal(f.state.screen, 'schedule'); assert.equal(f.state.rescheduleTarget, null);
+  assert.equal(f.state.screen, 'dashboard'); assert.equal(f.state.rescheduleTarget, null);
 });
 
 test('session-init reset effects cannot wipe a freshly restored History return path or reschedule target', () => {
@@ -248,7 +259,7 @@ test('session-init reset effects cannot wipe a freshly restored History return p
   for (const effect of effects) vm.runInNewContext(compile(`(${effect})();`), {
     session: patient, restoredPatientUidRef: { current: patient.uid },
   }); // Any unexpected reset references would throw here.
-  assert.doesNotMatch(functions.get('handlePatientAppStateChange'), /setScreen|openScreen|openPatientHomeAfterUnlock|activatePatientSession/);
+  assert.doesNotMatch(functions.get('handlePatientAppStateChange'), /setScreen|openScreen|resetPatientWorkspace|activatePatientSession/);
 });
 
 test('restored booking keeps its Time/Notes/Review steps and rechecks slot availability without moving the patient or auto-submitting', async () => {

@@ -6,8 +6,8 @@ const ts = require('typescript');
 const source = fs.readFileSync('src/App.tsx', 'utf8');
 const ast = ts.createSourceFile('App.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ['showPinGate', 'finishPatientSignIn', 'activatePatientSession', 'submitPatientPin',
-  'completePatientPin', 'finishPinAccountSuccess', 'recoverPatientPin', 'completePatientPinRecoveryVerification',
-  'lockPatientIfIdle', 'recordPatientActivity', 'persistPatientActivity', 'clearAuthSession', 'openPatientHomeAfterUnlock', 'openScreen',
+  'completePatientPin', 'patientSignupLoginMessage', 'finishPinAccountSuccess', 'recoverPatientPin', 'completePatientPinRecoveryVerification',
+  'lockPatientIfIdle', 'recordPatientActivity', 'persistPatientActivity', 'clearAuthSession', 'resetPatientWorkspace', 'closeMedicalForm', 'openScreen',
   'requestPatientLogout', 'cancelPatientLogout', 'confirmPatientLogout'];
 const functions = new Map();
 function visit(node) {
@@ -56,15 +56,19 @@ function fixture() {
     setSession: value => { state.session = value; },
     setData: value => { state.data = value; },
     setAuthError: value => { state.error = value; },
+    setAuthNoticesAccepted: value => { state.authNoticesAccepted = value; },
     setLoginForm: () => {}, setSignupForm: () => {}, setGoogleProfileForm: () => {},
     setPendingGoogleSession: () => {}, resetOtpState() {},
     setLastSyncedAt() {}, setSyncMessage() {}, setSyncStatus() {}, setScreen(value) { state.screen = value; c.screen = value; },
     screen: 'dashboard', previousScreenRef: { current: 'dashboard' }, scheduleNotificationReturnRef: { current: null },
     medicalHistoryReturnRef: { current: null }, medicalHistoryRecordIdRef: { current: null },
+    medicalHistoryNotificationsReturnRef: { current: 'dashboard' }, medicalHistoryDetailBackRef: { current: null },
+    recordsLeaveRequestRef: { current: null },
     assistantPrivacyReturnRef: { current: null }, assistantMedicalRecordReturnRef: { current: null }, assistantConversationResumeRef: { current: null },
     tawkBubbleProgress: { stopAnimation() {}, setValue(value) { state.chatAnimation = value; } },
     setProfileDetailsOpen(value) { state.profileDetailsOpen = value; }, setRescheduleTarget(value) { state.rescheduleTarget = value; },
     setRecordsFormOpen(value) { state.recordsFormOpen = value; }, setOpenLatestRecordForEdit(value) { state.openLatestRecordForEdit = value; },
+    setRecordsExaminationType(value) { state.recordsExaminationType = value; }, setClinicalRecordDetailUid() {},
     setScheduleHistoryOpen(value) { state.scheduleHistoryOpen = value; }, setRecordsSavedFormOpen(value) { state.recordsSavedFormOpen = value; },
     setAppointmentSuccessVisible(value) { state.appointmentSuccessVisible = value; }, setLogoutConfirmVisible(value) { state.logoutConfirmVisible = value; },
     setCancelTarget(value) { state.cancelTarget = value; }, setTawkBubbleOpen(value) { state.tawkBubbleOpen = value; },
@@ -127,12 +131,30 @@ test('email signup creates account only on confirmed PIN and OK returns to regul
   assert.deepEqual(f.events.at(-1), ['auth-mode', 'login', patient.email]);
 });
 
+test('an existing account during PIN confirmation offers sign-in without saving a new PIN', async () => {
+  for (const [error, guidance] of [
+    [new Error('Email is already registered. Please use a different email or login instead.'), /original sign-in method/],
+    [Object.assign(new Error('Use Google'), { code: 'PATIENT_SIGNUP_USE_GOOGLE' }), /Continue with Google/],
+  ]) {
+    const f = fixture();
+    f.showPinGate({ kind: 'emailSignup', email: patient.email, registrationToken: 'verified-otp' });
+    f.c.signUp = async () => { throw error; };
+    await f.submitPatientPin('123456');
+    assert.deepEqual(f.events, [['auth-mode', 'login', patient.email]]);
+    assert.equal(f.state.gate, null);
+    assert.equal(f.state.session, null);
+    assert.match(f.state.error, guidance);
+  }
+});
+
 test('Google signup completes profile then PIN and OK opens PIN login, not Home', async () => {
   const f = fixture(); f.showPinGate({ kind: 'googleSignup', email: patient.email, session: patient });
+  f.c.setAuthNoticesAccepted(true);
   await f.submitPatientPin('123456');
   assert.deepEqual(f.events, [['complete-google'], ['save-pin', patient.uid, '123456'], ['save-session']]);
   assert.match(f.state.success, /created successfully/);
   f.finishPinAccountSuccess(); assert.equal(f.state.gate.kind, 'unlock'); assert.equal(f.state.session, null);
+  assert.equal(f.state.authNoticesAccepted, false);
 });
 
 test('a secure-storage failure retries saving the PIN without creating the account again', async () => {
@@ -369,9 +391,33 @@ test('wrong PIN or logout during idle verification never navigates to Home or di
 });
 
 test('an idle unlock cannot clear or replace the stored SMPE, profile, booking or reschedule drafts', () => {
-  for (const name of ['openPatientHomeAfterUnlock', 'openScreen', 'completePatientPin']) {
+  for (const name of ['resetPatientWorkspace', 'closeMedicalForm', 'openScreen', 'completePatientPin']) {
     assert.doesNotMatch(functions.get(name), /patientDrafts\.(clearAccount|remove)|clear\w*Draft\(|setAppointmentForm\(|setProfileForm\(/);
   }
+});
+
+test('normal form navigation waits for the draft decision but a successful PIN unlock closes the form', async () => {
+  const f = fixture();
+  f.c.sessionRef.current = patient;
+  f.state.session = patient;
+  f.c.setScreen('records');
+  f.c.setRecordsFormOpen(true);
+  let confirmLeave;
+  f.c.recordsLeaveRequestRef.current = leave => { confirmLeave = leave; };
+  f.openScreen('profile');
+  assert.equal(f.state.screen, 'records');
+  assert.equal(f.state.recordsFormOpen, true);
+  confirmLeave();
+  assert.equal(f.state.screen, 'profile');
+  assert.equal(f.state.recordsFormOpen, false);
+  f.c.setScreen('records');
+  f.c.setRecordsFormOpen(true);
+  f.c.recordsLeaveRequestRef.current = () => assert.fail('PIN unlock must not ask to leave the previous form');
+  f.showPinGate({ kind: 'unlock', email: patient.email, session: patient });
+  await f.submitPatientPin('012345');
+  assert.equal(f.state.screen, 'dashboard');
+  assert.equal(f.state.recordsFormOpen, false);
+  assert.equal(f.c.recordsLeaveRequestRef.current, null);
 });
 
 test('PIN logout confirmation opens without signing out; No keeps the same account and locked screen', () => {
